@@ -32,6 +32,87 @@ int s_scroll = 0;
 constexpr int kRows = 5;
 constexpr int kRowH = 20;
 
+// ---------------------------------------------------------------- battery ---
+// The Cardputer ADV has no fuel gauge: the only thing the firmware can measure
+// is battery voltage, through a 1:2 divider on GPIO10 and the ESP32-S3 ADC.
+// So the percentage below is an estimate. To keep it honest and steady:
+//   - readings are averaged (a single ADC sample jumps by tens of mV),
+//   - voltage is mapped with a typical 1-cell LiPo discharge curve instead of a
+//     straight line (the curve is flat in the middle, steep at both ends),
+//   - the number is shown in 5% steps, since it is not better than that.
+// Press 'b' on the home screen to show the measured voltage instead.
+constexpr uint32_t kBattSampleMs = 1000;
+constexpr uint32_t kBattDrawMs   = 10000;
+float s_battMv       = 0;  // smoothed voltage, 0 = no reading yet
+uint32_t s_battNext  = 0;
+uint32_t s_battDrawn = 0;
+bool s_battShowVolts = false;
+
+// Resting voltage (mV) to state of charge (%) for a typical LiPo cell under a
+// light load like this device's. Only a guide: cells differ and age.
+struct CurvePoint { int mv; int pct; };
+constexpr CurvePoint kCurve[] = {
+    {3300, 0},  {3500, 5},  {3610, 10}, {3690, 20}, {3730, 30}, {3770, 40},
+    {3800, 50}, {3850, 60}, {3910, 70}, {3980, 80}, {4060, 90}, {4150, 100},
+};
+
+int battPercent(float mv) {
+    constexpr int n = sizeof(kCurve) / sizeof(kCurve[0]);
+    if (mv <= kCurve[0].mv) return 0;
+    if (mv >= kCurve[n - 1].mv) return 100;
+    for (int i = 1; i < n; i++) {
+        if (mv <= kCurve[i].mv) {
+            const auto &a = kCurve[i - 1], &b = kCurve[i];
+            return a.pct + (int)((mv - a.mv) * (b.pct - a.pct) / (b.mv - a.mv));
+        }
+    }
+    return 100;
+}
+
+// Takes a reading when one is due. Call often; it is cheap between samples.
+void battSample() {
+    uint32_t now = millis();
+    if (s_battMv > 0 && (int32_t)(now - s_battNext) < 0) return;
+    s_battNext = now + kBattSampleMs;
+    int mv     = M5Cardputer.Power.getBatteryVoltage();
+    if (mv < 2500 || mv > 5000) return;  // no battery or a bad read
+    // Big jump (charger plugged or unplugged): follow it at once. Otherwise
+    // average over roughly the last 20 readings.
+    if (s_battMv <= 0 || fabsf(mv - s_battMv) > 250) s_battMv = mv;
+    else s_battMv += (mv - s_battMv) * 0.05f;
+}
+
+// Draws the indicator at the right end of the title bar.
+void drawBattery() {
+    auto &D = M5Cardputer.Display;
+    constexpr int kW = 64, kH = 20;  // title bar height, see ui::screen
+    int x0 = D.width() - kW;
+    D.fillRect(x0, 0, kW, kH, TFT_NAVY);
+    s_battDrawn = millis();
+    if (s_battMv <= 0) return;
+
+    int pct = (battPercent(s_battMv) + 2) / 5 * 5;
+    uint16_t color = pct <= 10 ? TFT_RED : pct <= 20 ? TFT_ORANGE : TFT_WHITE;
+
+    // Battery outline with a nub on the right, filled by charge.
+    constexpr int bw = 20, bh = 10;
+    int bx = D.width() - bw - 6, by = (kH - bh) / 2;
+    D.drawRect(bx, by, bw, bh, TFT_WHITE);
+    D.fillRect(bx + bw, by + 3, 2, bh - 6, TFT_WHITE);
+    int fill = (bw - 4) * pct / 100;
+    if (pct > 0 && fill < 1) fill = 1;
+    D.fillRect(bx + 2, by + 2, fill, bh - 4, color);
+
+    char text[8];
+    if (s_battShowVolts) snprintf(text, sizeof(text), "%.2fV", s_battMv / 1000.0f);
+    else snprintf(text, sizeof(text), "%d%%", pct);
+    D.setFont(&fonts::Font2);
+    D.setTextDatum(middle_right);
+    D.setTextColor(color, TFT_NAVY);
+    D.drawString(text, bx - 4, kH / 2);
+    D.setTextDatum(top_left);
+}
+
 String readTitle(const String &folder) {
     File f = SD.open(String(storage::kAppsRel) + "/" + folder + "/title.txt", FILE_READ);
     if (f) {
@@ -85,7 +166,9 @@ void scan() {
 
 void draw() {
     auto &D = M5Cardputer.Display;
-    ui::screen("Apps   fw v" + String(FW_VERSION) + "  apps v" + String(app_sync::installedVersion()));
+    ui::screen("Apps  fw v" + String(FW_VERSION) + " apps v" + String(app_sync::installedVersion()));
+    battSample();
+    drawBattery();
     if (s_sel < s_scroll) s_scroll = s_sel;
     if (s_sel >= s_scroll + kRows) s_scroll = s_sel - kRows + 1;
     D.setFont(&fonts::Font2);
@@ -132,6 +215,8 @@ void app_redraw() {
 }
 
 void app_loop() {
+    battSample();
+    if (millis() - s_battDrawn >= kBattDrawMs) drawBattery();
     auto &kb = M5Cardputer.Keyboard;
     if (!(kb.isChange() && kb.isPressed())) {
         delay(5);
@@ -150,6 +235,9 @@ void app_loop() {
     } else if (kb.isKeyPressed('u')) {
         updater::checkNow(true);
         draw();
+    } else if (kb.isKeyPressed('b')) {
+        s_battShowVolts = !s_battShowVolts;
+        drawBattery();
     } else if (kb.isKeyPressed('w')) {
         wifi_setup::reconfigure();
         draw();
