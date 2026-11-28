@@ -101,7 +101,7 @@ void draw() {
         D.setTextColor(fg, bg);
         D.drawString((system ? "* " : "> ") + s_items[i].title, 6, y + 2);
     }
-    ui::footer(";/. move   Enter open   Fn+` exits apps");
+    ui::footer(";/. move   Enter open");
 }
 
 void open(const Item &item) {

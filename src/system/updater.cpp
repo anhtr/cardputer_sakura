@@ -103,7 +103,7 @@ bool askYesNo(long version) {
     ui::screen("Update available");
     ui::line(0, "v" + String(FW_VERSION) + "  ->  v" + String(version), TFT_YELLOW);
     ui::line(2, "Install now?");
-    ui::footer("Enter = yes, any other key = no");
+    ui::footer("Enter=yes  other key=no");
     while (true) {
         M5Cardputer.update();
         if (M5Cardputer.Keyboard.isChange() && M5Cardputer.Keyboard.isPressed()) {
