@@ -349,6 +349,12 @@ int l_battery(lua_State *L) {
     return 1;
 }
 
+// Raw battery voltage in millivolts (one ADC reading, not averaged).
+int l_batteryMv(lua_State *L) {
+    lua_pushinteger(L, M5Cardputer.Power.getBatteryVoltage());
+    return 1;
+}
+
 int l_memory(lua_State *L) {
     lua_pushinteger(L, (lua_Integer)lua_host::memoryUsed());
     lua_pushinteger(L, (lua_Integer)lua_host::memoryLimit());
@@ -426,7 +432,8 @@ void registerAll(lua_State *L) {
 
     static const luaL_Reg sys[] = {
         {"millis", l_millis}, {"sleep", l_sleep},   {"exit", l_exit},
-        {"battery", l_battery}, {"memory", l_memory}, {nullptr, nullptr}};
+        {"battery", l_battery}, {"battery_mv", l_batteryMv}, {"memory", l_memory},
+        {nullptr, nullptr}};
     newLib(L, "sys", sys);
     setIntField(L, "sys", "version", FW_VERSION);
     setStrField(L, "sys", "app", lua_host::appFolder().c_str());

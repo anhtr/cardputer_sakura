@@ -1,0 +1,133 @@
+-- Battery Logger
+-- Records the battery voltage once a minute until the battery runs out, to
+-- measure this device's real discharge curve.
+--
+-- How to use: charge to full, unplug USB, open this app and leave it running
+-- until the Cardputer shuts itself off. Each run goes to a new file,
+-- logN.csv, in this app's folder on the SD card. Since the load is steady,
+-- equal time means equal charge used, so the minute column turns into a
+-- percentage: percent left = 100 * (1 - minute / last_minute).
+--
+-- Columns: minute, average mV over that minute (60 readings), lowest and
+-- highest single reading in that minute, and whether Wi-Fi was connected.
+
+local SAMPLE_MS = 1000   -- one reading a second
+local ROW_MS    = 60000  -- one row a minute
+local TREND_N   = 10     -- trend over the last 10 rows
+
+local file
+local start_ms, next_sample, next_row
+local sum, count, lo, hi = 0, 0, nil, nil
+local last_mv, start_mv
+local rows = {}          -- recent minute averages, newest last
+local written = 0
+local failed = false
+
+local function pick_file()
+  local n = 1
+  while storage.exists("log" .. n .. ".csv") do n = n + 1 end
+  return "log" .. n .. ".csv"
+end
+
+local function clock(ms)
+  local m = ms // 60000
+  return string.format("%d:%02d", m // 60, m % 60)
+end
+
+local function trend()
+  -- mV change per 10 minutes, from the oldest to the newest of the recent rows.
+  if #rows < 2 then return nil end
+  local span = #rows - 1
+  return (rows[#rows] - rows[1]) * 10 // span
+end
+
+local function draw()
+  local W = screen.width()
+  screen.clear(screen.BLACK)
+  screen.rect(0, 0, W, 14, screen.NAVY, true)
+  screen.text(4, 3, "Battery Logger", screen.WHITE, 1)
+
+  if not sys.battery_mv then
+    screen.text(4, 24, "This needs a newer firmware.", screen.ORANGE, 1)
+    screen.text(4, 36, "Check for updates, then retry.", screen.WHITE, 1)
+    return
+  end
+
+  local mv = last_mv or 0
+  screen.text(4, 20, string.format("%d.%03d V", mv // 1000, mv % 1000), screen.WHITE, 3)
+
+  local elapsed = sys.millis() - start_ms
+  local y = 50
+  local function row(label, value, color)
+    screen.text(4, y, label, screen.GREY, 1)
+    screen.text(76, y, value, color or screen.WHITE, 1)
+    y = y + 11
+  end
+  row("Running", clock(elapsed))
+  row("File", file .. "  (" .. written .. " rows)", failed and screen.RED or nil)
+  local t = trend()
+  row("Trend", t and string.format("%+d mV / 10 min", t) or "after 2 rows")
+  row("Started at", string.format("%d mV", start_mv or 0))
+  if start_mv and start_mv < 4100 then
+    row("", "not full: partial curve", screen.ORANGE)
+  end
+  if failed then row("", "SD write failed", screen.RED) end
+
+  screen.text(4, 124, "Leave on until it powers off. Esc stops", screen.DARKGREY, 1)
+end
+
+local function write_row()
+  if count == 0 then return end
+  local avg = sum // count
+  local minute = (sys.millis() - start_ms) // 60000
+  local wifi = net.connected() and 1 or 0
+  local line = string.format("%d,%d,%d,%d,%d\n", minute, avg, lo, hi, wifi)
+  if storage.append(file, line) then
+    written = written + 1
+  else
+    failed = true
+  end
+  rows[#rows + 1] = avg
+  if #rows > TREND_N then table.remove(rows, 1) end
+  sum, count, lo, hi = 0, 0, nil, nil
+end
+
+local function sample()
+  local mv = sys.battery_mv()
+  if mv < 2500 or mv > 5000 then return end  -- no battery or a bad read
+  sum, count = sum + mv, count + 1
+  if not lo or mv < lo then lo = mv end
+  if not hi or mv > hi then hi = mv end
+  -- On-screen value: a light running average so it does not flicker.
+  last_mv = last_mv and (last_mv * 7 + mv) // 8 or mv
+  start_mv = start_mv or mv
+end
+
+function on_start()
+  start_ms = sys.millis()
+  next_sample, next_row = start_ms, start_ms + ROW_MS
+  if sys.battery_mv then
+    file = pick_file()
+    if not storage.write(file, "minute,avg_mv,min_mv,max_mv,wifi\n") then failed = true end
+    sample()
+  end
+  draw()
+end
+
+function on_frame(dt)
+  if not sys.battery_mv then return end
+  local now = sys.millis()
+  if now < next_sample then return end
+  next_sample = next_sample + SAMPLE_MS
+  sample()
+  if now >= next_row then
+    next_row = next_row + ROW_MS
+    write_row()
+  end
+  draw()
+end
+
+function on_exit()
+  -- Keep the partial minute too, so stopping early loses nothing.
+  if file then write_row() end
+end

@@ -48,6 +48,38 @@ uint32_t s_battNext  = 0;
 uint32_t s_battDrawn = 0;
 bool s_battShowVolts = false;
 
+// Icon color follows the three parts of the discharge curve, decided by the
+// averaged voltage. Each boundary has 20 mV of hysteresis so the color does
+// not flicker when the voltage sits right on it.
+//   green:  upper slope, 100% to 50%      (above 3.80 V)
+//   yellow: flat plateau, 50% to ~15%     (3.65 V to 3.80 V)
+//   red:    start of the cliff, below ~15% (below 3.65 V): plug in soon
+enum class BattPhase { Unknown, Green, Yellow, Red };
+BattPhase s_battPhase = BattPhase::Unknown;
+constexpr int kPlateauMv = 3800;
+constexpr int kCliffMv   = 3650;
+constexpr int kHystMv    = 20;
+
+BattPhase battPhase(float mv) {
+    BattPhase p = mv >= kPlateauMv ? BattPhase::Green
+                : mv >= kCliffMv   ? BattPhase::Yellow
+                                   : BattPhase::Red;
+    switch (s_battPhase) {  // stay put unless clearly past the boundary
+        case BattPhase::Green:
+            if (p != BattPhase::Green && mv > kPlateauMv - kHystMv) p = BattPhase::Green;
+            break;
+        case BattPhase::Yellow:
+            if (p == BattPhase::Green && mv < kPlateauMv + kHystMv) p = BattPhase::Yellow;
+            if (p == BattPhase::Red && mv > kCliffMv - kHystMv) p = BattPhase::Yellow;
+            break;
+        case BattPhase::Red:
+            if (p != BattPhase::Red && mv < kCliffMv + kHystMv) p = BattPhase::Red;
+            break;
+        case BattPhase::Unknown: break;
+    }
+    return s_battPhase = p;
+}
+
 // Resting voltage (mV) to state of charge (%) for a typical LiPo cell under a
 // light load like this device's. Only a guide: cells differ and age.
 struct CurvePoint { int mv; int pct; };
@@ -92,7 +124,10 @@ void drawBattery() {
     if (s_battMv <= 0) return;
 
     int pct = (battPercent(s_battMv) + 2) / 5 * 5;
-    uint16_t color = pct <= 10 ? TFT_RED : pct <= 20 ? TFT_ORANGE : TFT_WHITE;
+    BattPhase phase = battPhase(s_battMv);
+    uint16_t color  = phase == BattPhase::Green ? TFT_GREEN
+                    : phase == BattPhase::Yellow ? TFT_YELLOW
+                                                 : TFT_RED;
 
     // Battery outline with a nub on the right, filled by charge.
     constexpr int bw = 20, bh = 10;
@@ -108,7 +143,7 @@ void drawBattery() {
     else snprintf(text, sizeof(text), "%d%%", pct);
     D.setFont(&fonts::Font2);
     D.setTextDatum(middle_right);
-    D.setTextColor(color, TFT_NAVY);
+    D.setTextColor(TFT_WHITE, TFT_NAVY);
     D.drawString(text, bx - 4, kH / 2);
     D.setTextDatum(top_left);
 }

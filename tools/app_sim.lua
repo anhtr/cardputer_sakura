@@ -118,6 +118,7 @@ function sys.millis() return now_ms end
 function sys.sleep(ms) int(ms, "ms", "sys.sleep"); now_ms = now_ms + math.min(ms, 1000) end
 function sys.exit() exit_requested = true end
 function sys.battery() return 80 end
+function sys.battery_mv() return 3900 - now_ms // 60000 end
 function sys.memory() return math.floor(app_memory()), MEMORY_LIMIT end
 
 local fake_os = { clock = function() return now_ms / 1000 end, time = function() return 1700000000 end }
