@@ -60,9 +60,11 @@ New features are almost always a new folder in `apps/`. Read
 | `scripts/`, `tools/pack_apps.py`, `tools/luac_min.c`, `.github/workflows/` | Protected. Build and release pipeline. |
 | `platformio.ini` | Only add to `lib_deps` (prefer `https://github.com/...git#tag` URLs). |
 
-"Protected" means: do not edit unless the user explicitly asks for a change to
-that system. If those files break, the device can stop updating and has to be
-fixed over USB.
+"Protected" means: do not edit unless the user directly asks for a change to
+that system. If a task seems to need a change there, stop and confirm with the
+user first: say which file, what you would change, and why, and wait for their
+yes before editing. If those files break, the device can stop updating and has
+to be fixed over USB.
 
 ## Firmware rules (only when you must touch C++)
 
