@@ -50,6 +50,22 @@ void setup() {
 
     auto cfgM5 = M5.config();
     M5Cardputer.begin(cfgM5, true);
+
+    // If the screen was not recognized, every drawing call would crash and the
+    // device would reboot forever. Stop here instead and say why on USB serial
+    // (esptool-js Console, 115200). A fresh OTA build that halts here never
+    // becomes "healthy", so the boot guard rolls it back after 60 s.
+    auto board = M5.getBoard();
+    Serial.printf("[boot] fw v%d, board id %d, display %dx%d\n", (int)FW_VERSION, (int)board,
+                  (int)M5.Display.width(), (int)M5.Display.height());
+    if (M5.Display.width() == 0 ||
+        (board != m5::board_t::board_M5CardputerADV && board != m5::board_t::board_M5Cardputer)) {
+        while (true) {
+            Serial.printf("[boot] Display not detected (board id %d). Halted.\n", (int)board);
+            delay(2000);
+        }
+    }
+
     ui::begin();
     storage::mount();  // apps live on the SD card; fine if there is none
     splash();
