@@ -1,83 +1,77 @@
 # Instructions for coding agents
 
-This is firmware for an **M5Stack Cardputer ADV** (ESP32-S3, 8 MB flash, 240x135
-screen, 56-key keyboard). It is built with PlatformIO (Arduino framework) and
-**updates itself from this repo's GitHub Releases**.
+This is firmware for an **M5Stack Cardputer ADV** (ESP32-S3, 8 MB flash, no
+PSRAM, 240x135 screen, 56-key keyboard). The firmware is a launcher that runs
+**Lua apps from the SD card**. Both the firmware and the apps **update
+themselves from this repo's GitHub Releases**.
 
 ## The one rule that matters
 
-**Every push to `main` that compiles is shipped to the device automatically.**
-GitHub Actions builds it, publishes release `v<build number>`, and the Cardputer
-installs it within a few hours (or right away when the user presses `u`).
+**Every push to `main` that passes CI is shipped to the device automatically.**
+GitHub Actions checks and packs the apps, builds the firmware, and publishes a
+release. The Cardputer syncs new apps and installs new firmware within a few
+hours, or right away when the user picks "Check for updates" (or presses `u`).
 
-So:
-- Only push to `main` when the change is finished and compiles.
+- Only push to `main` when the change is finished and passes CI.
 - For anything risky or half-done, push to a branch and open a pull request.
-  PRs are compiled by CI but not released. Merging the PR ships it.
+  PRs run all checks but are not released. Merging ships.
 - To push to `main` without shipping, put `[no release]` in the commit message.
+
+## Most work is a Lua app
+
+New features are almost always a new folder in `apps/`. Read
+**`docs/APP_API.md`** first: it is the complete list of what apps can do.
+
+- One folder per app: `apps/<name>/main.lua` (name: letters, digits, `-`, `_`).
+- First line of `main.lua`: `-- Display Name`.
+- Copy `apps/hello` to start. `apps/snake` shows a game loop, `apps/notes` shows
+  text input and saving.
+- Before pushing, run `tools/check_apps.sh` (needs only a C compiler and
+  Python 3). It compiles every app and runs each one in a simulator that
+  presses random keys. CI runs the same script and fails on any error.
+- App-only changes do not rebuild or reflash the firmware; the device just
+  copies the new apps to its SD card.
 
 ## Where to work
 
 | Path | Who edits it |
 |---|---|
-| `src/app/` | **You.** All features go here. Add files freely. |
-| `src/main.cpp` | Protected. Boot order and the update loop. |
-| `src/system/` | Protected. Updater, boot guard (rollback), Wi-Fi setup, UI helpers. |
+| `apps/` | **You.** All features go here. |
+| `docs/APP_API.md` | Keep in sync when the API changes. |
+| `src/runtime/api.cpp` | Add new app abilities here (see the end of APP_API.md). Also add a stub in `tools/app_sim.lua`. Don't change existing functions' behavior: apps depend on them. |
+| `src/app/` | The launcher screen. May be restyled, but keep "Check for updates", "Re-download apps" and "Wi-Fi settings" reachable. |
+| `src/runtime/lua_host.cpp` | Protected. Runs apps, memory limit, freeze detection. |
+| `src/main.cpp`, `src/system/` | Protected. Updater, app sync, rollback guard, Wi-Fi, SD. |
+| `lib/lua/` | Protected. Vendored Lua 5.4.7 (`LUA_32BITS` = 1; bytecode depends on it). |
 | `partitions.csv` | Protected. Changing it needs a USB reflash of every device. |
-| `scripts/version.py` | Protected. Injects the version number. |
-| `.github/workflows/` | Protected. The release pipeline. |
-| `platformio.ini` | Only add to `lib_deps` (prefer `https://github.com/...git#tag` URLs). Do not change platform, board, partitions or flags. |
+| `scripts/`, `tools/pack_apps.py`, `tools/luac_min.c`, `.github/workflows/` | Protected. Build and release pipeline. |
+| `platformio.ini` | Only add to `lib_deps` (prefer `https://github.com/...git#tag` URLs). |
 
 "Protected" means: do not edit unless the user explicitly asks for a change to
-the update system itself. If those files break, the device can stop updating
-and has to be fixed over USB.
+that system. If those files break, the device can stop updating and has to be
+fixed over USB.
 
-## App contract (src/app/app.h)
+## Firmware rules (only when you must touch C++)
 
-- `app_setup()` runs once at boot. Return within a few seconds. No waiting for
-  user input here; do that from `app_loop()`.
-- `app_loop()` runs forever. Keep each call short (well under a second). Long
-  jobs should be split into steps or run in a FreeRTOS task.
-- Never call `M5Cardputer.update()` in app code. `main.cpp` already calls it
-  every loop; just read `M5Cardputer.Keyboard`.
-- `app_redraw()` is called after a system screen draws over the display.
-  Repaint everything.
-- Do not call `ESP.restart()`, `esp_ota_*`, or `Update.*` from app code.
-- Use `M5Cardputer.Display` (M5GFX) for drawing. `src/system/ui.h` has simple
-  helpers you may use.
-- Keyboard notes (M5Cardputer 1.2): typed characters are in
-  `keysState().word`; Backspace is `.backspace`; Enter is `.enter`; Esc is
-  Fn + backtick (`.esc`); arrows are Fn + `;` `,` `.` `/` (`.up .left .down .right`).
-- Wi-Fi is already connected (if available) when `app_setup()` runs. Check
-  `wifi_setup::isConnected()`; do not call `WiFi.disconnect()` or change the
-  Wi-Fi mode.
-- Keys `u` and `w` in the starter app open the update check and Wi-Fi setup.
-  If you replace the starter app, keep a way to reach both
-  (`updater::checkNow(true)` and `wifi_setup::reconfigure()`).
+- `app_setup()` / `app_loop()` in `src/app/` must return quickly; never block
+  waiting for input in `app_setup()`.
+- Never call `M5Cardputer.update()` from `src/app/`; `main.cpp` does it.
+- Do not call `ESP.restart()`, `esp_ota_*`, or `Update.*` outside `src/system/`.
+- The firmware must stay under 3 MB (`firmware.bin`); CI fails above that.
+- Build: `pio run`. If you cannot build locally (no PlatformIO, or the
+  network blocks its downloads), open a PR and let CI build it.
 
 ## Safety net (so you understand it, not so you change it)
 
-- A new build starts "unconfirmed". It must reach `loop()` and keep looping for
-  20 seconds. If it crashes, hangs, or resets first, the bootloader goes back
-  to the previous build and the failed version is skipped by auto-update.
-- Holding `r` while powering on reinstalls the newest release.
-- Over USB, any build can always be flashed (hold G0 while powering on for
-  download mode).
-
-## Building
-
-```
-pio run                 # build
-pio run -t upload       # flash over USB (only if a device is plugged in)
-pio device monitor      # serial log
-```
-
-If you cannot build locally (no PlatformIO, or the network blocks its
-downloads), push to a branch and open a PR: CI is the source of truth.
-The firmware must stay under 3 MB (`firmware.bin`); CI fails above that.
+- A new firmware build starts "unconfirmed". It must keep running for 20 s. If
+  it crashes, hangs, or resets first, the bootloader goes back to the previous
+  build and that version is skipped by auto-update.
+- A Lua app that crashes only shows an error screen; it cannot take the device down.
+- Holding `r` while powering on reinstalls the newest firmware release.
+- Over USB, any build can always be flashed (power switch off, hold G0, plug in).
 
 ## Versioning
 
-Do not hand-edit version numbers. The version is the GitHub Actions run number,
-injected as the `FW_VERSION` macro. `FW_REPO` is the `owner/repo` the device
-updates from.
+Never hand-edit version numbers. CI writes `fw=` and `apps=` into each
+release's `version.txt`; each bumps only when its own files changed.
+`FW_VERSION` and `FW_REPO` are injected into the firmware at build time.

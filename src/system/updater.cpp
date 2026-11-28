@@ -1,14 +1,14 @@
 #include "updater.h"
 
 #include <Arduino.h>
-#include <HTTPClient.h>
 #include <M5Cardputer.h>
-#include <NetworkClientSecure.h>
 #include <Update.h>
-#include <WiFi.h>
 
+#include "app_sync.h"
 #include "boot_guard.h"
 #include "config.h"
+#include "github.h"
+#include "storage.h"
 #include "ui.h"
 #include "wifi_setup.h"
 
@@ -18,38 +18,6 @@ namespace {
 
 uint32_t s_nextCheckMs = 0;  // 0 = run on the first tick
 
-String assetUrl(const char *asset) {
-    // "latest/download" always points at the newest non-prerelease release,
-    // so no GitHub API call (and no API rate limit) is needed.
-    return String("https://github.com/") + FW_REPO + "/releases/latest/download/" + asset;
-}
-
-void prepare(HTTPClient &http, NetworkClientSecure &client) {
-    client.useBuiltinCACertBundle();  // real TLS verification, Mozilla root store
-    http.setFollowRedirects(HTTPC_FORCE_FOLLOW_REDIRECTS);  // github.com -> asset CDN
-    http.setUserAgent(String("cardputer-fw/") + FW_VERSION);
-    http.setTimeout(20000);
-}
-
-// Returns the newest released version number, or -1 on error.
-long fetchLatestVersion() {
-    NetworkClientSecure client;
-    HTTPClient http;
-    prepare(http, client);
-    if (!http.begin(client, assetUrl(cfg::kVersionAsset))) return -1;
-    int code = http.GET();
-    long v   = -1;
-    if (code == HTTP_CODE_OK) {
-        String body = http.getString();
-        body.trim();
-        if (body.length() && isDigit(body[0])) v = body.toInt();
-    } else {
-        Serial.printf("[updater] version check HTTP %d\n", code);
-    }
-    http.end();
-    return v;
-}
-
 bool install(long version) {
     ui::screen("Updating to v" + String(version));
     ui::line(0, "Downloading...");
@@ -57,8 +25,7 @@ bool install(long version) {
 
     NetworkClientSecure client;
     HTTPClient http;
-    prepare(http, client);
-    if (!http.begin(client, assetUrl(cfg::kFirmwareAsset))) return false;
+    if (!github::begin(http, client, github::assetUrl(cfg::kFirmwareAsset))) return false;
     int code = http.GET();
     if (code != HTTP_CODE_OK) {
         ui::line(1, "Download failed: HTTP " + String(code), TFT_RED);
@@ -77,9 +44,9 @@ bool install(long version) {
 
     NetworkClient *stream = http.getStreamPtr();
     static uint8_t buf[4096];
-    size_t written       = 0;
-    int lastPct          = -1;
-    uint32_t lastDataMs  = millis();
+    size_t written      = 0;
+    int lastPct         = -1;
+    uint32_t lastDataMs = millis();
     while (total <= 0 || written < (size_t)total) {
         size_t avail = stream->available();
         if (!avail) {
@@ -148,37 +115,54 @@ bool askYesNo(long version) {
 
 void show(const String &msg, uint16_t color) {
     ui::screen("Updates");
-    ui::line(0, "This build: v" + String(FW_VERSION));
+    ui::line(0, "Firmware v" + String(FW_VERSION) + ", apps v" + String(app_sync::installedVersion()));
     ui::line(2, msg, color);
     ui::footer("Any key to continue");
     ui::waitForKey(5000);
 }
 
-Result run(bool interactive, bool force) {
-    if (strlen(FW_REPO) == 0) {
+// Sync apps if the release has a newer bundle. Returns true if it drew.
+bool maybeSyncApps(const github::Manifest &m, bool force) {
+    if (m.apps < 0 || !storage::mount()) return false;
+    if (!force && (uint32_t)m.apps <= app_sync::installedVersion()) return false;
+    app_sync::sync((uint32_t)m.apps);
+    return true;
+}
+
+Result run(bool interactive, bool forceFirmware, bool *drew) {
+    if (!github::hasRepo()) {
         if (interactive) show("No GitHub repo built in", TFT_RED);
         return Result::NoRepo;
     }
-    if (!wifi_setup::connect(interactive)) {
-        if (interactive) show("No Wi-Fi", TFT_RED);
-        return Result::NoWifi;
+    if (!wifi_setup::isConnected()) {
+        *drew = true;  // reconnecting shows a screen
+        if (!wifi_setup::connect(interactive)) {
+            if (interactive) show("No Wi-Fi", TFT_RED);
+            return Result::NoWifi;
+        }
     }
     if (interactive) {
         ui::screen("Updates");
         ui::line(0, "Checking GitHub...");
     }
-    long latest = fetchLatestVersion();
-    if (latest < 0) {
+    github::Manifest m;
+    if (!github::fetchManifest(m)) {
         if (interactive) show("Could not reach GitHub", TFT_RED);
         return Result::Failed;
     }
-    if (!force && latest <= (long)FW_VERSION) {
-        if (interactive) show("Up to date (latest v" + String(latest) + ")", TFT_GREEN);
+
+    // Apps first: they are quick and never need a reboot.
+    if (maybeSyncApps(m, false)) *drew = true;
+
+    long latest = m.fw;
+    if (!forceFirmware && latest <= (long)FW_VERSION) {
+        if (interactive) show("Up to date (firmware v" + String(latest) + ")", TFT_GREEN);
         return Result::UpToDate;
     }
     if (!interactive && (uint32_t)latest == boot_guard::badVersion()) {
         return Result::SkippedBad;  // wait for a fixed release
     }
+    *drew   = true;
     bool go = interactive ? askYesNo(latest) : countdown(latest);
     if (!go) return Result::Postponed;
     install(latest);  // only returns on failure
@@ -192,14 +176,35 @@ bool tick() {
     if (s_nextCheckMs != 0 && (int32_t)(millis() - s_nextCheckMs) < 0) return false;
     s_nextCheckMs = millis() + cfg::kUpdateCheckIntervalMs;
     if (s_nextCheckMs == 0) s_nextCheckMs = 1;
-    bool hadWifi = wifi_setup::isConnected();  // reconnecting draws a screen
-    Result r     = run(false, false);
-    if (r == Result::NoRepo) return false;
-    return !hadWifi || r == Result::Postponed || r == Result::Failed;
+    bool drew = false;
+    run(false, false, &drew);
+    return drew;
 }
 
-Result checkNow(bool interactive) { return run(interactive, false); }
+Result checkNow(bool interactive) {
+    bool drew = false;
+    return run(interactive, false, &drew);
+}
 
-Result reinstallLatest() { return run(true, true); }
+Result reinstallLatest() {
+    bool drew = false;
+    return run(true, true, &drew);
+}
+
+bool syncAppsNow() {
+    if (!wifi_setup::connect(true)) return false;
+    github::Manifest m;
+    if (!github::fetchManifest(m)) {
+        show("Could not reach GitHub", TFT_RED);
+        return false;
+    }
+    if (!storage::mount()) {
+        show("No SD card", TFT_RED);
+        return false;
+    }
+    bool ok = m.apps >= 0 && app_sync::sync((uint32_t)m.apps);
+    show(ok ? "Apps synced (v" + String(m.apps) + ")" : String("App sync failed"), ok ? TFT_GREEN : TFT_RED);
+    return ok;
+}
 
 }  // namespace updater

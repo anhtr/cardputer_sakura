@@ -27,7 +27,8 @@ constexpr uint32_t kHealthyAfterMs = 20000;
 constexpr uint32_t kBootWatchdogMs = 60000;
 
 // Release asset names. The CI workflow uploads files with exactly these names.
-constexpr const char *kVersionAsset  = "version.txt";
+constexpr const char *kVersionAsset  = "version.txt";  // lines: fw=N, apps=N
 constexpr const char *kFirmwareAsset = "firmware.bin";
+constexpr const char *kAppsAsset     = "apps.pak";
 
 }  // namespace cfg

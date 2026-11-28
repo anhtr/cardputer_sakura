@@ -1,0 +1,14 @@
+{
+  "name": "lua",
+  "version": "5.4.7",
+  "description": "Lua 5.4.7 (lua.org), vendored. linit.c and loslib.c are left out; the firmware opens its own set of libraries. Only change from upstream: LUA_32BITS is 1 in luaconf.h.",
+  "license": "MIT",
+  "frameworks": "*",
+  "platforms": "*",
+  "build": {
+    "srcDir": "src",
+    "includeDir": "src",
+    "srcFilter": ["+<*.c>", "-<linit.c>", "-<loslib.c>"],
+    "flags": ["-O2"]
+  }
+}

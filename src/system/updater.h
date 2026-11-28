@@ -1,4 +1,4 @@
-// Checks GitHub Releases and installs newer firmware. PROTECTED: see CLAUDE.md.
+// Checks GitHub Releases, installs newer firmware, and syncs SD apps. PROTECTED: see CLAUDE.md.
 #pragma once
 #include <stdint.h>
 
@@ -24,5 +24,8 @@ Result checkNow(bool interactive);
 
 // Reinstall the newest release even if it is not newer (recovery).
 Result reinstallLatest();
+
+// Re-download the app bundle onto the SD card right now. Shows the result.
+bool syncAppsNow();
 
 }  // namespace updater

@@ -1,0 +1,96 @@
+#!/usr/bin/env python3
+"""Packs the apps/ folder into apps.pak for the Cardputer to download.
+
+Every .lua file is compiled to bytecode (.luac) with tools/luac_min, so a
+syntax error in any app fails the build. Other files (data, images) are copied
+as-is. A title.txt is generated from the first "-- " comment line of main.lua.
+
+    python3 tools/pack_apps.py --luac build/luac_min --out dist/apps.pak apps
+
+apps.pak format (read by src/system/app_sync.cpp):
+    "CPK1\\n"
+    then for each file:  "<relative path>\\n<size in bytes>\\n<raw bytes>"
+    then "END\\n"
+Paths look like "snake/main.luac" and are unpacked under /sd/apps/ on the device.
+"""
+import argparse
+import os
+import re
+import subprocess
+import sys
+import tempfile
+
+NAME_RE = re.compile(r"^[A-Za-z0-9_\-]+$")
+PART_RE = re.compile(r"^[A-Za-z0-9_\-. ]+$")
+
+
+def fail(msg):
+    print("pack_apps: " + msg, file=sys.stderr)
+    sys.exit(1)
+
+
+def title_of(main_lua, fallback):
+    with open(main_lua, encoding="utf-8", errors="replace") as f:
+        first = f.readline().strip()
+    if first.startswith("--"):
+        t = first.lstrip("-").strip()
+        if t:
+            return t[:40]
+    return fallback
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--luac", required=True)
+    ap.add_argument("--out", required=True)
+    ap.add_argument("apps_dir")
+    args = ap.parse_args()
+
+    entries = []  # (relative path, bytes)
+    with tempfile.TemporaryDirectory() as tmp:
+        for app in sorted(os.listdir(args.apps_dir)):
+            app_dir = os.path.join(args.apps_dir, app)
+            if not os.path.isdir(app_dir) or app.startswith("."):
+                continue
+            if not NAME_RE.match(app):
+                fail("app folder name '%s' may only use letters, digits, - and _" % app)
+            main_lua = os.path.join(app_dir, "main.lua")
+            if not os.path.isfile(main_lua):
+                fail("app '%s' has no main.lua" % app)
+
+            for root, dirs, files in os.walk(app_dir):
+                dirs[:] = sorted(d for d in dirs if not d.startswith("."))
+                for name in sorted(files):
+                    if name.startswith("."):
+                        continue
+                    src = os.path.join(root, name)
+                    rel = os.path.relpath(src, args.apps_dir).replace(os.sep, "/")
+                    for part in rel.split("/"):
+                        if not PART_RE.match(part) or part in (".", ".."):
+                            fail("unsupported file name: " + rel)
+                    if name.endswith(".lua"):
+                        out = os.path.join(tmp, rel.replace("/", "__") + "c")
+                        r = subprocess.run([args.luac, src, out], capture_output=True, text=True)
+                        if r.returncode != 0:
+                            fail("Lua error in %s\n%s" % (rel, r.stderr.strip()))
+                        with open(out, "rb") as f:
+                            entries.append((rel + "c", f.read()))
+                    else:
+                        with open(src, "rb") as f:
+                            entries.append((rel, f.read()))
+
+            entries.append((app + "/title.txt", title_of(main_lua, app).encode("utf-8")))
+            print("packed app: %s" % app)
+
+    os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
+    with open(args.out, "wb") as f:
+        f.write(b"CPK1\n")
+        for rel, data in entries:
+            f.write(rel.encode("utf-8") + b"\n" + str(len(data)).encode() + b"\n")
+            f.write(data)
+        f.write(b"END\n")
+    print("wrote %s: %d files, %d bytes" % (args.out, len(entries), os.path.getsize(args.out)))
+
+
+if __name__ == "__main__":
+    main()

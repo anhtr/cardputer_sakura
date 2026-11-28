@@ -1,0 +1,449 @@
+// Lua app API. The full reference for app authors is docs/APP_API.md: keep the
+// two in sync. To add an ability, write a `static int l_xxx(lua_State *L)`
+// function and add it to one of the tables in registerAll().
+#include "api.h"
+
+#include <HTTPClient.h>
+#include <M5Cardputer.h>
+#include <NetworkClientSecure.h>
+#include <WiFi.h>
+
+#include "../system/boot_guard.h"
+#include "../system/config.h"
+#include "../system/storage.h"
+#include "lua_host.h"
+
+extern "C" {
+#include "lauxlib.h"
+#include "lua.h"
+}
+
+namespace api {
+
+namespace {
+
+// ---------------------------------------------------------------- screen ---
+
+M5Canvas *s_canvas = nullptr;  // set while the app uses screen.buffered(true)
+uint8_t s_brightness = 128;     // restored when the app exits
+
+lgfx::LGFXBase &target() {
+    if (s_canvas) return *s_canvas;
+    return M5Cardputer.Display;
+}
+
+uint16_t colorArg(lua_State *L, int idx, uint16_t def) {
+    return (uint16_t)luaL_optinteger(L, idx, def);
+}
+
+int l_clear(lua_State *L) {
+    target().fillScreen(colorArg(L, 1, TFT_BLACK));
+    return 0;
+}
+
+int l_text(lua_State *L) {
+    int x            = luaL_checkinteger(L, 1);
+    int y            = luaL_checkinteger(L, 2);
+    const char *str  = luaL_checkstring(L, 3);
+    uint16_t color   = colorArg(L, 4, TFT_WHITE);
+    int scale        = luaL_optinteger(L, 5, 2);
+    auto &t          = target();
+    t.setFont(&fonts::Font0);
+    t.setTextSize(constrain(scale, 1, 6));
+    t.setTextDatum(top_left);
+    t.setTextColor(color);  // transparent background
+    t.drawString(str, x, y);
+    return 0;
+}
+
+int l_textWidth(lua_State *L) {
+    const char *str = luaL_checkstring(L, 1);
+    int scale       = luaL_optinteger(L, 2, 2);
+    auto &t         = target();
+    t.setFont(&fonts::Font0);
+    t.setTextSize(constrain(scale, 1, 6));
+    lua_pushinteger(L, t.textWidth(str));
+    return 1;
+}
+
+int l_rect(lua_State *L) {
+    int x = luaL_checkinteger(L, 1), y = luaL_checkinteger(L, 2);
+    int w = luaL_checkinteger(L, 3), h = luaL_checkinteger(L, 4);
+    uint16_t c = colorArg(L, 5, TFT_WHITE);
+    if (lua_toboolean(L, 6)) target().fillRect(x, y, w, h, c);
+    else target().drawRect(x, y, w, h, c);
+    return 0;
+}
+
+int l_circle(lua_State *L) {
+    int x = luaL_checkinteger(L, 1), y = luaL_checkinteger(L, 2), r = luaL_checkinteger(L, 3);
+    uint16_t c = colorArg(L, 4, TFT_WHITE);
+    if (lua_toboolean(L, 5)) target().fillCircle(x, y, r, c);
+    else target().drawCircle(x, y, r, c);
+    return 0;
+}
+
+int l_line(lua_State *L) {
+    target().drawLine(luaL_checkinteger(L, 1), luaL_checkinteger(L, 2), luaL_checkinteger(L, 3),
+                      luaL_checkinteger(L, 4), colorArg(L, 5, TFT_WHITE));
+    return 0;
+}
+
+int l_pixel(lua_State *L) {
+    target().drawPixel(luaL_checkinteger(L, 1), luaL_checkinteger(L, 2), colorArg(L, 3, TFT_WHITE));
+    return 0;
+}
+
+int l_rgb(lua_State *L) {
+    int r = constrain((int)luaL_checkinteger(L, 1), 0, 255);
+    int g = constrain((int)luaL_checkinteger(L, 2), 0, 255);
+    int b = constrain((int)luaL_checkinteger(L, 3), 0, 255);
+    lua_pushinteger(L, ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3));
+    return 1;
+}
+
+int l_width(lua_State *L) {
+    lua_pushinteger(L, M5Cardputer.Display.width());
+    return 1;
+}
+
+int l_height(lua_State *L) {
+    lua_pushinteger(L, M5Cardputer.Display.height());
+    return 1;
+}
+
+int l_buffered(lua_State *L) {
+    bool on = lua_toboolean(L, 1);
+    if (on && !s_canvas) {
+        s_canvas = new M5Canvas(&M5Cardputer.Display);
+        s_canvas->setColorDepth(8);  // 240x135 at 8 bits = 32 KB
+        if (!s_canvas->createSprite(M5Cardputer.Display.width(), M5Cardputer.Display.height())) {
+            delete s_canvas;
+            s_canvas = nullptr;
+            lua_pushboolean(L, false);
+            return 1;
+        }
+        s_canvas->fillScreen(TFT_BLACK);
+    } else if (!on && s_canvas) {
+        s_canvas->deleteSprite();
+        delete s_canvas;
+        s_canvas = nullptr;
+    }
+    lua_pushboolean(L, on == (s_canvas != nullptr));
+    return 1;
+}
+
+int l_show(lua_State *L) {
+    if (s_canvas) s_canvas->pushSprite(0, 0);
+    return 0;
+}
+
+int l_brightness(lua_State *L) {
+    M5Cardputer.Display.setBrightness(constrain((int)luaL_checkinteger(L, 1), 0, 255));
+    return 0;
+}
+
+// ------------------------------------------------------------------ keys ---
+
+int l_keyDown(lua_State *L) {
+    String name = luaL_checkstring(L, 1);
+    auto &kb    = M5Cardputer.Keyboard;
+    bool down   = false;
+    if (name.length() == 1) {
+        down = kb.isKeyPressed(name[0]);
+    } else {
+        auto ks = kb.keysState();
+        // Arrow keys work with or without Fn (they are printed on ; , . /).
+        if (name == "up") down = ks.up || kb.isKeyPressed(';');
+        else if (name == "down") down = ks.down || kb.isKeyPressed('.');
+        else if (name == "left") down = ks.left || kb.isKeyPressed(',');
+        else if (name == "right") down = ks.right || kb.isKeyPressed('/');
+        else if (name == "enter") down = ks.enter;
+        else if (name == "space") down = ks.space || kb.isKeyPressed(' ');
+        else if (name == "backspace") down = ks.backspace;
+        else if (name == "tab") down = ks.tab;
+        else if (name == "shift") down = ks.shift;
+        else if (name == "ctrl") down = ks.ctrl;
+        else if (name == "fn") down = ks.fn;
+        else if (name == "alt") down = ks.alt;
+        else if (name == "opt") down = ks.opt;
+        else return luaL_argerror(L, 1, "unknown key name");
+    }
+    lua_pushboolean(L, down);
+    return 1;
+}
+
+// ----------------------------------------------------------------- sound ---
+
+int l_tone(lua_State *L) {
+    int freq = luaL_checkinteger(L, 1);
+    int ms   = luaL_optinteger(L, 2, 100);
+    M5Cardputer.Speaker.tone(constrain(freq, 20, 20000), constrain(ms, 1, 10000));
+    return 0;
+}
+
+int l_volume(lua_State *L) {
+    M5Cardputer.Speaker.setVolume(constrain((int)luaL_checkinteger(L, 1), 0, 255));
+    return 0;
+}
+
+int l_stop(lua_State *L) {
+    M5Cardputer.Speaker.stop();
+    return 0;
+}
+
+// ------------------------------------------------------------------- net ---
+
+// Collects a response body, refusing to grow past `max` bytes.
+class CappedString : public Stream {
+public:
+    explicit CappedString(size_t max) : _cap(max) {}
+    String body;
+    bool overflow = false;
+    size_t write(uint8_t b) override { return write(&b, 1); }
+    size_t write(const uint8_t *d, size_t n) override {
+        if (body.length() + n > _cap) {
+            overflow = true;
+            return 0;
+        }
+        body.concat((const char *)d, n);
+        return n;
+    }
+    int available() override { return 0; }
+    int read() override { return -1; }
+    int peek() override { return -1; }
+    void flush() override {}
+
+private:
+    size_t _cap;
+};
+
+int l_connected(lua_State *L) {
+    lua_pushboolean(L, WiFi.status() == WL_CONNECTED);
+    return 1;
+}
+
+// net.get(url [, max_bytes]) -> body, status   |   nil, error message
+int l_get(lua_State *L) {
+    String url = luaL_checkstring(L, 1);
+    size_t max = constrain((int)luaL_optinteger(L, 2, 32 * 1024), 1, 64 * 1024);
+    if (WiFi.status() != WL_CONNECTED) {
+        lua_pushnil(L);
+        lua_pushstring(L, "no wi-fi");
+        return 2;
+    }
+    NetworkClientSecure secure;
+    NetworkClient plain;
+    HTTPClient http;
+    secure.useBuiltinCACertBundle();
+    http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+    http.setTimeout(10000);
+    http.setUserAgent(String("cardputer-fw/") + FW_VERSION);
+    bool https = url.startsWith("https://");
+    if (!(https ? http.begin(secure, url) : http.begin(plain, url))) {
+        lua_host::touch();
+        lua_pushnil(L);
+        lua_pushstring(L, "bad url");
+        return 2;
+    }
+    int code = http.GET();
+    CappedString out(max);
+    if (code > 0) http.writeToStream(&out);
+    http.end();
+    lua_host::touch();
+    boot_guard::tick();
+    if (code <= 0) {
+        lua_pushnil(L);
+        lua_pushstring(L, HTTPClient::errorToString(code).c_str());
+        return 2;
+    }
+    if (out.overflow) {
+        lua_pushnil(L);
+        lua_pushfstring(L, "response larger than %d bytes", (int)max);
+        return 2;
+    }
+    lua_pushlstring(L, out.body.c_str(), out.body.length());
+    lua_pushinteger(L, code);
+    return 2;
+}
+
+// --------------------------------------------------------------- storage ---
+// Files in the app's own folder, for saving data. Names like "notes.txt" or
+// "saves/slot1.txt"; ".." and absolute paths are refused.
+
+String dataPath(lua_State *L, int idx) {
+    String name = luaL_checkstring(L, idx);
+    if (name.length() == 0 || name[0] == '/' || name.indexOf("..") >= 0) {
+        luaL_argerror(L, idx, "file name must be relative to the app folder");
+    }
+    return lua_host::appDir() + "/" + name;
+}
+
+int l_read(lua_State *L) {
+    String path = dataPath(L, 1);
+    FILE *f     = fopen(path.c_str(), "rb");
+    if (!f) {
+        lua_pushnil(L);
+        return 1;
+    }
+    luaL_Buffer b;
+    luaL_buffinit(L, &b);
+    char chunk[512];
+    size_t n;
+    while ((n = fread(chunk, 1, sizeof(chunk), f)) > 0) luaL_addlstring(&b, chunk, n);
+    fclose(f);
+    luaL_pushresult(&b);
+    return 1;
+}
+
+int writeMode(lua_State *L, const char *mode) {
+    String path = dataPath(L, 1);
+    size_t len;
+    const char *data = luaL_checklstring(L, 2, &len);
+    int slash        = path.lastIndexOf('/');
+    String sdDir     = path.substring(strlen(storage::kMount), slash);  // Arduino SD path
+    storage::makeDirs(sdDir.c_str());
+    FILE *f = fopen(path.c_str(), mode);
+    bool ok = f && fwrite(data, 1, len, f) == len;
+    if (f) ok = (fclose(f) == 0) && ok;
+    lua_pushboolean(L, ok);
+    return 1;
+}
+
+int l_write(lua_State *L) { return writeMode(L, "wb"); }
+int l_append(lua_State *L) { return writeMode(L, "ab"); }
+
+int l_exists(lua_State *L) {
+    String path = dataPath(L, 1);
+    FILE *f     = fopen(path.c_str(), "rb");
+    if (f) fclose(f);
+    lua_pushboolean(L, f != nullptr);
+    return 1;
+}
+
+// ------------------------------------------------------------------- sys ---
+
+int l_millis(lua_State *L) {
+    lua_pushinteger(L, (lua_Integer)millis());
+    return 1;
+}
+
+int l_sleep(lua_State *L) {
+    int ms = constrain((int)luaL_checkinteger(L, 1), 0, 1000);
+    uint32_t end = millis() + ms;
+    while ((int32_t)(millis() - end) < 0) {
+        boot_guard::tick();
+        delay(min<uint32_t>(10, end - millis()));
+    }
+    lua_host::touch();
+    return 0;
+}
+
+int l_exit(lua_State *L) {
+    lua_host::requestExit();
+    return 0;
+}
+
+int l_battery(lua_State *L) {
+    lua_pushinteger(L, M5Cardputer.Power.getBatteryLevel());
+    return 1;
+}
+
+int l_memory(lua_State *L) {
+    lua_pushinteger(L, (lua_Integer)lua_host::memoryUsed());
+    lua_pushinteger(L, (lua_Integer)lua_host::memoryLimit());
+    return 2;
+}
+
+// -------------------------------------------------------------------- os ---
+
+int l_osClock(lua_State *L) {
+    lua_pushnumber(L, millis() / 1000.0f);
+    return 1;
+}
+
+int l_osTime(lua_State *L) {
+    lua_pushinteger(L, (lua_Integer)time(nullptr));
+    return 1;
+}
+
+// ---------------------------------------------------------------- tables ---
+
+void newLib(lua_State *L, const char *name, const luaL_Reg *fns) {
+    lua_newtable(L);
+    luaL_setfuncs(L, fns, 0);
+    lua_setglobal(L, name);
+}
+
+void setIntField(lua_State *L, const char *table, const char *key, lua_Integer v) {
+    lua_getglobal(L, table);
+    lua_pushinteger(L, v);
+    lua_setfield(L, -2, key);
+    lua_pop(L, 1);
+}
+
+void setStrField(lua_State *L, const char *table, const char *key, const char *v) {
+    lua_getglobal(L, table);
+    lua_pushstring(L, v);
+    lua_setfield(L, -2, key);
+    lua_pop(L, 1);
+}
+
+}  // namespace
+
+void registerAll(lua_State *L) {
+    s_brightness = M5Cardputer.Display.getBrightness();
+    static const luaL_Reg screen[] = {
+        {"clear", l_clear},   {"text", l_text},     {"text_width", l_textWidth},
+        {"rect", l_rect},     {"circle", l_circle}, {"line", l_line},
+        {"pixel", l_pixel},   {"rgb", l_rgb},       {"width", l_width},
+        {"height", l_height}, {"buffered", l_buffered}, {"show", l_show},
+        {"brightness", l_brightness}, {nullptr, nullptr},
+    };
+    newLib(L, "screen", screen);
+    struct { const char *n; uint16_t c; } colors[] = {
+        {"BLACK", TFT_BLACK},   {"WHITE", TFT_WHITE},     {"RED", TFT_RED},
+        {"GREEN", TFT_GREEN},   {"BLUE", TFT_BLUE},       {"YELLOW", TFT_YELLOW},
+        {"CYAN", TFT_CYAN},     {"MAGENTA", TFT_MAGENTA}, {"ORANGE", TFT_ORANGE},
+        {"GREY", TFT_LIGHTGREY}, {"DARKGREY", TFT_DARKGREY}, {"NAVY", TFT_NAVY},
+    };
+    for (auto &c : colors) setIntField(L, "screen", c.n, c.c);
+
+    static const luaL_Reg keys[] = {{"down", l_keyDown}, {nullptr, nullptr}};
+    newLib(L, "keys", keys);
+
+    static const luaL_Reg sound[] = {
+        {"tone", l_tone}, {"volume", l_volume}, {"stop", l_stop}, {nullptr, nullptr}};
+    newLib(L, "sound", sound);
+
+    static const luaL_Reg net[] = {{"connected", l_connected}, {"get", l_get}, {nullptr, nullptr}};
+    newLib(L, "net", net);
+
+    static const luaL_Reg store[] = {
+        {"read", l_read}, {"write", l_write}, {"append", l_append}, {"exists", l_exists},
+        {nullptr, nullptr}};
+    newLib(L, "storage", store);
+
+    static const luaL_Reg sys[] = {
+        {"millis", l_millis}, {"sleep", l_sleep},   {"exit", l_exit},
+        {"battery", l_battery}, {"memory", l_memory}, {nullptr, nullptr}};
+    newLib(L, "sys", sys);
+    setIntField(L, "sys", "version", FW_VERSION);
+    setStrField(L, "sys", "app", lua_host::appFolder().c_str());
+    setStrField(L, "sys", "app_dir", lua_host::appDir().c_str());
+
+    static const luaL_Reg os[] = {{"clock", l_osClock}, {"time", l_osTime}, {nullptr, nullptr}};
+    newLib(L, "os", os);
+}
+
+void cleanup() {
+    if (s_canvas) {
+        s_canvas->deleteSprite();
+        delete s_canvas;
+        s_canvas = nullptr;
+    }
+    M5Cardputer.Speaker.stop();
+    M5Cardputer.Display.setBrightness(s_brightness);
+}
+
+}  // namespace api

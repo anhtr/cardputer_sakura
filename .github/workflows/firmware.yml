@@ -1,8 +1,15 @@
-# Builds the firmware on every push and pull request.
+# Builds the firmware and the Lua apps on every push and pull request.
 # Every successful push to main becomes a GitHub Release, which Cardputers
-# running this firmware pick up and install on their own.
+# pick up on their own: new apps are copied to the SD card, and new firmware
+# is installed over Wi-Fi.
+#
+# Two version numbers live in the release's version.txt:
+#   fw=N    bumps only when firmware code changed (src/, lib/, platformio.ini, ...)
+#   apps=N  bumps only when apps/ or the app tools changed
+# so an app-only change never makes the device reflash and reboot.
+#
 # PROTECTED: see CLAUDE.md.
-name: Build and release firmware
+name: Build and release
 
 on:
   push:
@@ -20,14 +27,41 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    env:
-      FW_VERSION: ${{ github.run_number }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # needed to compare against the previous release
 
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+
+      - name: Work out version numbers
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.run_number }}
+        run: |
+          fw=$RUN; apps=$RUN
+          if gh release download --pattern version.txt --output prev.txt 2>/dev/null; then
+            prev_fw=$(sed -n 's/^fw=//p' prev.txt)
+            prev_apps=$(sed -n 's/^apps=//p' prev.txt)
+            prev_sha=$(sed -n 's/^sha=//p' prev.txt)
+            if [ -n "$prev_sha" ] && git cat-file -e "$prev_sha^{commit}" 2>/dev/null; then
+              if git diff --quiet "$prev_sha" HEAD -- src lib platformio.ini partitions.csv scripts; then
+                fw=$prev_fw
+              fi
+              if git diff --quiet "$prev_sha" HEAD -- apps tools; then
+                apps=$prev_apps
+              fi
+            fi
+            echo "Previous release: fw=$prev_fw apps=$prev_apps sha=$prev_sha"
+          fi
+          echo "This build: fw=$fw apps=$apps"
+          echo "FW_VERSION=$fw" >> "$GITHUB_ENV"
+          echo "APPS_VERSION=$apps" >> "$GITHUB_ENV"
+
+      - name: Check and package apps
+        run: tools/check_apps.sh dist
 
       - uses: actions/cache@v4
         with:
@@ -39,7 +73,7 @@ jobs:
       - name: Install PlatformIO
         run: pip install --upgrade platformio
 
-      - name: Build
+      - name: Build firmware
         run: pio run -e cardputer
 
       - name: Check the firmware fits its 3 MB slot
@@ -51,15 +85,15 @@ jobs:
 
       - name: Package
         run: |
-          mkdir dist
           cp .pio/build/cardputer/firmware.bin dist/firmware.bin
           cp .pio/build/cardputer/firmware.factory.bin dist/firmware-full.bin
-          echo "$FW_VERSION" > dist/version.txt
-          (cd dist && sha256sum firmware.bin firmware-full.bin > SHA256SUMS)
+          printf 'fw=%s\napps=%s\nsha=%s\n' "$FW_VERSION" "$APPS_VERSION" "$GITHUB_SHA" > dist/version.txt
+          (cd dist && sha256sum firmware.bin firmware-full.bin apps.pak > SHA256SUMS)
+          cat dist/version.txt
 
       - uses: actions/upload-artifact@v4
         with:
-          name: firmware-v${{ github.run_number }}
+          name: build-${{ github.run_number }}
           path: dist/
 
       - name: Publish release
@@ -70,15 +104,16 @@ jobs:
           !contains(github.event.head_commit.message, '[no release]')
         env:
           GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.run_number }}
         run: |
           {
-            echo "Built from ${GITHUB_SHA::7}."
+            echo "Firmware v$FW_VERSION, apps v$APPS_VERSION. Built from ${GITHUB_SHA::7}."
             echo
             git log -1 --pretty=%B
             echo
             echo "**Devices update themselves.** For a first install over USB, flash \`firmware-full.bin\` at offset 0x0."
           } > notes.md
-          gh release create "v$FW_VERSION" dist/* \
-            --title "v$FW_VERSION" \
+          gh release create "build-$RUN" dist/* \
+            --title "Build $RUN (fw v$FW_VERSION, apps v$APPS_VERSION)" \
             --notes-file notes.md \
             --latest

@@ -1,0 +1,125 @@
+# Cardputer app API (Lua 5.4)
+
+Apps are folders in `apps/`. Each needs a `main.lua`; other `.lua` files in the
+folder can be loaded with `require("name")`. The **first line** should be a
+comment with the app's name, which the launcher shows: `-- Snake`.
+
+CI compiles every `.lua` file to bytecode and runs every app in a simulator
+(`tools/check_apps.sh`). A syntax error or crash fails the build, so it never
+reaches the device.
+
+Numbers are 32-bit (integers up to about 2 billion, floats with ~7 digits).
+Screen coordinates must be whole numbers: use `//` or `math.floor`, never `/`
+alone (`10/3` is a float and is rejected).
+
+## Lifecycle
+
+Define any of these as globals. All are optional.
+
+```lua
+function on_start() end         -- once, after main.lua runs
+function on_frame(dt_ms) end    -- about 30 times a second; dt_ms since last call
+function on_key(k) end          -- once per key press (see below)
+function on_exit() end          -- when the app is closing
+```
+
+- **Fn + `** (Esc) always closes the app. Apps never see it.
+- One call may not run longer than **3 seconds**, or the app is stopped with
+  "app froze". Do long work in small pieces across `on_frame` calls.
+- An app gets roughly **120 KB** of memory (it depends on what the system is using). Running out raises "not enough memory".
+- An error shows the message and line number on screen, then returns to the launcher.
+
+## Keys
+
+`on_key(k)` gets a table:
+
+| Field | Meaning |
+|---|---|
+| `k.char` | The typed character (`"a"`, `"A"`, `"7"`, `";"`, `" "`), or `nil` for special keys |
+| `k.enter`, `k.backspace`, `k.tab`, `k.space` | Booleans |
+| `k.delete` | Fn + Backspace |
+| `k.up`, `k.down`, `k.left`, `k.right` | Fn + `;` `.` `,` `/` |
+| `k.shift`, `k.ctrl`, `k.alt`, `k.opt`, `k.fn` | Modifiers held |
+
+Without Fn, the arrow keys arrive as `k.char` = `";"` (up), `"."` (down),
+`","` (left), `"/"` (right). Games usually accept both.
+
+`keys.down(name)` -> boolean: is a key held right now? `name` is one character
+(`"a"`, `";"`) or one of `up down left right enter space backspace tab shift ctrl fn alt opt`.
+`up`/`down`/`left`/`right` are true with or without Fn.
+
+## Screen (240 x 135)
+
+Colors are 16-bit numbers. Constants: `screen.BLACK WHITE RED GREEN BLUE YELLOW
+CYAN MAGENTA ORANGE GREY DARKGREY NAVY`, or `screen.rgb(r, g, b)` (0 to 255 each).
+
+| Function | |
+|---|---|
+| `screen.clear([color])` | Fill everything (default black) |
+| `screen.text(x, y, text, [color], [scale])` | Text, top-left at x,y. Scale 1 = 6x8 px per character, 2 (default) = 12x16, up to 6 |
+| `screen.text_width(text, [scale])` | Width in pixels |
+| `screen.rect(x, y, w, h, [color], [fill])` | Rectangle; `fill` true to fill |
+| `screen.circle(x, y, r, [color], [fill])` | Circle |
+| `screen.line(x1, y1, x2, y2, [color])` | Line |
+| `screen.pixel(x, y, [color])` | One pixel |
+| `screen.width()`, `screen.height()` | 240, 135 |
+| `screen.buffered(on)` | `true`: draw off-screen, then `screen.show()` puts the frame up at once (no flicker, good for games; uses 32 KB, colors slightly reduced). Returns false if there was no memory |
+| `screen.show()` | Push the off-screen frame (only when buffered) |
+| `screen.brightness(0..255)` | Backlight; restored when the app exits |
+
+## Sound
+
+| Function | |
+|---|---|
+| `sound.tone(freq_hz, [ms])` | Beep (default 100 ms) |
+| `sound.volume(0..255)` | Speaker volume |
+| `sound.stop()` | Silence |
+
+## Network
+
+| Function | |
+|---|---|
+| `net.connected()` | Wi-Fi up? |
+| `net.get(url, [max_bytes])` | HTTP(S) GET. Returns `body, status` or `nil, error`. Default limit 32 KB, max 64 KB. HTTPS certificates are checked. Blocks until done (does not count toward the 3 s limit) |
+
+There is no JSON library built in. For small JSON replies, pick out values
+with Lua patterns, e.g. `body:match('"temp":%s*(-?[%d.]+)')`.
+
+## Storage (the app's own folder on the SD card)
+
+Names are relative to the app's folder: `"save.txt"`, `"levels/1.txt"`. `..` and
+absolute paths are refused. Note: re-syncing apps from GitHub overwrites files
+that also exist in the repo, so save data under names the repo does not use.
+
+| Function | |
+|---|---|
+| `storage.read(name)` | File contents, or `nil` if missing |
+| `storage.write(name, text)` | Replace the file; returns true on success |
+| `storage.append(name, text)` | Add to the end |
+| `storage.exists(name)` | Boolean |
+
+The standard `io` library also works with full paths like `"/sd/apps/x/file"`.
+
+## System
+
+| | |
+|---|---|
+| `sys.millis()` | Milliseconds since power-on |
+| `sys.sleep(ms)` | Pause up to 1000 ms (prefer `on_frame` timing) |
+| `sys.exit()` | Close the app after the current call |
+| `sys.battery()` | Battery percent |
+| `sys.memory()` | `used, limit` in bytes for this app |
+| `sys.version` | Firmware version number |
+| `sys.app`, `sys.app_dir` | Folder name, and full path `/sd/apps/<name>` |
+| `os.clock()`, `os.time()` | Seconds since boot; Unix time (only right if the clock was set) |
+| `print(...)` | Goes to the USB serial log |
+
+Also available: `string`, `table`, `math`, `utf8`, `coroutine`, `io`, `require`.
+Not available: `os.execute`, `os.exit`, `debug`, loading C modules.
+
+## Adding a new ability
+
+Apps can only use what this file lists. To give apps something new (IR,
+the IMU, Bluetooth...), add a C++ function in `src/runtime/api.cpp`, register
+it in `registerAll()`, add a matching stub in `tools/app_sim.lua`, and document
+it here. That is a firmware change, so it ships as a firmware update.

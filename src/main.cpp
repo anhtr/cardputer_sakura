@@ -1,16 +1,17 @@
-// System entry point. PROTECTED: see CLAUDE.md. Put features in src/app/.
+// System entry point. PROTECTED: see CLAUDE.md. Features are Lua apps in apps/.
 //
 // Boot order:
 //   1. boot_guard   - starts the safety timer if this is a fresh, unconfirmed build
 //   2. Wi-Fi        - saved network, or the keyboard setup screen on first boot
 //   3. recovery     - hold "r" while powering on to reinstall the latest release
-//   4. app_setup()  - your code
+//   4. app_setup()  - the launcher (src/app), which runs Lua apps from the SD card
 // Then loop() runs boot_guard, the background update check, and app_loop().
 #include <M5Cardputer.h>
 
 #include "app/app.h"
 #include "system/boot_guard.h"
 #include "system/config.h"
+#include "system/storage.h"
 #include "system/ui.h"
 #include "system/updater.h"
 #include "system/wifi_setup.h"
@@ -50,6 +51,7 @@ void setup() {
     auto cfgM5 = M5.config();
     M5Cardputer.begin(cfgM5, true);
     ui::begin();
+    storage::mount();  // apps live on the SD card; fine if there is none
     splash();
 
     bool recovery = recoveryKeyHeld();

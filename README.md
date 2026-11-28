@@ -1,30 +1,36 @@
-# Cardputer ADV firmware (self-updating)
+# Cardputer ADV firmware: app launcher that updates itself
 
-Your own firmware for the M5Stack Cardputer ADV. Push code to `main`, GitHub
-builds it, and the Cardputer downloads and installs it over Wi-Fi by itself.
+Your own firmware for the M5Stack Cardputer ADV. It boots into a launcher that
+lists **Lua apps on the microSD card** (as many as fit). Push to `main`, and
+GitHub checks and packs the apps, builds the firmware, and publishes a
+release. The Cardputer copies new apps to its SD card and installs new firmware
+over Wi-Fi by itself.
 
 ```
-agent pushes to main ─▶ GitHub Actions builds ─▶ Release vN (firmware.bin, version.txt)
-                                                        │
-Cardputer checks every 6 h (or press u) ◀───────────────┘
-  └─ newer? 10 s countdown ─▶ download ─▶ reboot ─▶ runs 20 s OK? keep : roll back
+agent pushes to main ─▶ CI: compile + test apps, build firmware ─▶ Release
+                                    (apps.pak, firmware.bin, version.txt)
+Cardputer checks every 6 h, or "Check for updates" ◀──┘
+  ├─ apps changed?     download apps.pak ─▶ unpack to /sd/apps   (no reboot)
+  └─ firmware changed? 10 s countdown ─▶ install ─▶ reboot ─▶ 20 s OK? keep : roll back
 ```
 
 ## One-time setup
 
 1. **Create a public GitHub repo** and push this folder to it. (Public, because the
    device downloads releases without a login.)
-2. **Wait for the first build.** The Actions tab runs "Build and release firmware";
-   when it finishes, the Releases page has `v1` (or similar).
-3. **Flash it once over USB.** Download `firmware-full.bin` from that release, then:
-   - Slide the Cardputer's power switch to **OFF**, hold the **G0** button, plug in
-     USB-C, and let go. It is now in download mode.
+2. **Wait for the first build** in the Actions tab ("Build and release"). The
+   Releases page then has `Build 1` (or similar).
+3. **Put a microSD card in** the Cardputer (FAT32).
+4. **Flash it once over USB.** Download `firmware-full.bin` from that release, then:
+   - Slide the power switch to **OFF**, hold the **G0** button, plug in USB-C,
+     and let go. It is now in download mode.
    - In Chrome or Edge, open <https://espressif.github.io/esptool-js/>, click
      **Connect**, pick the port, set Flash Address to `0x0`, choose
      `firmware-full.bin`, and click **Program**.
    - Unplug, switch on.
-4. **Pick your Wi-Fi** on the device: press the number next to your network
-   (or `0` to type the name), type the password, Enter.
+5. **Pick your Wi-Fi** on the device: press the number next to your network
+   (or `0` to type the name), type the password, Enter. The apps download
+   to the SD card a moment later.
 
 From then on you never need the cable again.
 
@@ -32,38 +38,66 @@ From then on you never need the cable again.
 
 | Key | What it does |
 |---|---|
-| `u` | Check for an update now |
-| `w` | Change Wi-Fi |
-| Any key during the countdown | Postpone an automatic update |
-| Hold `r` while switching on | Recovery: reinstall the newest release |
+| `;` and `.` | Move up and down in the launcher |
+| Enter | Open the app or menu item |
+| **Fn + `** | Leave the running app |
+| `u` / `w` | Check for updates / Wi-Fi settings |
+| Any key during the countdown | Postpone a firmware update |
+| Hold `r` while switching on | Recovery: reinstall the newest firmware |
 
-## What happens if an update is broken
+Apps can also be added by hand: copy a folder with a `main.lua` into
+`/apps/` on the SD card. Synced apps overwrite files with the same names but
+leave everything else alone.
 
-- **Crashes, freezes, or reboots in the first 20 seconds:** the device goes back
-  to the previous version on its own, shows "Update vN failed", and will not
-  auto-install vN again. Push a fix and it moves on to vN+1.
-- **Runs but is wrong** (say a bug in your app): push a fix; it arrives at the next
-  check, or press `u`. Hold `r` at power-on if the app won't let you press `u`.
-- **Anything worse:** flash `firmware-full.bin` over USB as in step 3. The ESP32's
+## Writing apps
+
+Each app is `apps/<name>/main.lua`. The full API is in
+[docs/APP_API.md](docs/APP_API.md); `apps/hello`, `apps/snake` and `apps/notes`
+are examples. A minimal app:
+
+```lua
+-- Counter
+local n = 0
+function on_key(k)
+  n = n + 1
+  screen.clear()
+  screen.text(10, 50, "Pressed " .. n .. " keys", screen.GREEN, 2)
+end
+```
+
+`tools/check_apps.sh` compiles every app to bytecode and runs each in a
+simulator with random key presses. CI runs it too, so a broken app never ships.
+
+## What happens if something is broken
+
+- **An app crashes:** it shows the error and line number, then goes back to the launcher.
+- **New firmware crashes, freezes, or reboots in its first 20 seconds:** the device
+  goes back to the previous firmware by itself and won't auto-install that
+  version again. Push a fix and it moves on.
+- **Anything worse:** flash `firmware-full.bin` over USB as in step 4. The ESP32's
   USB download mode is in ROM and cannot be overwritten.
 
 ## Working with coding agents
 
 Agents should read `CLAUDE.md` (and `AGENTS.md` points there). The gist: features
-go in `src/app/`, the update system in `src/system/` is off-limits, and every push
-to `main` ships. Use pull requests for anything you want to look at first, or put
-`[no release]` in a commit message to push without shipping.
+are Lua apps in `apps/`, the update system is off-limits, and every push to
+`main` that passes CI ships. Use pull requests for anything you want to look at
+first, or put `[no release]` in a commit message to push without shipping.
 
 ## Layout
 
 ```
-src/main.cpp            boot order + loop (protected)
-src/system/             updater, rollback guard, Wi-Fi setup, UI helpers (protected)
-src/app/                your app: app_setup(), app_loop(), app_redraw()
-partitions.csv          two 3 MB app slots for safe updates (protected)
-scripts/version.py      puts the build number and repo name into the firmware
-.github/workflows/      build + release pipeline
+apps/                 Lua apps (one folder each)
+docs/APP_API.md       what apps can do
+src/app/              launcher screen
+src/runtime/          Lua runtime (lua_host.cpp) and app API (api.cpp)
+src/system/           updater, app sync, rollback guard, Wi-Fi, SD (protected)
+src/main.cpp          boot order (protected)
+lib/lua/              Lua 5.4.7, MIT license
+tools/                app compiler, packer, simulator, check script
+partitions.csv        two 3 MB firmware slots for safe updates (protected)
+.github/workflows/    build + release pipeline
 ```
 
-Build locally with `pio run`, flash with `pio run -t upload`, watch logs with
-`pio device monitor`.
+Build the firmware locally with `pio run`, flash with `pio run -t upload`,
+watch logs with `pio device monitor`.

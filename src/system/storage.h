@@ -1,0 +1,17 @@
+// microSD card. PROTECTED: see CLAUDE.md.
+// The card is mounted at /sd, so plain C/Lua file paths look like "/sd/apps/x".
+#pragma once
+
+namespace storage {
+
+constexpr const char *kMount   = "/sd";
+constexpr const char *kAppsDir = "/sd/apps";  // as a C path
+constexpr const char *kAppsRel = "/apps";     // as an Arduino SD path
+
+bool mount();     // safe to call again; retries if no card was found before
+bool mounted();
+
+// Creates every folder in an Arduino SD path like "/apps/snake/data".
+bool makeDirs(const char *sdPath);
+
+}  // namespace storage

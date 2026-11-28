@@ -1,0 +1,277 @@
+#include "lua_host.h"
+
+#include <M5Cardputer.h>
+#include <SD.h>
+
+#include "../system/boot_guard.h"
+#include "../system/storage.h"
+#include "../system/ui.h"
+#include "api.h"
+
+extern "C" {
+#include "lauxlib.h"
+#include "lua.h"
+#include "lualib.h"
+}
+
+namespace lua_host {
+
+namespace {
+
+constexpr size_t kMaxHeap      = 200 * 1024;  // never give Lua more than this
+constexpr size_t kReserveHeap  = 70 * 1024;   // keep for Wi-Fi/TLS and the system
+constexpr uint32_t kFreezeMs   = 3000;        // one callback may not run longer
+constexpr uint32_t kFrameMs    = 33;          // on_frame at about 30 fps
+
+size_t s_used          = 0;
+size_t s_limit         = 0;
+uint32_t s_callStart   = 0;
+bool s_exit            = false;
+String s_folder, s_dir;
+
+void *allocator(void *, void *ptr, size_t osize, size_t nsize) {
+    if (ptr == nullptr) osize = 0;  // osize is a type tag for new blocks
+    if (nsize == 0) {
+        free(ptr);
+        s_used -= osize;
+        return nullptr;
+    }
+    if (nsize > osize && s_used - osize + nsize > s_limit) return nullptr;  // -> "not enough memory"
+    void *p = realloc(ptr, nsize);
+    if (p) s_used = s_used - osize + nsize;
+    return p;
+}
+
+void hook(lua_State *L, lua_Debug *) {
+    boot_guard::tick();  // a long-running app must not block the update safety net
+    if (s_callStart && millis() - s_callStart > kFreezeMs) {
+        s_callStart = 0;
+        luaL_error(L, "app froze: one call ran longer than %d s", (int)(kFreezeMs / 1000));
+    }
+}
+
+int messageHandler(lua_State *L) {
+    const char *msg = lua_tostring(L, 1);
+    if (!msg) msg = luaL_tolstring(L, 1, nullptr);
+    luaL_traceback(L, L, msg, 1);
+    return 1;
+}
+
+int luaPrint(lua_State *L) {
+    int n = lua_gettop(L);
+    for (int i = 1; i <= n; i++) {
+        if (i > 1) Serial.print('\t');
+        Serial.print(luaL_tolstring(L, i, nullptr));
+        lua_pop(L, 1);
+    }
+    Serial.println();
+    return 0;
+}
+
+// Calls the function on top of the stack (below its nargs) in protected mode.
+// On error leaves the message in `err` and returns false.
+bool pcallTop(lua_State *L, int nargs, String &err) {
+    int base = lua_gettop(L) - nargs;
+    lua_pushcfunction(L, messageHandler);
+    lua_insert(L, base);
+    s_callStart = millis();
+    int rc      = lua_pcall(L, nargs, 0, base);
+    s_callStart = 0;
+    lua_remove(L, base);
+    if (rc != LUA_OK) {
+        err = lua_tostring(L, -1) ? lua_tostring(L, -1) : "unknown error";
+        lua_pop(L, 1);
+        return false;
+    }
+    return true;
+}
+
+bool hasGlobalFunction(lua_State *L, const char *name) {
+    bool yes = lua_getglobal(L, name) == LUA_TFUNCTION;
+    lua_pop(L, 1);
+    return yes;
+}
+
+// Calls a global function if it exists. Returns false only on error.
+bool callGlobal(lua_State *L, const char *name, String &err, int arg = -1) {
+    if (lua_getglobal(L, name) != LUA_TFUNCTION) {
+        lua_pop(L, 1);
+        return true;
+    }
+    int nargs = 0;
+    if (arg >= 0) {
+        lua_pushinteger(L, arg);
+        nargs = 1;
+    }
+    return pcallTop(L, nargs, err);
+}
+
+void pushKeyEvent(lua_State *L, const Keyboard_Class::KeysState &ks, char ch) {
+    lua_createtable(L, 0, 16);
+    if (ch) {
+        char s[2] = {ch, 0};
+        lua_pushstring(L, s);
+        lua_setfield(L, -2, "char");
+    }
+    auto flag = [&](const char *k, bool v) {
+        lua_pushboolean(L, v);
+        lua_setfield(L, -2, k);
+    };
+    flag("enter", ks.enter);
+    flag("backspace", ks.backspace);
+    flag("delete", ks.del);
+    flag("tab", ks.tab);
+    flag("space", ks.space);
+    flag("up", ks.up);
+    flag("down", ks.down);
+    flag("left", ks.left);
+    flag("right", ks.right);
+    flag("fn", ks.fn);
+    flag("shift", ks.shift);
+    flag("ctrl", ks.ctrl);
+    flag("alt", ks.alt);
+    flag("opt", ks.opt);
+}
+
+void openLibs(lua_State *L) {
+    static const luaL_Reg libs[] = {
+        {LUA_GNAME, luaopen_base},          {LUA_LOADLIBNAME, luaopen_package},
+        {LUA_COLIBNAME, luaopen_coroutine}, {LUA_TABLIBNAME, luaopen_table},
+        {LUA_STRLIBNAME, luaopen_string},   {LUA_MATHLIBNAME, luaopen_math},
+        {LUA_UTF8LIBNAME, luaopen_utf8},    {LUA_IOLIBNAME, luaopen_io},
+        {nullptr, nullptr},
+    };
+    for (const luaL_Reg *lib = libs; lib->func; lib++) {
+        luaL_requiref(L, lib->name, lib->func, 1);
+        lua_pop(L, 1);
+    }
+    lua_register(L, "print", luaPrint);
+
+    // require("x") looks in the app's own folder, bytecode first.
+    lua_getglobal(L, "package");
+    lua_pushstring(L, (s_dir + "/?.luac;" + s_dir + "/?.lua").c_str());
+    lua_setfield(L, -2, "path");
+    lua_pushstring(L, "");
+    lua_setfield(L, -2, "cpath");
+    lua_pop(L, 1);
+}
+
+void showError(const String &err) {
+    Serial.printf("[app %s] %s\n", s_folder.c_str(), err.c_str());
+    auto &D = M5Cardputer.Display;
+    ui::screen("App error: " + s_folder);
+    D.setFont(&fonts::Font0);
+    D.setTextSize(1);
+    D.setTextColor(TFT_ORANGE, TFT_BLACK);
+    // Wrap to 39 columns, keep what fits on screen.
+    int y = 24, col = 0;
+    String line;
+    for (size_t i = 0; i <= err.length() && y < D.height() - 18; i++) {
+        char c = i < err.length() ? err[i] : '\n';
+        if (c == '\t') c = ' ';
+        if (c == '\n' || col == 39) {
+            D.drawString(line, 4, y);
+            y += 9;
+            line = "";
+            col  = 0;
+            if (c == '\n') continue;
+        }
+        line += c;
+        col++;
+    }
+    ui::begin();  // restore the system font
+    ui::footer("Any key: back to launcher");
+    delay(300);
+    while (!ui::waitForKey(60000)) {
+    }
+}
+
+}  // namespace
+
+void touch() {
+    if (s_callStart) s_callStart = millis();
+}
+void requestExit() { s_exit = true; }
+size_t memoryUsed() { return s_used; }
+size_t memoryLimit() { return s_limit; }
+const String &appFolder() { return s_folder; }
+const String &appDir() { return s_dir; }
+
+void run(const String &folder) {
+    s_folder = folder;
+    s_dir    = String(storage::kAppsDir) + "/" + folder;
+    s_used   = 0;
+    s_exit   = false;
+    size_t free = ESP.getFreeHeap();
+    s_limit     = free > kReserveHeap ? min(kMaxHeap, free - kReserveHeap) : 0;
+    if (s_limit < 40 * 1024) {
+        showError("Not enough memory to start an app (" + String(free / 1024) + " KB free).");
+        return;
+    }
+
+    lua_State *L = lua_newstate(allocator, nullptr);
+    if (!L) {
+        showError("Could not start Lua.");
+        return;
+    }
+    lua_sethook(L, hook, LUA_MASKCOUNT, 20000);
+    openLibs(L);
+    api::registerAll(L);
+
+    M5Cardputer.Display.fillScreen(TFT_BLACK);
+
+    String err;
+    String path = s_dir + "/main.luac";
+    if (!SD.exists(String(storage::kAppsRel) + "/" + folder + "/main.luac")) path = s_dir + "/main.lua";
+    bool ok = luaL_loadfilex(L, path.c_str(), "bt") == LUA_OK;
+    if (!ok) {
+        err = lua_tostring(L, -1);
+        lua_pop(L, 1);
+    } else {
+        ok = pcallTop(L, 0, err) && callGlobal(L, "on_start", err);
+    }
+
+    bool hasFrame   = hasGlobalFunction(L, "on_frame");
+    uint32_t lastMs = millis();
+    while (ok && !s_exit) {
+        M5Cardputer.update();
+        boot_guard::tick();
+        auto &kb = M5Cardputer.Keyboard;
+        if (kb.isChange() && kb.isPressed()) {
+            Keyboard_Class::KeysState ks = kb.keysState();
+            if (ks.esc) break;  // Fn+` always leaves the app
+            if (lua_getglobal(L, "on_key") == LUA_TFUNCTION) {
+                lua_pop(L, 1);
+                if (ks.word.empty()) {
+                    lua_getglobal(L, "on_key");
+                    pushKeyEvent(L, ks, 0);
+                    ok = pcallTop(L, 1, err);
+                } else {
+                    for (char c : ks.word) {
+                        lua_getglobal(L, "on_key");
+                        pushKeyEvent(L, ks, c);
+                        if (!(ok = pcallTop(L, 1, err))) break;
+                    }
+                }
+            } else {
+                lua_pop(L, 1);
+            }
+        }
+        uint32_t now = millis();
+        if (ok && hasFrame && now - lastMs >= kFrameMs) {
+            ok     = callGlobal(L, "on_frame", err, (int)(now - lastMs));
+            lastMs = now;
+        }
+        delay(2);
+    }
+
+    if (ok) {
+        String exitErr;
+        callGlobal(L, "on_exit", exitErr);
+    }
+    lua_close(L);
+    api::cleanup();
+    if (!ok) showError(err);
+}
+
+}  // namespace lua_host
