@@ -6,6 +6,7 @@
 #include <SD.h>
 
 #include <algorithm>
+#include <cstring>
 #include <vector>
 
 #include "../runtime/lua_host.h"
@@ -35,18 +36,47 @@ constexpr int kRowH = 20;
 // ---------------------------------------------------------------- battery ---
 // The Cardputer ADV has no fuel gauge: the only thing the firmware can measure
 // is battery voltage, through a 1:2 divider on GPIO10 and the ESP32-S3 ADC.
-// So the percentage below is an estimate. To keep it honest and steady:
+// So instead of a percentage the indicator shows which part of the discharge
+// curve the battery is on: H (upper slope), M (plateau) or L (the cliff).
 //   - readings are averaged (a single ADC sample jumps by tens of mV),
-//   - voltage is mapped with a typical 1-cell LiPo discharge curve instead of a
-//     straight line (the curve is flat in the middle, steep at both ends),
-//   - the number is shown in 5% steps, since it is not better than that.
+//   - the icon fill uses a typical 1-cell LiPo discharge curve, in 5% steps.
 // Press 'b' on the home screen to show the measured voltage instead.
+//
+// Charging can't be read directly either: the charger's status pins are not
+// wired to the ESP32 and USB 5 V reaches no GPIO. It is guessed from the
+// voltage, which only rises while charging (see battSample).
 constexpr uint32_t kBattSampleMs = 1000;
 constexpr uint32_t kBattDrawMs   = 10000;
 float s_battMv       = 0;  // smoothed voltage, 0 = no reading yet
+float s_battSlow     = 0;  // much slower average (~8 min), for the plug-in test
 uint32_t s_battNext  = 0;
 uint32_t s_battDrawn = 0;
 bool s_battShowVolts = false;
+
+// Charging guess.
+//   Plug in:  the load moves to USB and current flows in, so the voltage
+//             steps up. Seen as raw readings well above both the short and
+//             the long average for a few seconds in a row. (Comparing with
+//             the long average too means a voltage recovering after a heavy
+//             load is not mistaken for a plug-in.)
+//   Unplug:   while charging, the reverse step down. While not charging, a
+//             step down is just load and is only averaged.
+//   Already plugged in at boot (no step to see): a steady rise over the last
+//             10 minutes, which doesn't happen on battery.
+// When charging finishes the voltage stops rising and slowly settles; the
+// falling trend then clears the bolt, and the icon shows H (full).
+constexpr int kStepMv        = 60;  // how far a reading must be from the average
+constexpr int kStepCount     = 5;   // ...for this many readings in a row
+constexpr uint32_t kTrendMs  = 60000;
+constexpr int kTrendN        = 11;  // 11 minute averages = 10 minutes of trend
+constexpr int kRiseMv        = 15;  // rise over 10 min that means charging
+constexpr int kFallMv        = 10;  // fall over 10 min that means not charging
+bool s_charging    = false;
+int s_stepUp       = 0;
+int s_stepDown     = 0;
+float s_trend[kTrendN];
+int s_trendLen     = 0;
+uint32_t s_trendNext = 0;
 
 // Icon color follows the three parts of the discharge curve, decided by the
 // averaged voltage. Each boundary has 20 mV of hysteresis so the color does
@@ -101,6 +131,35 @@ int battPercent(float mv) {
     return 100;
 }
 
+// Forgets the averages. Call after anything that kept the launcher from
+// sampling for a while (an app, an update), so a change in load during that
+// time is not mistaken for plugging in or unplugging. Keeps the charging guess.
+void battReset() {
+    s_battMv   = 0;
+    s_battSlow = 0;
+    s_stepUp   = 0;
+    s_stepDown = 0;
+    s_trendLen = 0;
+}
+
+void trendPush(float mv) {
+    if (s_trendLen == kTrendN) {
+        memmove(s_trend, s_trend + 1, sizeof(float) * (kTrendN - 1));
+        s_trendLen--;
+    }
+    s_trend[s_trendLen++] = mv;
+    if (s_trendLen < kTrendN) return;
+    float change = s_trend[kTrendN - 1] - s_trend[0];
+    // Charging rises at a steady pace; a battery recovering after a heavy
+    // load also rises, but most of it in the first minutes. So the rise must
+    // continue through the last 5 minutes too.
+    float late = s_trend[kTrendN - 1] - s_trend[kTrendN / 2];
+    if (change >= kRiseMv && late >= kRiseMv * 0.4f) s_charging = true;
+    else if (change <= -kFallMv) s_charging = false;
+}
+
+void drawBattery();
+
 // Takes a reading when one is due. Call often; it is cheap between samples.
 void battSample() {
     uint32_t now = millis();
@@ -108,10 +167,40 @@ void battSample() {
     s_battNext = now + kBattSampleMs;
     int mv     = M5Cardputer.Power.getBatteryVoltage();
     if (mv < 2500 || mv > 5000) return;  // no battery or a bad read
-    // Big jump (charger plugged or unplugged): follow it at once. Otherwise
-    // average over roughly the last 20 readings.
-    if (s_battMv <= 0 || fabsf(mv - s_battMv) > 250) s_battMv = mv;
-    else s_battMv += (mv - s_battMv) * 0.05f;
+    if (s_battMv <= 0) {
+        s_battMv = s_battSlow = mv;
+        s_trendNext = now + kTrendMs;
+        return;
+    }
+
+    // A step: several readings in a row far from the average.
+    float diff = mv - s_battMv;
+    bool up    = !s_charging && mv - std::max(s_battMv, s_battSlow) > kStepMv;
+    bool down  = s_charging && diff < -kStepMv;
+    s_stepUp   = up ? s_stepUp + 1 : 0;
+    s_stepDown = down ? s_stepDown + 1 : 0;
+    if (s_stepUp >= kStepCount || s_stepDown >= kStepCount) {
+        s_charging = s_stepUp > 0;
+        s_battMv = s_battSlow = mv;  // follow the step at once
+        s_stepUp = s_stepDown = 0;
+        s_trendLen = 0;   // the old trend is from before the step
+        drawBattery();
+        return;
+    }
+    // While a possible step is being confirmed, hold the averages still, or
+    // they would creep toward the new level and hide the step.
+    if (s_stepUp || s_stepDown) return;
+    // Otherwise average over roughly the last 20 readings (and 500 for the
+    // slow one).
+    s_battMv += diff * 0.05f;
+    s_battSlow += (mv - s_battSlow) * 0.002f;
+
+    if ((int32_t)(now - s_trendNext) >= 0) {
+        s_trendNext = now + kTrendMs;
+        bool was    = s_charging;
+        trendPush(s_battMv);
+        if (s_charging != was) drawBattery();
+    }
 }
 
 // Draws the indicator at the right end of the title bar.
@@ -123,27 +212,38 @@ void drawBattery() {
     s_battDrawn = millis();
     if (s_battMv <= 0) return;
 
-    int pct = (battPercent(s_battMv) + 2) / 5 * 5;
     BattPhase phase = battPhase(s_battMv);
     uint16_t color  = phase == BattPhase::Green ? TFT_GREEN
                     : phase == BattPhase::Yellow ? TFT_YELLOW
                                                  : TFT_RED;
+    const char *letter = phase == BattPhase::Green ? "H"
+                       : phase == BattPhase::Yellow ? "M"
+                                                    : "L";
 
-    // Battery outline with a nub on the right, filled by charge.
+    // Battery outline with a nub on the right.
     constexpr int bw = 20, bh = 10;
     int bx = D.width() - bw - 6, by = (kH - bh) / 2;
     D.drawRect(bx, by, bw, bh, TFT_WHITE);
     D.fillRect(bx + bw, by + 3, 2, bh - 6, TFT_WHITE);
-    int fill = (bw - 4) * pct / 100;
-    if (pct > 0 && fill < 1) fill = 1;
-    D.fillRect(bx + 2, by + 2, fill, bh - 4, color);
+
+    if (s_charging) {
+        // A lightning bolt instead of the fill: while charging, the voltage
+        // reads higher than the battery really is, so no level is shown.
+        D.fillTriangle(bx + 12, by + 1, bx + 6, by + 6, bx + 11, by + 6, TFT_YELLOW);
+        D.fillTriangle(bx + 9, by + 4, bx + 14, by + 4, bx + 8, by + 9, TFT_YELLOW);
+    } else {
+        int pct  = (battPercent(s_battMv) + 2) / 5 * 5;
+        int fill = (bw - 4) * pct / 100;
+        if (pct > 0 && fill < 1) fill = 1;
+        D.fillRect(bx + 2, by + 2, fill, bh - 4, color);
+    }
 
     char text[8];
     if (s_battShowVolts) snprintf(text, sizeof(text), "%.2fV", s_battMv / 1000.0f);
-    else snprintf(text, sizeof(text), "%d%%", pct);
+    else snprintf(text, sizeof(text), "%s", s_charging ? "" : letter);
     D.setFont(&fonts::Font2);
     D.setTextDatum(middle_right);
-    D.setTextColor(TFT_WHITE, TFT_NAVY);
+    D.setTextColor(s_battShowVolts ? TFT_WHITE : color, TFT_NAVY);
     D.drawString(text, bx - 4, kH / 2);
     D.setTextDatum(top_left);
 }
@@ -233,6 +333,7 @@ void open(const Item &item) {
         case Kind::WiFi: wifi_setup::reconfigure(); break;
         case Kind::RetrySd: storage::mount(); break;
     }
+    battReset();
     scan();
     draw();
 }
@@ -245,6 +346,7 @@ void app_setup() {
 }
 
 void app_redraw() {
+    battReset();  // the update check may have run a while
     scan();  // an app sync may have added apps
     draw();
 }
@@ -269,12 +371,14 @@ void app_loop() {
         open(s_items[s_sel]);
     } else if (kb.isKeyPressed('u')) {
         updater::checkNow(true);
+        battReset();
         draw();
     } else if (kb.isKeyPressed('b')) {
         s_battShowVolts = !s_battShowVolts;
         drawBattery();
     } else if (kb.isKeyPressed('w')) {
         wifi_setup::reconfigure();
+        battReset();
         draw();
     }
 }
