@@ -108,7 +108,7 @@ The standard `io` library also works with full paths like `"/sd/apps/x/file"`.
 | `sys.sleep(ms)` | Pause up to 1000 ms (prefer `on_frame` timing) |
 | `sys.exit()` | Close the app after the current call |
 | `sys.battery()` | Battery percent (rough: a straight-line guess from one voltage reading) |
-| `sys.battery_mv()` | Battery voltage in millivolts, one raw reading (about 3300 empty to 4200 full; jumps by tens of mV, so average several). `nil` on firmware older than this function: check `if sys.battery_mv then` |
+| `sys.battery_mv()` | Battery voltage in millivolts: the newest single reading from the firmware's battery monitor (taken every 10 ms). About 3300 empty to 4200 full; jumps by tens of mV, so average several. Values of 0 or over 5000 are bad reads, which can mean the battery is switched off on USB. `nil` on firmware older than this function: check `if sys.battery_mv then` |
 | `sys.memory()` | `used, limit` in bytes for this app |
 | `sys.version` | Firmware version number |
 | `sys.app`, `sys.app_dir` | Folder name, and full path `/sd/apps/<name>` |

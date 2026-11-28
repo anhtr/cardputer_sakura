@@ -8,6 +8,7 @@
 #include <NetworkClientSecure.h>
 #include <WiFi.h>
 
+#include "../app/battery.h"
 #include "../system/boot_guard.h"
 #include "../system/config.h"
 #include "../system/storage.h"
@@ -344,14 +345,19 @@ int l_exit(lua_State *L) {
     return 0;
 }
 
+// The battery task (src/app/battery.cpp) is the only reader of the battery
+// ADC, so these use its newest reading. sys.battery() keeps the exact formula
+// of M5Unified's getBatteryLevel() for this board, so apps see no change.
 int l_battery(lua_State *L) {
-    lua_pushinteger(L, M5Cardputer.Power.getBatteryLevel());
+    int mv    = battery::lastRawMv();
+    int level = (int)((mv - 3300) * 100 / (float)(4150 - 3350));
+    lua_pushinteger(L, level < 0 ? 0 : level > 100 ? 100 : level);
     return 1;
 }
 
 // Raw battery voltage in millivolts (one ADC reading, not averaged).
 int l_batteryMv(lua_State *L) {
-    lua_pushinteger(L, M5Cardputer.Power.getBatteryVoltage());
+    lua_pushinteger(L, battery::lastRawMv());
     return 1;
 }
 
