@@ -17,6 +17,19 @@ hours, or right away when the user picks "Check for updates" (or presses `u`).
   PRs run all checks but are not released. Merging ships.
 - To push to `main` without shipping, put `[no release]` in the commit message.
 
+## Git author
+
+Commit as the repo owner, never as Claude or another agent name:
+
+```
+git config user.name "Anh Tran"
+git config user.email "22552876+anhtr@users.noreply.github.com"
+```
+
+Set this in the clone before the first commit (or pass `-c user.name=... -c
+user.email=...` on each commit). Credit the agent only with a
+`Co-Authored-By:` trailer at the end of the commit message.
+
 ## Most work is a Lua app
 
 New features are almost always a new folder in `apps/`. Read
