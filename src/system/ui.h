@@ -1,0 +1,32 @@
+// Tiny screen helpers shared by the system screens. PROTECTED: see CLAUDE.md.
+// Apps may use these too, but must not change them.
+#pragma once
+#include <Arduino.h>
+#include <M5Cardputer.h>
+
+namespace ui {
+
+void begin();
+
+// Clears the screen and draws a title bar.
+void screen(const String &title);
+
+// Writes a line of text in the body (line 0 is just under the title bar).
+void line(int row, const String &text, uint16_t color = TFT_WHITE);
+
+// Writes a hint on the bottom row.
+void footer(const String &text);
+
+// Draws a progress bar on the bottom rows, 0 to 100.
+void progress(int percent);
+
+// Fn + ` on the Cardputer keyboard.
+bool isEscape(const Keyboard_Class::KeysState &ks);
+
+// Blocks until any key is pressed or timeoutMs passes. Returns true on a key.
+bool waitForKey(uint32_t timeoutMs);
+
+// Simple single-line text entry. Returns false if the user pressed Esc.
+bool prompt(const String &title, const String &label, String &value, bool mask);
+
+}  // namespace ui

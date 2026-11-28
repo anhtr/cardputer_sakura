@@ -1,0 +1,75 @@
+// System entry point. PROTECTED: see CLAUDE.md. Put features in src/app/.
+//
+// Boot order:
+//   1. boot_guard   - starts the safety timer if this is a fresh, unconfirmed build
+//   2. Wi-Fi        - saved network, or the keyboard setup screen on first boot
+//   3. recovery     - hold "r" while powering on to reinstall the latest release
+//   4. app_setup()  - your code
+// Then loop() runs boot_guard, the background update check, and app_loop().
+#include <M5Cardputer.h>
+
+#include "app/app.h"
+#include "system/boot_guard.h"
+#include "system/config.h"
+#include "system/ui.h"
+#include "system/updater.h"
+#include "system/wifi_setup.h"
+
+namespace {
+
+bool recoveryKeyHeld() {
+    // Sample the keyboard for a moment right after power-on.
+    uint32_t start = millis();
+    while (millis() - start < 400) {
+        M5Cardputer.update();
+        if (M5Cardputer.Keyboard.isKeyPressed('r')) return true;
+        delay(10);
+    }
+    return false;
+}
+
+void splash() {
+    ui::screen("Cardputer");
+    ui::line(0, "Firmware v" + String(FW_VERSION));
+    ui::line(1, strlen(FW_REPO) ? String(FW_REPO) : String("(no update repo)"), TFT_DARKGREY);
+    if (boot_guard::isPendingVerify()) ui::line(3, "New build: checking it runs...", TFT_YELLOW);
+    if (boot_guard::rolledBackThisBoot()) {
+        ui::line(3, "Update v" + String(boot_guard::badVersion()) + " failed,", TFT_RED);
+        ui::line(4, "went back to this build.", TFT_RED);
+        delay(3000);
+    }
+    ui::footer("Hold r at power-on: recovery");
+}
+
+}  // namespace
+
+void setup() {
+    Serial.begin(115200);
+    boot_guard::begin();
+
+    auto cfgM5 = M5.config();
+    M5Cardputer.begin(cfgM5, true);
+    ui::begin();
+    splash();
+
+    bool recovery = recoveryKeyHeld();
+
+    // First boot (nothing saved) shows the Wi-Fi picker; later boots just try the
+    // saved network and carry on offline if it is not around. Never block a fresh
+    // build here, or the boot guard would roll it back.
+    bool askForWifi = recovery || (!wifi_setup::hasSaved() && !boot_guard::isPendingVerify());
+    wifi_setup::connect(askForWifi);
+
+    if (recovery) {
+        updater::reinstallLatest();  // does not return if it installs
+    }
+
+    app_setup();
+}
+
+void loop() {
+    M5Cardputer.update();  // the app must NOT call this again
+    boot_guard::tick();
+    if (updater::tick()) app_redraw();
+    app_loop();
+}

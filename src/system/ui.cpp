@@ -1,0 +1,92 @@
+#include "ui.h"
+
+namespace ui {
+
+namespace {
+constexpr int kTitleH = 20;
+constexpr int kLineH  = 18;
+auto &D               = M5Cardputer.Display;
+}  // namespace
+
+void begin() {
+    D.setRotation(1);
+    D.setFont(&fonts::Font2);
+    D.setTextSize(1);
+    D.setTextDatum(top_left);
+}
+
+void screen(const String &title) {
+    D.fillScreen(TFT_BLACK);
+    D.fillRect(0, 0, D.width(), kTitleH, TFT_NAVY);
+    D.setTextColor(TFT_WHITE, TFT_NAVY);
+    D.drawString(title, 4, 2);
+}
+
+void line(int row, const String &text, uint16_t color) {
+    int y = kTitleH + 4 + row * kLineH;
+    D.fillRect(0, y, D.width(), kLineH, TFT_BLACK);
+    D.setTextColor(color, TFT_BLACK);
+    D.drawString(text, 4, y);
+}
+
+void footer(const String &text) {
+    int y = D.height() - kLineH;
+    D.fillRect(0, y, D.width(), kLineH, TFT_BLACK);
+    D.setTextColor(TFT_DARKGREY, TFT_BLACK);
+    D.drawString(text, 4, y + 1);
+}
+
+void progress(int percent) {
+    percent = constrain(percent, 0, 100);
+    int y = D.height() - kLineH - 14;
+    int w = D.width() - 8;
+    D.drawRect(4, y, w, 10, TFT_WHITE);
+    D.fillRect(6, y + 2, (w - 4) * percent / 100, 6, TFT_GREEN);
+}
+
+bool isEscape(const Keyboard_Class::KeysState &ks) { return ks.esc; }
+
+bool waitForKey(uint32_t timeoutMs) {
+    uint32_t start = millis();
+    while (millis() - start < timeoutMs) {
+        M5Cardputer.update();
+        if (M5Cardputer.Keyboard.isChange() && M5Cardputer.Keyboard.isPressed()) return true;
+        delay(10);
+    }
+    return false;
+}
+
+bool prompt(const String &title, const String &label, String &value, bool mask) {
+    auto redraw = [&]() {
+        screen(title);
+        line(0, label, TFT_LIGHTGREY);
+        String shown = value;
+        if (mask && shown.length()) {
+            // Show only the last typed character so typos are catchable.
+            shown = "";
+            for (size_t i = 0; i + 1 < value.length(); i++) shown += '*';
+            shown += value[value.length() - 1];
+        }
+        if (shown.length() > 26) shown = shown.substring(shown.length() - 26);
+        line(2, "> " + shown + "_", TFT_GREEN);
+        footer("Enter=OK  Fn+`=cancel");
+    };
+    redraw();
+    while (true) {
+        M5Cardputer.update();
+        if (M5Cardputer.Keyboard.isChange() && M5Cardputer.Keyboard.isPressed()) {
+            auto ks = M5Cardputer.Keyboard.keysState();
+            if (isEscape(ks)) return false;
+            if (ks.enter) return true;
+            if (ks.backspace || ks.del) {
+                if (value.length()) value.remove(value.length() - 1);
+            } else {
+                for (char c : ks.word) value += c;
+            }
+            redraw();
+        }
+        delay(10);
+    }
+}
+
+}  // namespace ui

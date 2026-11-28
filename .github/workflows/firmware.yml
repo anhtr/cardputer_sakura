@@ -1,0 +1,84 @@
+# Builds the firmware on every push and pull request.
+# Every successful push to main becomes a GitHub Release, which Cardputers
+# running this firmware pick up and install on their own.
+# PROTECTED: see CLAUDE.md.
+name: Build and release firmware
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      FW_VERSION: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.platformio
+            .pio/libdeps
+          key: pio-${{ runner.os }}-${{ hashFiles('platformio.ini') }}
+
+      - name: Install PlatformIO
+        run: pip install --upgrade platformio
+
+      - name: Build
+        run: pio run -e cardputer
+
+      - name: Check the firmware fits its 3 MB slot
+        run: |
+          size=$(stat -c%s .pio/build/cardputer/firmware.bin)
+          max=$((0x300000))
+          echo "firmware.bin: $size bytes of $max"
+          test "$size" -lt "$max"
+
+      - name: Package
+        run: |
+          mkdir dist
+          cp .pio/build/cardputer/firmware.bin dist/firmware.bin
+          cp .pio/build/cardputer/firmware.factory.bin dist/firmware-full.bin
+          echo "$FW_VERSION" > dist/version.txt
+          (cd dist && sha256sum firmware.bin firmware-full.bin > SHA256SUMS)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware-v${{ github.run_number }}
+          path: dist/
+
+      - name: Publish release
+        # Add "[no release]" to a commit message to build without shipping it.
+        if: >-
+          github.ref == 'refs/heads/main' &&
+          github.event_name != 'pull_request' &&
+          !contains(github.event.head_commit.message, '[no release]')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "Built from ${GITHUB_SHA::7}."
+            echo
+            git log -1 --pretty=%B
+            echo
+            echo "**Devices update themselves.** For a first install over USB, flash \`firmware-full.bin\` at offset 0x0."
+          } > notes.md
+          gh release create "v$FW_VERSION" dist/* \
+            --title "v$FW_VERSION" \
+            --notes-file notes.md \
+            --latest
