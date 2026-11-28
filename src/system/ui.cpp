@@ -5,43 +5,46 @@ namespace ui {
 namespace {
 constexpr int kTitleH = 20;
 constexpr int kLineH  = 18;
-auto &D               = M5Cardputer.Display;
+// A function, not a global reference: a namespace-level `auto &D = M5Cardputer.Display`
+// is initialized before M5Cardputer's constructor runs (static init order), which
+// left it null and crashed the first screen call at boot.
+M5GFX &D() { return M5.Display; }
 }  // namespace
 
 void begin() {
-    D.setRotation(1);
-    D.setFont(&fonts::Font2);
-    D.setTextSize(1);
-    D.setTextDatum(top_left);
+    D().setRotation(1);
+    D().setFont(&fonts::Font2);
+    D().setTextSize(1);
+    D().setTextDatum(top_left);
 }
 
 void screen(const String &title) {
-    D.fillScreen(TFT_BLACK);
-    D.fillRect(0, 0, D.width(), kTitleH, TFT_NAVY);
-    D.setTextColor(TFT_WHITE, TFT_NAVY);
-    D.drawString(title, 4, 2);
+    D().fillScreen(TFT_BLACK);
+    D().fillRect(0, 0, D().width(), kTitleH, TFT_NAVY);
+    D().setTextColor(TFT_WHITE, TFT_NAVY);
+    D().drawString(title, 4, 2);
 }
 
 void line(int row, const String &text, uint16_t color) {
     int y = kTitleH + 4 + row * kLineH;
-    D.fillRect(0, y, D.width(), kLineH, TFT_BLACK);
-    D.setTextColor(color, TFT_BLACK);
-    D.drawString(text, 4, y);
+    D().fillRect(0, y, D().width(), kLineH, TFT_BLACK);
+    D().setTextColor(color, TFT_BLACK);
+    D().drawString(text, 4, y);
 }
 
 void footer(const String &text) {
-    int y = D.height() - kLineH;
-    D.fillRect(0, y, D.width(), kLineH, TFT_BLACK);
-    D.setTextColor(TFT_DARKGREY, TFT_BLACK);
-    D.drawString(text, 4, y + 1);
+    int y = D().height() - kLineH;
+    D().fillRect(0, y, D().width(), kLineH, TFT_BLACK);
+    D().setTextColor(TFT_DARKGREY, TFT_BLACK);
+    D().drawString(text, 4, y + 1);
 }
 
 void progress(int percent) {
     percent = constrain(percent, 0, 100);
-    int y = D.height() - kLineH - 14;
-    int w = D.width() - 8;
-    D.drawRect(4, y, w, 10, TFT_WHITE);
-    D.fillRect(6, y + 2, (w - 4) * percent / 100, 6, TFT_GREEN);
+    int y = D().height() - kLineH - 14;
+    int w = D().width() - 8;
+    D().drawRect(4, y, w, 10, TFT_WHITE);
+    D().fillRect(6, y + 2, (w - 4) * percent / 100, 6, TFT_GREEN);
 }
 
 bool isEscape(const Keyboard_Class::KeysState &ks) { return ks.esc; }
