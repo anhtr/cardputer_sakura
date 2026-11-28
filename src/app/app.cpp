@@ -45,17 +45,39 @@ constexpr int kRowH = 20;
 // Charging can't be read directly either: the charger's status pins are not
 // wired to the ESP32 and USB 5 V reaches no GPIO. It is guessed from the
 // voltage, which only rises while charging (see battSample).
-constexpr uint32_t kBattSampleMs = 1000;
+constexpr uint32_t kReadMs       = 10;    // one ADC reading about every 10 ms
+constexpr uint32_t kBattSampleMs = 1000;  // summed up once a second
 constexpr uint32_t kBattDrawMs   = 10000;
 float s_battMv       = 0;  // smoothed voltage, 0 = no reading yet
 float s_battSlow     = 0;  // much slower average (~8 min), for the plug-in test
-uint32_t s_battNext  = 0;
+uint32_t s_battNext  = 0;  // end of the current one-second window
+uint32_t s_readNext  = 0;
+int s_winGood = 0, s_winBad = 0, s_winLo = 0, s_winHi = 0;
+float s_winSum = 0;
+
+// Battery switched off. With the side switch off and USB plugged in, the
+// battery is disconnected (two back-to-back MOSFETs) and the device runs on
+// USB. GPIO10 then measures the charger's output with no battery on it. Not
+// tested on a device yet; such chargers usually do one of two things:
+//   - no valid reading at all, or
+//   - a fast sawtooth near 4.05 to 4.2 V (charge a capacitor, stop, it
+//     drains through the divider, charge again), many times a second.
+// A real battery moves slowly, so: 5 seconds in a row that are invalid, or
+// high with a wide spread inside the second, mean "no battery". 5 seconds of
+// normal readings end it. Since only USB can power the device in that state,
+// turning the switch back on is a plug-in: it shows charging right away.
+constexpr int kNoBattRangeMv = 120;
+constexpr int kNoBattMinMv   = 3950;
+constexpr int kNoBattSecs    = 5;
+bool s_noBatt     = false;
+int s_noBattSecs  = 0;
+int s_battOkSecs  = 0;
 uint32_t s_battDrawn = 0;
 bool s_battShowVolts = false;
 
 // Charging guess.
 //   Plug in:  the load moves to USB and current flows in, so the voltage
-//             steps up. Seen as raw readings well above both the short and
+//             steps up. Seen as one-second means well above both the short and
 //             the long average for a few seconds in a row. (Comparing with
 //             the long average too means a voltage recovering after a heavy
 //             load is not mistaken for a plug-in.)
@@ -135,6 +157,9 @@ int battPercent(float mv) {
 // sampling for a while (an app, an update), so a change in load during that
 // time is not mistaken for plugging in or unplugging. Keeps the charging guess.
 void battReset() {
+    s_battNext = 0;
+    s_winGood = s_winBad = 0;
+    s_winSum   = 0;
     s_battMv   = 0;
     s_battSlow = 0;
     s_stepUp   = 0;
@@ -160,16 +185,36 @@ void trendPush(float mv) {
 
 void drawBattery();
 
-// Takes a reading when one is due. Call often; it is cheap between samples.
-void battSample() {
+// One second of readings: its mean, its spread (max - min), and whether most
+// readings were valid.
+void battSecond(bool valid, float mv, int range) {
     uint32_t now = millis();
-    if (s_battMv > 0 && (int32_t)(now - s_battNext) < 0) return;
-    s_battNext = now + kBattSampleMs;
-    int mv     = M5Cardputer.Power.getBatteryVoltage();
-    if (mv < 2500 || mv > 5000) return;  // no battery or a bad read
+
+    bool looksNone = !valid || (mv >= kNoBattMinMv && range >= kNoBattRangeMv);
+    if (looksNone) {
+        s_battOkSecs = 0;
+        if (!s_noBatt && ++s_noBattSecs >= kNoBattSecs) {
+            s_noBatt     = true;
+            s_charging   = false;
+            s_battMv = s_battSlow = 0;
+            s_stepUp = s_stepDown = 0;
+            s_trendLen = 0;
+            drawBattery();
+        }
+        return;  // never average these in
+    }
+    s_noBattSecs = 0;
+    if (s_noBatt) {
+        if (++s_battOkSecs < kNoBattSecs) return;
+        s_noBatt   = false;
+        s_charging = true;  // the switch went on while USB powers the device
+        s_battMv   = 0;     // start the averages fresh below
+    }
+
     if (s_battMv <= 0) {
         s_battMv = s_battSlow = mv;
         s_trendNext = now + kTrendMs;
+        drawBattery();  // the first value: show it now, not at the next redraw
         return;
     }
 
@@ -190,8 +235,8 @@ void battSample() {
     // While a possible step is being confirmed, hold the averages still, or
     // they would creep toward the new level and hide the step.
     if (s_stepUp || s_stepDown) return;
-    // Otherwise average over roughly the last 20 readings (and 500 for the
-    // slow one).
+    // Otherwise average over roughly the last 20 seconds (and 500 seconds
+    // for the slow one).
     s_battMv += diff * 0.05f;
     s_battSlow += (mv - s_battSlow) * 0.002f;
 
@@ -203,6 +248,32 @@ void battSample() {
     }
 }
 
+// Takes a reading when one is due and sums up each second. Call often; it is
+// cheap between readings.
+void battSample() {
+    uint32_t now = millis();
+    if (s_battNext == 0) s_battNext = now + kBattSampleMs;
+    if ((int32_t)(now - s_readNext) >= 0) {
+        s_readNext = now + kReadMs;
+        int mv     = M5Cardputer.Power.getBatteryVoltage();
+        if (mv < 2500 || mv > 5000) {
+            s_winBad++;
+        } else {
+            if (s_winGood == 0 || mv < s_winLo) s_winLo = mv;
+            if (s_winGood == 0 || mv > s_winHi) s_winHi = mv;
+            s_winSum += mv;
+            s_winGood++;
+        }
+    }
+    if ((int32_t)(now - s_battNext) < 0) return;
+    s_battNext = now + kBattSampleMs;
+    if (s_winGood + s_winBad == 0) return;  // the launcher was busy all second
+    bool valid = s_winGood >= s_winBad;
+    battSecond(valid, valid ? s_winSum / s_winGood : 0, valid ? s_winHi - s_winLo : 0);
+    s_winGood = s_winBad = 0;
+    s_winSum  = 0;
+}
+
 // Draws the indicator at the right end of the title bar.
 void drawBattery() {
     auto &D = M5Cardputer.Display;
@@ -210,7 +281,27 @@ void drawBattery() {
     int x0 = D.width() - kW;
     D.fillRect(x0, 0, kW, kH, TFT_NAVY);
     s_battDrawn = millis();
-    if (s_battMv <= 0) return;
+
+    constexpr int bw = 20, bh = 10;
+    int bx = D.width() - bw - 6, by = (kH - bh) / 2;
+    D.setFont(&fonts::Font2);
+    D.setTextDatum(middle_right);
+
+    if (s_noBatt) {
+        // Battery switched off: grey outline crossed out, running on USB.
+        D.drawRect(bx, by, bw, bh, TFT_DARKGREY);
+        D.fillRect(bx + bw, by + 3, 2, bh - 6, TFT_DARKGREY);
+        D.drawLine(bx + 6, by + 1, bx + 13, by + 8, TFT_RED);
+        D.drawLine(bx + 6, by + 8, bx + 13, by + 1, TFT_RED);
+        D.setTextColor(TFT_WHITE, TFT_NAVY);
+        D.drawString("USB", bx - 4, kH / 2);
+        D.setTextDatum(top_left);
+        return;
+    }
+    if (s_battMv <= 0) {
+        D.setTextDatum(top_left);
+        return;
+    }
 
     BattPhase phase = battPhase(s_battMv);
     uint16_t color  = phase == BattPhase::Green ? TFT_GREEN
@@ -221,8 +312,6 @@ void drawBattery() {
                                                     : "L";
 
     // Battery outline with a nub on the right.
-    constexpr int bw = 20, bh = 10;
-    int bx = D.width() - bw - 6, by = (kH - bh) / 2;
     D.drawRect(bx, by, bw, bh, TFT_WHITE);
     D.fillRect(bx + bw, by + 3, 2, bh - 6, TFT_WHITE);
 
@@ -241,8 +330,6 @@ void drawBattery() {
     char text[8];
     if (s_battShowVolts) snprintf(text, sizeof(text), "%.2fV", s_battMv / 1000.0f);
     else snprintf(text, sizeof(text), "%s", s_charging ? "" : letter);
-    D.setFont(&fonts::Font2);
-    D.setTextDatum(middle_right);
     D.setTextColor(s_battShowVolts ? TFT_WHITE : color, TFT_NAVY);
     D.drawString(text, bx - 4, kH / 2);
     D.setTextDatum(top_left);

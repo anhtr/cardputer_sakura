@@ -9,7 +9,11 @@
 -- percentage: percent left = 100 * (1 - minute / last_minute).
 --
 -- Columns: minute, average mV over that minute (60 readings), lowest and
--- highest single reading in that minute, and whether Wi-Fi was connected.
+-- highest single reading in that minute, how many readings were invalid,
+-- and whether Wi-Fi was connected.
+--
+-- Also handy for checking what the reading looks like with the side switch
+-- off on USB (battery disconnected): watch "Spread" and "Bad reads".
 
 local SAMPLE_MS = 1000   -- one reading a second
 local ROW_MS    = 60000  -- one row a minute
@@ -17,7 +21,7 @@ local TREND_N   = 10     -- trend over the last 10 rows
 
 local file
 local start_ms, next_sample, next_row
-local sum, count, lo, hi = 0, 0, nil, nil
+local sum, count, lo, hi, bad = 0, 0, nil, nil, 0
 local last_mv, start_mv
 local rows = {}          -- recent minute averages, newest last
 local written = 0
@@ -57,44 +61,51 @@ local function draw()
   screen.text(4, 20, string.format("%d.%03d V", mv // 1000, mv % 1000), screen.WHITE, 3)
 
   local elapsed = sys.millis() - start_ms
-  local y = 50
+  local y = 46
   local function row(label, value, color)
     screen.text(4, y, label, screen.GREY, 1)
     screen.text(76, y, value, color or screen.WHITE, 1)
-    y = y + 11
+    y = y + 10
   end
   row("Running", clock(elapsed))
   row("File", file .. "  (" .. written .. " rows)", failed and screen.RED or nil)
   local t = trend()
   row("Trend", t and string.format("%+d mV / 10 min", t) or "after 2 rows")
+  row("Spread", lo and string.format("%d to %d mV this min", lo, hi) or "-")
+  row("Bad reads", tostring(bad) .. " this minute", bad > 0 and screen.ORANGE or nil)
   row("Started at", string.format("%d mV", start_mv or 0))
   if start_mv and start_mv < 4100 then
     row("", "not full: partial curve", screen.ORANGE)
   end
   if failed then row("", "SD write failed", screen.RED) end
 
-  screen.text(4, 124, "Leave on until it powers off. Esc stops", screen.DARKGREY, 1)
+  screen.text(4, 127, "Leave on until it powers off. Esc stops", screen.DARKGREY, 1)
 end
 
 local function write_row()
-  if count == 0 then return end
-  local avg = sum // count
+  if count == 0 and bad == 0 then return end
+  local avg = count > 0 and sum // count or 0
   local minute = (sys.millis() - start_ms) // 60000
   local wifi = net.connected() and 1 or 0
-  local line = string.format("%d,%d,%d,%d,%d\n", minute, avg, lo, hi, wifi)
+  local line = string.format("%d,%d,%d,%d,%d,%d\n", minute, avg, lo or 0, hi or 0, bad, wifi)
   if storage.append(file, line) then
     written = written + 1
   else
     failed = true
   end
-  rows[#rows + 1] = avg
-  if #rows > TREND_N then table.remove(rows, 1) end
-  sum, count, lo, hi = 0, 0, nil, nil
+  if count > 0 then
+    rows[#rows + 1] = avg
+    if #rows > TREND_N then table.remove(rows, 1) end
+  end
+  sum, count, lo, hi, bad = 0, 0, nil, nil, 0
 end
 
 local function sample()
   local mv = sys.battery_mv()
-  if mv < 2500 or mv > 5000 then return end  -- no battery or a bad read
+  if mv < 2500 or mv > 5000 then  -- no battery or a bad read
+    bad = bad + 1
+    return
+  end
   sum, count = sum + mv, count + 1
   if not lo or mv < lo then lo = mv end
   if not hi or mv > hi then hi = mv end
@@ -108,7 +119,7 @@ function on_start()
   next_sample, next_row = start_ms, start_ms + ROW_MS
   if sys.battery_mv then
     file = pick_file()
-    if not storage.write(file, "minute,avg_mv,min_mv,max_mv,wifi\n") then failed = true end
+    if not storage.write(file, "minute,avg_mv,min_mv,max_mv,bad_reads,wifi\n") then failed = true end
     sample()
   end
   draw()
