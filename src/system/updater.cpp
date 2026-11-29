@@ -18,8 +18,21 @@ namespace {
 
 uint32_t s_nextCheckMs = 0;  // 0 = run on the first tick
 
-bool install(long version) {
-    ui::screen("Updating to v" + String(version));
+// The full name of a release's firmware ("0.2.261129001"), or its build code
+// for releases made before version names existed.
+String fwName(const github::Manifest &m) {
+    return m.fwName.length() ? m.fwName : String(m.fw);
+}
+
+// "From" and "to" lines of the update screens. Full names: the short
+// MAJOR.MINOR is often the same on both sides of an update.
+void showFromTo(const String &to) {
+    ui::line(0, "From " + String(FW_VERSION_NAME), TFT_YELLOW);
+    ui::line(1, "To   " + to, TFT_YELLOW);
+}
+
+bool install(long version, const String &name) {
+    ui::screen("Updating to " + name);
     ui::line(0, "Downloading...");
     ui::footer("Do not power off");
 
@@ -88,21 +101,21 @@ bool install(long version) {
 }
 
 // Shows the countdown. Returns true to install, false if a key was pressed.
-bool countdown(long version) {
+bool countdown(const String &name) {
     ui::screen("Update available");
-    ui::line(0, "v" + String(FW_VERSION) + "  ->  v" + String(version), TFT_YELLOW);
+    showFromTo(name);
     ui::footer("Any key = not now");
     for (int s = cfg::kAutoInstallCountdownS; s > 0; s--) {
-        ui::line(2, "Installing in " + String(s) + "s");
+        ui::line(3, "Installing in " + String(s) + "s");
         if (ui::waitForKey(1000)) return false;
     }
     return true;
 }
 
-bool askYesNo(long version) {
+bool askYesNo(const String &name) {
     ui::screen("Update available");
-    ui::line(0, "v" + String(FW_VERSION) + "  ->  v" + String(version), TFT_YELLOW);
-    ui::line(2, "Install now?");
+    showFromTo(name);
+    ui::line(3, "Install now?");
     ui::footer("Enter=yes  other key=no");
     while (true) {
         M5Cardputer.update();
@@ -115,8 +128,9 @@ bool askYesNo(long version) {
 
 void show(const String &msg, uint16_t color) {
     ui::screen("Updates");
-    ui::line(0, "Firmware v" + String(FW_VERSION) + ", apps v" + String(app_sync::installedVersion()));
-    ui::line(2, msg, color);
+    ui::line(0, "Firmware " + String(FW_VERSION_NAME));
+    ui::line(1, "Apps     " + app_sync::installedName());
+    ui::line(3, msg, color);
     ui::footer("Any key to continue");
     ui::waitForKey(5000);
 }
@@ -125,7 +139,7 @@ void show(const String &msg, uint16_t color) {
 bool maybeSyncApps(const github::Manifest &m, bool force) {
     if (m.apps < 0 || !storage::mount()) return false;
     if (!force && (uint32_t)m.apps <= app_sync::installedVersion()) return false;
-    app_sync::sync((uint32_t)m.apps);
+    app_sync::sync((uint32_t)m.apps, m.appsName);
     return true;
 }
 
@@ -156,16 +170,16 @@ Result run(bool interactive, bool forceFirmware, bool *drew) {
 
     long latest = m.fw;
     if (!forceFirmware && latest <= (long)FW_VERSION) {
-        if (interactive) show("Up to date (firmware v" + String(latest) + ")", TFT_GREEN);
+        if (interactive) show("Up to date", TFT_GREEN);
         return Result::UpToDate;
     }
     if (!interactive && (uint32_t)latest == boot_guard::badVersion()) {
         return Result::SkippedBad;  // wait for a fixed release
     }
     *drew   = true;
-    bool go = interactive ? askYesNo(latest) : countdown(latest);
+    bool go = interactive ? askYesNo(fwName(m)) : countdown(fwName(m));
     if (!go) return Result::Postponed;
-    install(latest);  // only returns on failure
+    install(latest, fwName(m));  // only returns on failure
     return Result::Failed;
 }
 
@@ -202,8 +216,8 @@ bool syncAppsNow() {
         show("No SD card", TFT_RED);
         return false;
     }
-    bool ok = m.apps >= 0 && app_sync::sync((uint32_t)m.apps);
-    show(ok ? "Apps synced (v" + String(m.apps) + ")" : String("App sync failed"), ok ? TFT_GREEN : TFT_RED);
+    bool ok = m.apps >= 0 && app_sync::sync((uint32_t)m.apps, m.appsName);
+    show(ok ? String("Apps synced") : String("App sync failed"), ok ? TFT_GREEN : TFT_RED);
     return ok;
 }
 

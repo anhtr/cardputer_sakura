@@ -15,11 +15,12 @@
 #include "../system/storage.h"
 #include "../system/ui.h"
 #include "../system/updater.h"
+#include "../system/version_name.h"
 #include "../system/wifi_setup.h"
 
 namespace {
 
-enum class Kind { App, CheckUpdates, SyncApps, WiFi, BattLog, RetrySd };
+enum class Kind { App, CheckUpdates, SyncApps, WiFi, BattLog, About, RetrySd };
 
 struct Item {
     Kind kind;
@@ -32,6 +33,12 @@ int s_sel    = 0;
 int s_scroll = 0;
 constexpr int kRows = 5;
 constexpr int kRowH = 20;
+
+// About screen: full versions of the firmware, the app bundle and each app.
+// Drawn by the launcher loop (no blocking loop), closed with any other key.
+bool s_about        = false;
+int s_aboutScroll   = 0;
+std::vector<std::pair<String, String>> s_aboutRows;  // label, version
 
 // ---------------------------------------------------------------- battery ---
 // Battery icon at the right end of the title bar. The measuring happens in a
@@ -145,12 +152,50 @@ void scan() {
     s_items.push_back({Kind::WiFi, "Wi-Fi settings", ""});
     s_items.push_back({Kind::BattLog,
                        String("Battery log: ") + (battery::logging() ? "on" : "off"), ""});
+    s_items.push_back({Kind::About, "About", ""});
     s_sel = constrain(s_sel, 0, (int)s_items.size() - 1);
+}
+
+void drawAbout() {
+    auto &D = M5Cardputer.Display;
+    ui::screen("About");
+    int n = s_aboutRows.size();
+    s_aboutScroll = constrain(s_aboutScroll, 0, max(0, n - kRows));
+    D.setFont(&fonts::Font2);
+    for (int r = 0; r < kRows; r++) {
+        int i = s_aboutScroll + r;
+        if (i >= n) break;
+        int y = 22 + r * kRowH;
+        D.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
+        D.drawString(s_aboutRows[i].first, 6, y + 2);
+        D.setTextColor(TFT_WHITE, TFT_BLACK);
+        D.setTextDatum(top_right);
+        D.drawString(s_aboutRows[i].second, D.width() - 6, y + 2);
+        D.setTextDatum(top_left);
+    }
+    ui::footer(n > kRows ? ";/. scroll   other key: back" : "Any key: back");
+}
+
+void openAbout() {
+    s_aboutRows.clear();
+    s_aboutRows.push_back({"Firmware", FW_VERSION_NAME});
+    String bundle = app_sync::installedName();
+    s_aboutRows.push_back({"App bundle", bundle.length() ? bundle : String("-")});
+    for (auto &it : s_items) {
+        if (it.kind != Kind::App) continue;
+        String v = app_sync::appVersion(it.folder);
+        s_aboutRows.push_back({it.title, v.length() ? v : String("-")});
+    }
+    s_about       = true;
+    s_aboutScroll = 0;
+    drawAbout();
 }
 
 void draw() {
     auto &D = M5Cardputer.Display;
-    ui::screen("Apps  fw v" + String(FW_VERSION) + " apps v" + String(app_sync::installedVersion()));
+    String apps = app_sync::installedName();
+    ui::screen("Apps  fw " + version_name::shortName(FW_VERSION_NAME) +
+               (apps.length() ? "  apps " + version_name::shortName(apps) : String("")));
     drawBattery();
     if (s_sel < s_scroll) s_scroll = s_sel;
     if (s_sel >= s_scroll + kRows) s_scroll = s_sel - kRows + 1;
@@ -190,6 +235,7 @@ void open(const Item &item) {
             wifi_setup::reconfigure();
             break;
         case Kind::BattLog: battery::setLogging(!battery::logging()); break;
+        case Kind::About: openAbout(); return;  // stays open until a key
         case Kind::RetrySd: storage::mount(); break;
     }
     battery::setActivity("launcher");
@@ -206,6 +252,7 @@ void app_setup() {
 }
 
 void app_redraw() {
+    s_about = false;
     scan();  // an app sync may have added apps
     draw();
 }
@@ -220,7 +267,21 @@ void app_loop() {
         return;
     }
     auto ks = kb.keysState();
-    int n   = s_items.size();
+    if (s_about) {
+        int maxScroll = max(0, (int)s_aboutRows.size() - kRows);
+        if (ks.up || kb.isKeyPressed(';')) {
+            if (s_aboutScroll > 0) s_aboutScroll--;
+            drawAbout();
+        } else if (ks.down || kb.isKeyPressed('.')) {
+            if (s_aboutScroll < maxScroll) s_aboutScroll++;
+            drawAbout();
+        } else {
+            s_about = false;
+            draw();
+        }
+        return;
+    }
+    int n = s_items.size();
     if (ks.up || kb.isKeyPressed(';')) {
         s_sel = (s_sel + n - 1) % n;
         draw();

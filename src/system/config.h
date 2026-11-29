@@ -2,9 +2,14 @@
 #pragma once
 #include <stdint.h>
 
-// Both are injected by scripts/version.py at build time.
+// Injected by scripts/version.py at build time.
+// FW_VERSION is the build code (yymmddNNN): a plain number, compared to decide
+// what is newer. FW_VERSION_NAME is the full "MAJOR.MINOR.yymmddNNN" for people.
 #ifndef FW_VERSION
 #define FW_VERSION 0
+#endif
+#ifndef FW_VERSION_NAME
+#define FW_VERSION_NAME "0.0.0"
 #endif
 #ifndef FW_REPO
 #define FW_REPO ""
@@ -27,7 +32,7 @@ constexpr uint32_t kHealthyAfterMs = 20000;
 constexpr uint32_t kBootWatchdogMs = 60000;
 
 // Release asset names. The CI workflow uploads files with exactly these names.
-constexpr const char *kVersionAsset  = "version.txt";  // lines: fw=N, apps=N
+constexpr const char *kVersionAsset  = "version.txt";  // fw=, apps=, fw_name=, apps_name=, sha=
 constexpr const char *kFirmwareAsset = "firmware.bin";
 constexpr const char *kAppsAsset     = "apps.pak";
 

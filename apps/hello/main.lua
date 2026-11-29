@@ -1,6 +1,8 @@
 -- Hello
+-- version: 0.1
 -- A tiny starter app. Copy this folder to start a new one.
--- The first comment line above is the name shown in the launcher.
+-- The first comment line is the name shown in the launcher. The second is
+-- the app version: bump the minor number (0.1 -> 0.2) when adding a feature.
 
 local count = 0
 local last = "nothing yet"

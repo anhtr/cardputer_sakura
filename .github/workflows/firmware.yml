@@ -3,10 +3,15 @@
 # pick up on their own: new apps are copied to the SD card, and new firmware
 # is installed over Wi-Fi.
 #
-# Two version numbers live in the release's version.txt:
-#   fw=N    bumps only when firmware code changed (src/, lib/, platformio.ini, ...)
-#   apps=N  bumps only when apps/ or the app tools changed
-# so an app-only change never makes the device reflash and reboot.
+# Versions look like MAJOR.MINOR.yymmddNNN (see tools/versions.py). The
+# release's version.txt holds:
+#   fw=yymmddNNN    firmware build code; goes up only when firmware code
+#                   (src/, lib/, platformio.ini, ...) or VERSION's fw= changed
+#   apps=yymmddNNN  app bundle build code; goes up only when apps/ or the app
+#                   tools or VERSION's apps= changed
+#   fw_name=, apps_name=  the full MAJOR.MINOR.yymmddNNN strings
+# so an app-only change never makes the device reflash and reboot. apps.json
+# holds each app's own version. A release is only made when a code went up.
 #
 # PROTECTED: see CLAUDE.md.
 name: Build and release
@@ -39,26 +44,12 @@ jobs:
       - name: Work out version numbers
         env:
           GH_TOKEN: ${{ github.token }}
-          RUN: ${{ github.run_number }}
         run: |
-          fw=$RUN; apps=$RUN
-          if gh release download --pattern version.txt --output prev.txt 2>/dev/null; then
-            prev_fw=$(sed -n 's/^fw=//p' prev.txt)
-            prev_apps=$(sed -n 's/^apps=//p' prev.txt)
-            prev_sha=$(sed -n 's/^sha=//p' prev.txt)
-            if [ -n "$prev_sha" ] && git cat-file -e "$prev_sha^{commit}" 2>/dev/null; then
-              if git diff --quiet "$prev_sha" HEAD -- src lib platformio.ini partitions.csv scripts; then
-                fw=$prev_fw
-              fi
-              if git diff --quiet "$prev_sha" HEAD -- apps tools; then
-                apps=$prev_apps
-              fi
-            fi
-            echo "Previous release: fw=$prev_fw apps=$prev_apps sha=$prev_sha"
-          fi
-          echo "This build: fw=$fw apps=$apps"
-          echo "FW_VERSION=$fw" >> "$GITHUB_ENV"
-          echo "APPS_VERSION=$apps" >> "$GITHUB_ENV"
+          mkdir -p dist
+          gh release download --pattern version.txt --output prev.txt 2>/dev/null || rm -f prev.txt
+          gh release download --pattern apps.json --output prev_apps.json 2>/dev/null || rm -f prev_apps.json
+          python3 tools/versions.py --prev prev.txt --prev-apps prev_apps.json \
+            --apps-json dist/apps.json --env "$GITHUB_ENV"
 
       - name: Check and package apps
         run: tools/check_apps.sh dist
@@ -87,7 +78,8 @@ jobs:
         run: |
           cp .pio/build/cardputer/firmware.bin dist/firmware.bin
           cp .pio/build/cardputer/firmware.factory.bin dist/firmware-full.bin
-          printf 'fw=%s\napps=%s\nsha=%s\n' "$FW_VERSION" "$APPS_VERSION" "$GITHUB_SHA" > dist/version.txt
+          printf 'fw=%s\napps=%s\nfw_name=%s\napps_name=%s\nsha=%s\n' \
+            "$FW_VERSION" "$APPS_VERSION" "$FW_VERSION_NAME" "$APPS_VERSION_NAME" "$GITHUB_SHA" > dist/version.txt
           (cd dist && sha256sum firmware.bin firmware-full.bin apps.pak > SHA256SUMS)
           cat dist/version.txt
 
@@ -97,8 +89,10 @@ jobs:
           path: dist/
 
       - name: Publish release
+        # Only when a build code went up (SHIP, from tools/versions.py).
         # Add "[no release]" to a commit message to build without shipping it.
         if: >-
+          env.SHIP == '1' &&
           github.ref == 'refs/heads/main' &&
           github.event_name != 'pull_request' &&
           !contains(github.event.head_commit.message, '[no release]')
@@ -107,13 +101,16 @@ jobs:
           RUN: ${{ github.run_number }}
         run: |
           {
-            echo "Firmware v$FW_VERSION, apps v$APPS_VERSION. Built from ${GITHUB_SHA::7}."
+            echo "Firmware $FW_VERSION_NAME, apps $APPS_VERSION_NAME. Built from ${GITHUB_SHA::7}."
+            echo
+            echo "App versions:"
+            python3 -c 'import json,sys; [print("- %s %s" % kv) for kv in sorted(json.load(open(sys.argv[1])).items())]' dist/apps.json
             echo
             git log -1 --pretty=%B
             echo
             echo "**Devices update themselves.** For a first install over USB, flash \`firmware-full.bin\` at offset 0x0."
           } > notes.md
           gh release create "build-$RUN" dist/* \
-            --title "Build $RUN (fw v$FW_VERSION, apps v$APPS_VERSION)" \
+            --title "fw $FW_VERSION_NAME, apps $APPS_VERSION_NAME" \
             --notes-file notes.md \
             --latest
