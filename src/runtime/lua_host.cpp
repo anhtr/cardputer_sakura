@@ -7,6 +7,7 @@
 #include "../system/storage.h"
 #include "../system/ui.h"
 #include "api.h"
+#include "memory_policy.h"
 
 extern "C" {
 #include "lauxlib.h"
@@ -18,8 +19,7 @@ namespace lua_host {
 
 namespace {
 
-constexpr size_t kMaxHeap      = 200 * 1024;  // never give Lua more than this
-constexpr size_t kReserveHeap  = 70 * 1024;   // keep for Wi-Fi/TLS and the system
+// Memory limits are in memory_policy.h (not protected).
 constexpr uint32_t kFreezeMs   = 3000;        // one callback may not run longer
 constexpr uint32_t kFrameMs    = 33;          // on_frame at about 30 fps
 
@@ -203,8 +203,8 @@ void run(const String &folder) {
     s_used   = 0;
     s_exit   = false;
     size_t free = ESP.getFreeHeap();
-    s_limit     = free > kReserveHeap ? min(kMaxHeap, free - kReserveHeap) : 0;
-    if (s_limit < 40 * 1024) {
+    s_limit     = memory_policy::appLimit(free);
+    if (s_limit == 0) {
         showError("Not enough memory to start an app (" + String(free / 1024) + " KB free).");
         return;
     }
