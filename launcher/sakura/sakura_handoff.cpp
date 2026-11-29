@@ -187,9 +187,10 @@ bool flash(const char *bin, size_t size, const esp_partition_t *part) {
     return esp_image_verify(ESP_IMAGE_VERIFY, &pos, &md) == ESP_OK;
 }
 
-void replaceFile(const char *from, const char *to) {
-    if (SDM.exists(to)) SDM.remove(to);
-    SDM.rename(from, to);
+bool replaceFile(const char *from, const char *to) {
+    if (!SDM.exists(from)) return false;
+    if (SDM.exists(to) && !SDM.remove(to)) return false;
+    return SDM.rename(from, to);
 }
 
 void boot(const State &s) {
@@ -234,8 +235,15 @@ void sakuraBootHook() {
     }
     bool unconfirmed = s.inst != 0 && s.inst != s.ok;
     if (!s.pend && !unconfirmed) return;  // the usual case: nothing to do
+    bool failed = unconfirmed && (s.fail || s.tries >= kMaxTries);
     if (!setupSdCard()) {
-        if (s.pend) {
+        if (failed) {
+            // good.bin is on the card. Booting the failed build again would
+            // only loop, so show the menu and let the card be put back.
+            displayError("Sakura failed. Insert SD card, restart", false);
+            delay(3000);
+            bootToApp = false;
+        } else if (s.pend) {
             displayError("Sakura update needs the SD card", false);
             delay(2000);
         }
@@ -259,9 +267,14 @@ void sakuraBootHook() {
         }
         displayRedStripe("Installing Sakura " + m.name);
         if (flash(kUpdateBin, m.size, part)) {
+            // The new build is in flash now, so it gets booted either way. If
+            // the SD moves fail it just can't become good.bin; the previous
+            // good.bin is untouched and still restorable.
             if (SDM.exists(kCurrentTxt)) SDM.remove(kCurrentTxt);
-            replaceFile(kUpdateBin, kCurrentBin);
-            replaceFile(kUpdateTxt, kCurrentTxt);
+            if (!replaceFile(kUpdateBin, kCurrentBin) || !replaceFile(kUpdateTxt, kCurrentTxt)) {
+                displayError("SD: no rollback copy of " + m.name, false);
+                delay(2000);
+            }
             s.inst  = m.build;
             s.tries = 1;
             s.fail  = 0;
@@ -275,7 +288,7 @@ void sakuraBootHook() {
     }
 
     // An installed build that has not confirmed itself yet.
-    if (!s.fail && s.tries < kMaxTries) {
+    if (!failed) {
         s.tries++;
         saveState(s);
         return;  // let it try again

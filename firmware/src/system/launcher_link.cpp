@@ -48,9 +48,10 @@ uint32_t readBuild(const char *txt) {
     return build;
 }
 
-void replaceFile(const char *from, const char *to) {
-    if (SD.exists(to)) SD.remove(to);
-    SD.rename(from, to);
+bool replaceFile(const char *from, const char *to) {
+    if (!SD.exists(from)) return false;
+    if (SD.exists(to) && !SD.remove(to)) return false;
+    return SD.rename(from, to);
 }
 
 }  // namespace
@@ -115,10 +116,15 @@ void confirm() {
     s_unconfirmed = false;
 
     // The image the launcher just installed becomes the one it restores if a
-    // later update fails.
-    if (storage::mount() && readBuild(kCurrentTxt) == (uint32_t)FW_VERSION) {
-        replaceFile(kCurrentBin, kGoodBin);
-        replaceFile(kCurrentTxt, kGoodTxt);
+    // later update fails. The build is confirmed either way: it does run, and
+    // not confirming it would make the launcher roll back a healthy build.
+    // The old good.bin is only replaced once both new files are there, and its
+    // .txt goes first, so a half-done move never pairs new data with old
+    // metadata (the launcher's checksum check would then refuse it anyway).
+    if (storage::mount() && SD.exists(kCurrentBin) && readBuild(kCurrentTxt) == (uint32_t)FW_VERSION) {
+        bool saved = (!SD.exists(kGoodTxt) || SD.remove(kGoodTxt)) && replaceFile(kCurrentBin, kGoodBin) &&
+                     replaceFile(kCurrentTxt, kGoodTxt);
+        if (!saved) Serial.println("[launcher] could not save good.bin: no rollback copy of this build");
     }
 }
 

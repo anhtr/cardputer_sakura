@@ -33,7 +33,10 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from pack_apps import app_dirs, declared_version  # noqa: E402
 
-FW_PATHS = ["firmware"]
+# launcher/ too: it is installed over USB from the release's launcher-full.bin,
+# so a launcher-only change must still publish a release. The device then
+# re-installs an unchanged firmware build once, which is harmless.
+FW_PATHS = ["firmware", "launcher"]
 APPS_PATHS = ["apps", "tools"]
 
 # Releases before this scheme were numbered 1, 2, ... 10. The last of them
