@@ -83,6 +83,9 @@ simulator with random key presses. CI runs it too, so a broken app never ships.
   auto-install that version again. Push a fix and it moves on.
 - **The firmware is broken in a way that boots fine:** switch off and on, press
   Enter in the launcher, and install a `firmware.bin` from the SD card.
+- **Updating the launcher:** in the launcher's Config menu, pick "Update
+  Launcher". It only updates when you ask, and keeps the old launcher until
+  the new one has run for 15 seconds.
 - **Anything worse:** flash `launcher-full.bin` over USB as in step 4. The ESP32's
   USB download mode is in ROM and cannot be overwritten.
 

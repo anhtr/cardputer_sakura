@@ -5,8 +5,9 @@ PSRAM, 240x135 screen, 56-key keyboard). It has two parts:
 
 - **The launcher** (`launcher/`): upstream [M5Launcher](https://github.com/bmorcelli/Launcher)
   as a pinned submodule, plus our small additions. It lives in its own flash
-  slot, installs firmware updates and puts back the last good build. It is
-  flashed over USB and does not update itself. See `launcher/README.md`.
+  slot, installs firmware updates and puts back the last good build. It
+  updates itself from this repo's releases only when asked ("Update Launcher"
+  in its Config menu), without needing Sakura. See `launcher/README.md`.
 - **The firmware** (`firmware/`, called "Sakura"): runs as the launcher's guest
   and runs **Lua apps from the SD card**. Its home screen is in
   `firmware/src/app/` (the code calls it "the launcher" too; that predates
@@ -90,7 +91,7 @@ New features are almost always a new folder in `apps/`. Read
 | `firmware/src/app/` | The home screen. May be restyled, but keep "Check for updates", "Re-download apps", "Wi-Fi settings" and "About" reachable. |
 | `firmware/src/runtime/lua_host.cpp` | Protected. Runs apps, counts their memory, freeze detection. (The limits themselves are in `memory_policy.h`.) |
 | `firmware/src/main.cpp`, `firmware/src/system/` | Protected. Updater, app sync, rollback guard, launcher link, Wi-Fi, SD. |
-| `launcher/sakura/`, `launcher/patches/`, `launcher/build.sh`, `launcher/sakura.ini`, `launcher/partitions.csv` | Protected. Our launcher additions: installs updates and rolls back. A bug here needs USB to fix. Keep in sync with `firmware/src/system/launcher_link.cpp` (contract in `launcher/README.md`). |
+| `launcher/sakura/`, `launcher/patches/`, `launcher/build.sh`, `launcher/sakura.ini`, `launcher/partitions.csv`, `launcher/sakura_version.py` | Protected. Our launcher additions: installs Sakura updates, rolls back, updates itself. A bug here needs USB to fix. Keep in sync with `firmware/src/system/launcher_link.cpp` (contract in `launcher/README.md`). |
 | `launcher/upstream/` | Never edit. Pinned M5Launcher submodule; change upstream behavior with a patch in `launcher/patches/`, and update it as `launcher/README.md` describes. |
 | `firmware/lib/lua/` | Protected. Vendored Lua 5.4.7 (`LUA_32BITS` = 1; bytecode depends on it). |
 | `scripts/`, `tools/pack_apps.py`, `tools/versions.py`, `tools/luac_min.c`, `.github/workflows/` | Protected. Build and release pipeline. |
@@ -154,11 +155,11 @@ plain tuning or policy, propose moving the safe part into an unprotected file
 
 Versions read `MAJOR.MINOR.yymmddNNN`, e.g. `0.2.261129001`: MAJOR.MINOR is
 set by hand, then the UTC date and the Nth build of that day, added by CI.
-The firmware, the app bundle, and every app each have their own.
+The firmware, the app bundle, the launcher and every app each have their own.
 
 - **MAJOR**: a big milestone. Only bump it when the user asks.
 - **MINOR**: bump it in the same commit as a new feature. Firmware: `fw=` in
-  `VERSION`. An app: its `-- version: X.Y` line (second line of `main.lua`,
+  `VERSION`. Launcher: `launcher=` in `VERSION`. An app: its `-- version: X.Y` line (second line of `main.lua`,
   new apps start at `0.1`). The app bundle: `apps=` in `VERSION`, rarely.
 - Anything else (fixes, tweaks): change no version; the build part moves.
 - Never hand-edit the `yymmddNNN` part or `version.txt`.

@@ -1,0 +1,52 @@
+diff --git a/src/main.cpp b/src/main.cpp
+index fe079b4..614397e 100644
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -7,6 +7,7 @@
+ #include "nvs_flash.h"
+ #ifdef SAKURA
+ #include "sakura/sakura_handoff.h"
++#include "sakura/sakura_selfupdate.h"
+ #endif
+ #if BOOT_LOGIC_ON_NVS
+ #include "nvs.h"
+@@ -320,7 +321,9 @@ void setup() {
+     _setBrightness(bright);
+ 
+     // Performs the verification when Launcher is installed through OTA
++#ifndef SAKURA
+     partitionCrawler();
++#endif // SAKURA: sakuraLauncherBoot() below does it, after a health check
+     RAM_LOG("after-partitionCrawler");
+ 
+ #if defined(HAS_RESISTIVE_TOUCH)
+@@ -330,6 +333,7 @@ void setup() {
+     getConfigs();
+     RAM_LOG("after-getConfigs");
+ #ifdef SAKURA
++    sakuraLauncherBoot(); // finish or clean up a launcher self-update
+     sakuraBootHook(); // install a staged Sakura update, or restore the last good build
+ #endif
+ 
+diff --git a/src/settings.cpp b/src/settings.cpp
+index bb452dd..39f1ecf 100644
+--- a/src/settings.cpp
++++ b/src/settings.cpp
+@@ -1,4 +1,7 @@
+ 
++#ifdef SAKURA
++#include "sakura/sakura_selfupdate.h"
++#endif
+ #include "settings.h"
+ #include "display.h"
+ #include "esp_mac.h"
+@@ -706,6 +709,9 @@ void settings_menu() {
+                                    releaseHeapObjectsAndReboot();
+                                }});
+         }
++#ifdef SAKURA
++        options.push_back({"Update Launcher", sakuraLauncherUpdateMenu});
++#endif
+         options.push_back({"Reset Configs/Wifi", factoryReset});
+         options.push_back({"Restart", [=]() { return (void)releaseHeapObjectsAndReboot(); }});
+         options.push_back({"Turn-off", [=]() { powerOff(); }});

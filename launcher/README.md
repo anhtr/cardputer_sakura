@@ -39,6 +39,41 @@ Sakura ─▶ "Check for updates" ─▶ download to /sakura/update.bin ─▶ b
   bootloader refuses to start instead of a half-written one. The file stays on
   the SD card until the install is done, so the next power-on simply retries.
 
+## Updating the launcher itself
+
+The launcher updates itself from this repo's releases, only when asked:
+Config menu, "Update Launcher". It needs no Sakura (`sakura_selfupdate.cpp`).
+
+1. It connects to Wi-Fi with the Launcher's own saved networks and reads the
+   newest release's `version.txt` (`launcher=`, `launcher_name=`,
+   `launcher_size=`, `launcher_sha256=`). If that build is newer than its own,
+   it asks.
+2. It creates a temporary app slot (`launcher_new`) in free flash, downloads
+   `launcher.bin` into it, checks the SHA-256 and the image, and restarts
+   into it. The old launcher in the launcher slot is still untouched.
+3. The new launcher runs from the temporary slot for 15 seconds ("New
+   launcher: checking it runs"). Then it copies itself into the launcher
+   slot, removes the temporary slot and restarts into the launcher slot,
+   which says "Launcher updated" and sets the boot selection back to the app
+   chosen before (usually Sakura).
+
+If the new launcher crashes or hangs before the copy, switch the device off
+and on: a power-on starts the launcher slot, where the old launcher still is.
+It removes the temporary slot, puts the boot selection back and reports the
+failure. A power loss during the copy is retried on the next start. A new
+launcher that passes the 15 seconds but is broken later needs USB. Each
+update rewrites the partition table twice (add and remove the temporary
+slot), with the same brief power-loss risk as a Sakura slot resize.
+
+Upstream's own self-copy at startup (`partitionCrawler()`) is switched off by
+`0002-sakura-launcher-self-update.patch`; `sakuraLauncherBoot()` calls it
+only for a launcher started from another slot some other way.
+
+NVS namespace `sakura_l` (separate from Sakura's, so it keeps working
+without Sakura): `pend` (u32, build being installed), `tmp` (u32, address of
+the temporary slot), `prev` (string, app to boot afterwards), `lastfail`
+(u32, last build whose update failed).
+
 ## The contract between the two sides
 
 `launcher/sakura/sakura_handoff.cpp` (launcher) and
@@ -114,10 +149,12 @@ small hooks, marked `#ifdef SAKURA`.
 | Patch | Upstream file | What |
 |---|---|---|
 | `0001-sakura-boot-hook.patch` | `src/main.cpp` | calls `sakuraBootHook()` in `setup()`, after the SD card and the display are up and before the boot screen |
+| `0002-sakura-launcher-self-update.patch` | `src/main.cpp`, `src/settings.cpp` | calls `sakuraLauncherBoot()` before `sakuraBootHook()`, skips upstream's `partitionCrawler()` call (ours runs it when needed), adds "Update Launcher" to the Config menu |
 
-Not patches but also ours: `sakura.ini` (build env, adds `-DSAKURA` and
-selects our partition table) and `partitions.csv` (copied in as
-`support_files/sakura_8Mb.csv`).
+Not patches but also ours: `sakura.ini` (build env, adds `-DSAKURA`, selects
+our partition table and adds our version script), `partitions.csv` (copied in
+as `support_files/sakura_8Mb.csv`) and `sakura_version.py` (injects the
+launcher's build code, name and update repo).
 
 ## Updating upstream
 
@@ -131,7 +168,12 @@ selects our partition table) and `partitions.csv` (copied in as
    partition-table functions (`launcherPartitionReadCurrent`,
    `launcherPartitionFindByLabel`, `launcherPartitionFindFreeRange`,
    `launcherPartitionRemoveEntryByOffset`, `launcherPartitionAdd`,
-   `launcherPartitionWriteGeneratedTable`), and the
+   `launcherPartitionWriteGeneratedTable`, `launcherPartitionCreateOtaApp`,
+   `launcherPartitionSetOtaBoot`), the self-copy helpers
+   (`partitionCrawler`, `launcherUpdateErasePartition`,
+   `launcherUpdateCopyPartition`, `launcherUpdateRepairPartitionTable`),
+   `ensureWifiConnected`, `launcherHttpGetToString`, `launcherHttpGetStream`,
+   `settings_menu()`'s option list, and the
    bootloader rule above (it lives in `bmorcelli/myLibBuilder`, branch
    `launcher_keyboot`).
 4. Commit the new submodule pointer and any patch changes together, then test

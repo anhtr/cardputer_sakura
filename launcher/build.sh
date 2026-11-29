@@ -6,6 +6,7 @@
 #   + our own source files   launcher/sakura/  -> src/sakura/
 #   + our build env          launcher/sakura.ini -> boards/sakura.ini
 #   + our partition table    launcher/partitions.csv -> support_files/sakura_8Mb.csv
+#   + version injection      launcher/sakura_version.py -> support_files/
 #
 # in a scratch git checkout at launcher/.build/tree (git, because upstream's
 # build runs `git submodule update`). Results go to launcher/.build/out/:
@@ -58,6 +59,17 @@ mkdir -p "$tree/src/sakura"
 cp "$here"/sakura/*.cpp "$here"/sakura/*.h "$tree/src/sakura/"
 cp "$here/sakura.ini" "$tree/boards/sakura.ini"
 cp "$here/partitions.csv" "$tree/support_files/sakura_8Mb.csv"
+cp "$here/sakura_version.py" "$tree/support_files/sakura_version.py"
+
+# Where "Update Launcher" looks for releases: this repo.
+if [ -z "${SAKURA_REPO:-}" ]; then
+    SAKURA_REPO="${GITHUB_REPOSITORY:-}"
+    if [ -z "$SAKURA_REPO" ]; then
+        url="$(git -C "$here/.." remote get-url origin 2>/dev/null || true)"
+        SAKURA_REPO="$(printf '%s' "$url" | sed -nE 's#.*github\.com[:/]([^/]+/[^/]+)/?$#\1#p' | sed 's#\.git$##')"
+    fi
+fi
+export SAKURA_REPO
 
 (cd "$tree" && "$pio" run -e "$env_name")
 
