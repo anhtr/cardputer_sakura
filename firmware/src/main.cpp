@@ -86,11 +86,6 @@ void setup() {
     }
 
     app_setup();
-
-    // TEMPORARY: deliberate crash to test the launcher's rollback to good.bin.
-    // Revert this in the next release.
-    delay(3000);
-    abort();
 }
 
 void loop() {
