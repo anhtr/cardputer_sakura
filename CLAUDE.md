@@ -5,6 +5,23 @@ PSRAM, 240x135 screen, 56-key keyboard). The firmware is a launcher that runs
 **Lua apps from the SD card**. Both the firmware and the apps **update
 themselves from this repo's GitHub Releases**.
 
+## These instructions are a standard that evolves
+
+This file records how the owner wants the work done today. It is not a set of
+commandments to follow blindly. Follow it by default, but when an instruction,
+a request, or the code it leads to is not the best practice (less safe, less
+clean, slower, harder to maintain), say so before doing the work:
+
+- Push back or ask a question when a request or rule seems wrong for the case
+  at hand. Say what you would do instead and why, then let the owner decide.
+- Give feedback on this file itself: point out rules that are out of date,
+  unclear, or getting in the way, and propose the edit.
+- Never quietly work around a rule. Designing around it (for example, putting
+  code in the wrong place to avoid a protected file) usually gives worse code
+  than asking.
+- Once the owner decides, do it their way, and update this file if the
+  decision should apply next time.
+
 ## The one rule that matters
 
 **Every push to `main` that passes CI is shipped to the device automatically.**
@@ -51,9 +68,11 @@ New features are almost always a new folder in `apps/`. Read
 |---|---|
 | `apps/` | **You.** All features go here. |
 | `docs/APP_API.md` | Keep in sync when the API changes. |
+| `src/runtime/memory_policy.h` | RAM limits for apps (max, reserve, minimum). Tuning numbers; measure before lowering the reserve. |
+| `tests/` | **You.** Host tests (Python 3, git, a C++ compiler). Run `python3 -m unittest discover -s tests`. CI runs them. Add tests here for logic that can run without a device. |
 | `src/runtime/api.cpp` | Add new app abilities here (see the end of APP_API.md). Also add a stub in `tools/app_sim.lua`. Don't change existing functions' behavior: apps depend on them. |
 | `src/app/` | The launcher screen. May be restyled, but keep "Check for updates", "Re-download apps", "Wi-Fi settings" and "About" reachable. |
-| `src/runtime/lua_host.cpp` | Protected. Runs apps, memory limit, freeze detection. |
+| `src/runtime/lua_host.cpp` | Protected. Runs apps, counts their memory, freeze detection. (The limits themselves are in `memory_policy.h`.) |
 | `src/main.cpp`, `src/system/` | Protected. Updater, app sync, rollback guard, Wi-Fi, SD. |
 | `lib/lua/` | Protected. Vendored Lua 5.4.7 (`LUA_32BITS` = 1; bytecode depends on it). |
 | `partitions.csv` | Protected. Changing it needs a USB reflash of every device. |
@@ -62,10 +81,23 @@ New features are almost always a new folder in `apps/`. Read
 | `platformio.ini` | Only add to `lib_deps` (prefer `https://github.com/...git#tag` URLs). |
 
 "Protected" means: do not edit unless the user directly asks for a change to
-that system. If a task seems to need a change there, stop and confirm with the
-user first: say which file, what you would change, and why, and wait for their
-yes before editing. If those files break, the device can stop updating and has
-to be fixed over USB.
+that system. If those files break, the device can stop updating and has to be
+fixed over USB. The rule exists to guard that recovery path, not to keep code
+out of these files.
+
+**Ask once, then do it right.** If the clean solution needs a change in a
+protected file, do not design around it. Stop and confirm with the user first:
+say which file, what you would change, and why, and wait for their yes before
+editing. Offer the workaround only as a second choice, and say what it costs.
+
+**Protected changes go through a pull request**, never straight to `main`, even
+with the user's yes. Before merging, the change should run on one device (USB
+flash or a test install), because CI cannot test the updater, rollback or Wi-Fi
+on hardware. Say in the PR what was tested on a device and what was not.
+
+**Keep the protected area small.** When a protected file mixes risky code with
+plain tuning or policy, propose moving the safe part into an unprotected file
+(as was done for `memory_policy.h`) so later changes need no approval.
 
 ## Firmware rules (only when you must touch C++)
 
@@ -74,6 +106,7 @@ to be fixed over USB.
 - Never call `M5Cardputer.update()` from `src/app/`; `main.cpp` does it.
 - Do not call `ESP.restart()`, `esp_ota_*`, or `Update.*` outside `src/system/`.
 - The firmware must stay under 3 MB (`firmware.bin`); CI fails above that.
+- Host tests: `python3 -m unittest discover -s tests` (no device needed).
 - Build: `pio run`. If you cannot build locally (no PlatformIO, or the
   network blocks its downloads), open a PR and let CI build it.
 
