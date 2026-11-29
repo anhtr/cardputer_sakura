@@ -45,6 +45,9 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Run host tests (version numbering, memory policy)
+        run: python3 -m unittest discover -s tests -v
+
       - name: Work out version numbers
         env:
           GH_TOKEN: ${{ github.token }}
