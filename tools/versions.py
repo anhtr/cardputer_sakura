@@ -70,7 +70,12 @@ def read_major_minor(root):
 
 
 def next_code(prev, today):
-    """Next build code after `prev` for a build made on `today` (yymmdd int)."""
+    """Next build code after `prev` for a build made on `today` (yymmdd int).
+
+    `prev` is the newest release, so codes are unique only because builds of
+    main run one at a time (the workflow's concurrency group), and the
+    publish step refuses to release if a newer release appeared meanwhile.
+    """
     code = today * 1000 + 1 if prev // 1000 != today else prev + 1
     if code <= prev:  # clock behind the last release: never go backwards
         code = prev + 1

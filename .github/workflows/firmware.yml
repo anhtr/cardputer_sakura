@@ -25,6 +25,10 @@ on:
 permissions:
   contents: write
 
+# Builds of main must run one at a time: tools/versions.py numbers each build
+# from the newest release, so two at once could pick the same build code.
+# A push run waits for the one before it (only PR runs are cancelled), and
+# "Publish release" re-checks the newest release before publishing.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -110,6 +114,14 @@ jobs:
             echo
             echo "**Devices update themselves.** For a first install over USB, flash \`firmware-full.bin\` at offset 0x0."
           } > notes.md
+          # Refuse to publish if another release appeared since the version
+          # step: our build codes could then repeat or go backwards.
+          gh release download --pattern version.txt --output now.txt 2>/dev/null || rm -f now.txt
+          if ! cmp -s prev.txt now.txt && { [ -f prev.txt ] || [ -f now.txt ]; }; then
+            echo "Another release was published while this build ran;"
+            echo "re-run this workflow so it gets a new version."
+            exit 1
+          fi
           gh release create "build-$RUN" dist/* \
             --title "fw $FW_VERSION_NAME, apps $APPS_VERSION_NAME" \
             --notes-file notes.md \
