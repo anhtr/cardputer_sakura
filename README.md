@@ -34,9 +34,6 @@ Cardputer checks every 6 h, or "Check for updates" ◀──┘
      `launcher-full.bin`, and click **Program**.
    - Unplug, copy `firmware.bin` to the SD card, switch on.
    - In the launcher, open the SD card, pick `firmware.bin` and install it.
-
-   (`firmware-full.bin` instead installs the firmware on its own, without the
-   launcher, in the older two-slot layout.)
 5. **Pick your Wi-Fi** on the device: press the number next to your network
    (or `0` to type the name), type the password, Enter. The apps download
    to the SD card a moment later.
@@ -107,7 +104,6 @@ firmware/                 the firmware (PlatformIO project)
   src/system/             updater, app sync, rollback guard, launcher link, Wi-Fi, SD (protected)
   src/main.cpp            boot order (protected)
   lib/lua/                Lua 5.4.7, MIT license
-  partitions.csv          standalone two-slot layout (protected)
 launcher/                 the launcher (see launcher/README.md)
   upstream/               M5Launcher, pinned submodule (never edited)
   sakura/, patches/       our additions (protected)

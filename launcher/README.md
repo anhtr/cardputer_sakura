@@ -19,6 +19,8 @@ Sakura ─▶ "Check for updates" ─▶ download to /sakura/update.bin ─▶ b
   power-on, or a wake-up from deep sleep, it starts the launcher (its "test"
   slot). On any other restart it starts the selected app. So Sakura returns to
   the launcher with a short deep sleep, and a crash restarts Sakura itself.
+- **Sakura always runs under the launcher.** It never writes its own app
+  slot, and if it finds no launcher it shows an error screen and stops.
 - **A new Sakura build** confirms itself after 20 seconds (`boot_guard`). If it
   crashes or hangs first, it returns to the launcher and says so. The launcher
   then restores `good.bin`, the last build that confirmed itself.

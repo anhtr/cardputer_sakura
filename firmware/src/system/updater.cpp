@@ -2,7 +2,6 @@
 
 #include <Arduino.h>
 #include <M5Cardputer.h>
-#include <Update.h>
 
 #include "app_sync.h"
 #include "boot_guard.h"
@@ -48,14 +47,11 @@ bool install(long version, const String &name) {
         return false;
     }
 
+    // The download goes to the SD card; the launcher checks and installs it
+    // (launcher_link.h). This firmware never writes its own app slot.
     int total = http.getSize();
-    // Under the launcher the download goes to the SD card and the launcher
-    // installs it (launcher_link.h); standalone it goes straight to flash.
-    bool staged = launcher_link::present();
-    if (staged ? !launcher_link::stageBegin(total > 0 ? (size_t)total : 0)
-               : !Update.begin(total > 0 ? (size_t)total : UPDATE_SIZE_UNKNOWN, U_FLASH)) {
-        ui::line(1, staged ? String("SD card missing or full") : String("Flash error: ") + Update.errorString(),
-                 TFT_RED);
+    if (!launcher_link::stageBegin(total > 0 ? (size_t)total : 0)) {
+        ui::line(1, "SD card missing or full", TFT_RED);
         http.end();
         delay(2500);
         return false;
@@ -78,7 +74,7 @@ bool install(long version, const String &name) {
         int n = stream->readBytes(buf, min(avail, sizeof(buf)));
         if (n <= 0) continue;
         lastDataMs = millis();
-        if (staged ? !launcher_link::stageWrite(buf, n) : Update.write(buf, n) != (size_t)n) {
+        if (!launcher_link::stageWrite(buf, n)) {
             writeFailed = true;
             break;
         }
@@ -94,41 +90,25 @@ bool install(long version, const String &name) {
     }
     http.end();
 
-    bool complete = total <= 0 || written == (size_t)total;
-    if (staged) {
-        complete = total > 0 && written == (size_t)total;  // GitHub always sends the size
-        // The launcher checks the image (chip, size, SHA-256) before it erases anything.
-        if (!complete || writeFailed || !launcher_link::stageFinish((uint32_t)version, name)) {
-            launcher_link::stageAbort();
-            ui::line(2, "Download failed", TFT_RED);
-            delay(3000);
-            return false;
-        }
-        String blocker = launcher_link::handoffBlocker();
-        if (blocker.length()) {
-            ui::line(2, blocker, TFT_YELLOW);
-            ui::line(3, "Power off and on to install", TFT_YELLOW);
-            ui::waitForKey(10000);
-            return false;
-        }
-        ui::line(2, "Done. Launcher installs it...", TFT_GREEN);
-        delay(800);
-        launcher_link::returnToLauncher(false);
-    }
-
-    // Update.end() also checks the image header and its built-in SHA-256.
-    if (!complete || !Update.end(complete && total <= 0)) {
-        if (Update.isRunning()) Update.abort();
-        ui::line(2, String("Update failed: ") + Update.errorString(), TFT_RED);
+    // GitHub always sends the size, so a download of unknown length is an error.
+    bool complete = total > 0 && written == (size_t)total;
+    // The launcher checks the image (chip, size, SHA-256) before it erases anything.
+    if (!complete || writeFailed || !launcher_link::stageFinish((uint32_t)version, name)) {
+        launcher_link::stageAbort();
+        ui::line(2, "Download failed", TFT_RED);
         delay(3000);
         return false;
     }
-
-    boot_guard::noteAttempt((uint32_t)version);
-    ui::line(2, "Done. Restarting...", TFT_GREEN);
+    String blocker = launcher_link::handoffBlocker();
+    if (blocker.length()) {
+        ui::line(2, blocker, TFT_YELLOW);
+        ui::line(3, "Power off and on to install", TFT_YELLOW);
+        ui::waitForKey(10000);
+        return false;
+    }
+    ui::line(2, "Done. Launcher installs it...", TFT_GREEN);
     delay(800);
-    ESP.restart();
-    return true;  // not reached
+    launcher_link::returnToLauncher(false);
 }
 
 // Shows the countdown. Returns true to install, false if a key was pressed.
@@ -174,7 +154,7 @@ bool maybeSyncApps(const github::Manifest &m, bool force) {
     return true;
 }
 
-Result run(bool interactive, bool forceFirmware, bool *drew) {
+Result run(bool interactive, bool *drew) {
     if (!github::hasRepo()) {
         if (interactive) show("No GitHub repo built in", TFT_RED);
         return Result::NoRepo;
@@ -200,7 +180,7 @@ Result run(bool interactive, bool forceFirmware, bool *drew) {
     if (maybeSyncApps(m, false)) *drew = true;
 
     long latest = m.fw;
-    if (!forceFirmware && latest <= (long)FW_VERSION) {
+    if (latest <= (long)FW_VERSION) {
         if (interactive) show("Up to date", TFT_GREEN);
         return Result::UpToDate;
     }
@@ -222,18 +202,13 @@ bool tick() {
     s_nextCheckMs = millis() + cfg::kUpdateCheckIntervalMs;
     if (s_nextCheckMs == 0) s_nextCheckMs = 1;
     bool drew = false;
-    run(false, false, &drew);
+    run(false, &drew);
     return drew;
 }
 
 Result checkNow(bool interactive) {
     bool drew = false;
-    return run(interactive, false, &drew);
-}
-
-Result reinstallLatest() {
-    bool drew = false;
-    return run(true, true, &drew);
+    return run(interactive, &drew);
 }
 
 bool syncAppsNow() {
