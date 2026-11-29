@@ -91,9 +91,12 @@ say which file, what you would change, and why, and wait for their yes before
 editing. Offer the workaround only as a second choice, and say what it costs.
 
 **Protected changes go through a pull request**, never straight to `main`, even
-with the user's yes. Before merging, the change should run on one device (USB
-flash or a test install), because CI cannot test the updater, rollback or Wi-Fi
-on hardware. Say in the PR what was tested on a device and what was not.
+with the user's yes. The owner gives the go-ahead to merge. In the PR, say what
+was checked (host tests, build, size) and what could not be (anything that
+needs hardware). Point out when the change touches the updater, app sync,
+Wi-Fi or the rollback guard: a bug there can let the device boot fine but stop
+updating, which the rollback guard does not catch, so the owner may want to
+try it on a device before merging.
 
 **Keep the protected area small.** When a protected file mixes risky code with
 plain tuning or policy, propose moving the safe part into an unprotected file
