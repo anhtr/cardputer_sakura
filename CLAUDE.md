@@ -90,7 +90,7 @@ New features are almost always a new folder in `apps/`. Read
 | `firmware/src/app/` | The home screen. May be restyled, but keep "Check for updates", "Re-download apps", "Wi-Fi settings" and "About" reachable. |
 | `firmware/src/runtime/lua_host.cpp` | Protected. Runs apps, counts their memory, freeze detection. (The limits themselves are in `memory_policy.h`.) |
 | `firmware/src/main.cpp`, `firmware/src/system/` | Protected. Updater, app sync, rollback guard, launcher link, Wi-Fi, SD. |
-| `launcher/sakura/`, `launcher/patches/`, `launcher/build.sh`, `launcher/sakura.ini` | Protected. Our launcher additions: installs updates and rolls back. A bug here needs USB to fix. Keep in sync with `firmware/src/system/launcher_link.cpp` (contract in `launcher/README.md`). |
+| `launcher/sakura/`, `launcher/patches/`, `launcher/build.sh`, `launcher/sakura.ini`, `launcher/partitions.csv` | Protected. Our launcher additions: installs updates and rolls back. A bug here needs USB to fix. Keep in sync with `firmware/src/system/launcher_link.cpp` (contract in `launcher/README.md`). |
 | `launcher/upstream/` | Never edit. Pinned M5Launcher submodule; change upstream behavior with a patch in `launcher/patches/`, and update it as `launcher/README.md` describes. |
 | `firmware/lib/lua/` | Protected. Vendored Lua 5.4.7 (`LUA_32BITS` = 1; bytecode depends on it). |
 | `scripts/`, `tools/pack_apps.py`, `tools/versions.py`, `tools/luac_min.c`, `.github/workflows/` | Protected. Build and release pipeline. |
@@ -125,7 +125,11 @@ plain tuning or policy, propose moving the safe part into an unprotected file
   waiting for input in `app_setup()`.
 - Never call `M5Cardputer.update()` from `firmware/src/app/`; `main.cpp` does it.
 - Do not call `ESP.restart()`, `esp_ota_*`, or `Update.*` outside `firmware/src/system/`.
-- The firmware must stay under 3 MB (`firmware.bin`); CI fails above that.
+- The firmware must stay under 3 MB (`firmware.bin`); CI fails above that. The
+  launcher grows Sakura's slot when an update needs more room.
+- The launcher must fit its slot (`app0` in `launcher/partitions.csv`, now
+  1.75 MB); CI fails above that. Raising it is fine but needs a USB reflash of
+  `launcher-full.bin` and a reinstall of Sakura from the SD card.
 - Host tests: `python3 -m unittest discover -s tests` (no device needed).
 - Build: `pio run -d firmware` and `launcher/build.sh`. If you cannot build locally (no PlatformIO, or the
   network blocks its downloads), open a PR and let CI build it.

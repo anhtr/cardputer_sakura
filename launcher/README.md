@@ -24,6 +24,15 @@ Sakura ─▶ "Check for updates" ─▶ download to /sakura/update.bin ─▶ b
 - **A new Sakura build** confirms itself after 20 seconds (`boot_guard`). If it
   crashes or hangs first, it returns to the launcher and says so. The launcher
   then restores `good.bin`, the last build that confirmed itself.
+- **Sakura's slot grows as needed.** M5Launcher first creates it just big
+  enough for the first install. When an update no longer fits, the launcher
+  rebuilds the slot 512 KB bigger than the image (or exactly the image's size
+  if flash is tight). It prefers free space away from the current slot, so the
+  running build stays intact until the end. It writes and verifies the image
+  first, then rewrites the partition table. The ESP32 keeps one copy of that
+  table, so a power loss during that fraction of a second needs a USB reflash
+  of `launcher-full.bin`. This is an accepted risk on this device (it has a
+  battery), and the extra room keeps resizes rare.
 - **Nothing is erased before the new file is checked**: size, ESP32-S3 app
   image header, and the SHA-256 Sakura recorded while downloading. The first
   sector is written last, so a power loss mid-write leaves a slot the
@@ -59,6 +68,22 @@ boot starts Launcher" (off by default) decide whether a wake-up reaches the
 launcher. Sakura checks them and asks for a power-off and on when they would
 block it.
 
+## Flash layout
+
+`launcher/partitions.csv` replaces upstream's 8 MB table: NVS, otadata, the
+launcher's own slot (`app0`, 1.75 MB at 0x10000) and the crash-dump area at
+the very end of flash. Everything between is free space that the launcher
+hands out to Sakura and to other firmwares installed through its menu.
+
+To give the launcher more room, raise `app0`'s size there. CI checks the
+launcher against that number. On the device this needs a USB reflash of
+`launcher-full.bin`. That image covers the NVS area with blank bytes, so the
+reflash writes the new table and also clears saved settings: Wi-Fi, the
+Launcher's settings and Sakura's install records. Afterwards, install Sakura
+again from the SD card and set up Wi-Fi again. `/sakura/good.bin` on the card
+is kept, but the launcher only trusts it again after the next update confirms
+itself.
+
 ## First install (USB, once per device)
 
 1. Flash `launcher-full.bin` from a release at offset `0x0` (same steps as the
@@ -90,6 +115,10 @@ small hooks, marked `#ifdef SAKURA`.
 |---|---|---|
 | `0001-sakura-boot-hook.patch` | `src/main.cpp` | calls `sakuraBootHook()` in `setup()`, after the SD card and the display are up and before the boot screen |
 
+Not patches but also ours: `sakura.ini` (build env, adds `-DSAKURA` and
+selects our partition table) and `partitions.csv` (copied in as
+`support_files/sakura_8Mb.csv`).
+
 ## Updating upstream
 
 1. `cd launcher/upstream && git fetch --tags && git checkout <new tag>`
@@ -98,7 +127,11 @@ small hooks, marked `#ifdef SAKURA`.
    `git diff` in `launcher/.build/tree`.
 3. Check that the upstream functions `sakura_handoff.cpp` calls still exist
    and behave the same: `setupSdCard`, `launcherBootAppByLabel`,
-   `displayRedStripe`, `displayError`, `progressHandler`, `bootToApp`, and the
+   `displayRedStripe`, `displayError`, `progressHandler`, `bootToApp`, the
+   partition-table functions (`launcherPartitionReadCurrent`,
+   `launcherPartitionFindByLabel`, `launcherPartitionFindFreeRange`,
+   `launcherPartitionRemoveEntryByOffset`, `launcherPartitionAdd`,
+   `launcherPartitionWriteGeneratedTable`), and the
    bootloader rule above (it lives in `bmorcelli/myLibBuilder`, branch
    `launcher_keyboot`).
 4. Commit the new submodule pointer and any patch changes together, then test

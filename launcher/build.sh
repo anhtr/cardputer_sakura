@@ -5,6 +5,7 @@
 #   + our hooks              launcher/patches/*.patch
 #   + our own source files   launcher/sakura/  -> src/sakura/
 #   + our build env          launcher/sakura.ini -> boards/sakura.ini
+#   + our partition table    launcher/partitions.csv -> support_files/sakura_8Mb.csv
 #
 # in a scratch git checkout at launcher/.build/tree (git, because upstream's
 # build runs `git submodule update`). Results go to launcher/.build/out/:
@@ -56,6 +57,7 @@ done
 mkdir -p "$tree/src/sakura"
 cp "$here"/sakura/*.cpp "$here"/sakura/*.h "$tree/src/sakura/"
 cp "$here/sakura.ini" "$tree/boards/sakura.ini"
+cp "$here/partitions.csv" "$tree/support_files/sakura_8Mb.csv"
 
 (cd "$tree" && "$pio" run -e "$env_name")
 
