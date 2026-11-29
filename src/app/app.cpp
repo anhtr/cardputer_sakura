@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "../runtime/lua_host.h"
+#include "battery.h"
 #include "../system/app_sync.h"
 #include "../system/config.h"
 #include "../system/storage.h"
@@ -18,7 +19,7 @@
 
 namespace {
 
-enum class Kind { App, CheckUpdates, SyncApps, WiFi, RetrySd };
+enum class Kind { App, CheckUpdates, SyncApps, WiFi, BattLog, RetrySd };
 
 struct Item {
     Kind kind;
@@ -31,6 +32,68 @@ int s_sel    = 0;
 int s_scroll = 0;
 constexpr int kRows = 5;
 constexpr int kRowH = 20;
+
+// ---------------------------------------------------------------- battery ---
+// Battery icon at the right end of the title bar. The measuring happens in a
+// background task (battery.cpp); this only draws its state. The icon shows
+// which part of the discharge curve the battery is on, since a percentage
+// from voltage alone would only be a guess:
+//   H green: upper slope   M yellow: plateau   L red: the cliff, plug in soon
+//   yellow bolt: charging (guessed)   grey, crossed out, "USB": switched off
+// Press 'b' on the home screen to show the measured voltage instead.
+constexpr uint32_t kBattDrawMs = 10000;
+uint32_t s_battDrawn   = 0;
+uint32_t s_battVersion = 0;
+bool s_battShowVolts   = false;
+
+void drawBattery() {
+    auto &D = M5Cardputer.Display;
+    constexpr int kW = 64, kH = 20;  // title bar height, see ui::screen
+    D.fillRect(D.width() - kW, 0, kW, kH, TFT_NAVY);
+    s_battDrawn = millis();
+    battery::State st = battery::state();
+    s_battVersion     = st.version;
+
+    constexpr int bw = 20, bh = 10;
+    int bx = D.width() - bw - 6, by = (kH - bh) / 2;
+    D.setFont(&fonts::Font2);
+    D.setTextDatum(middle_right);
+
+    if (st.noBatt) {
+        D.drawRect(bx, by, bw, bh, TFT_DARKGREY);
+        D.fillRect(bx + bw, by + 3, 2, bh - 6, TFT_DARKGREY);
+        D.drawLine(bx + 6, by + 1, bx + 13, by + 8, TFT_RED);
+        D.drawLine(bx + 6, by + 8, bx + 13, by + 1, TFT_RED);
+        D.setTextColor(TFT_WHITE, TFT_NAVY);
+        D.drawString("USB", bx - 4, kH / 2);
+    } else if (st.mv > 0) {
+        uint16_t color = st.phase == battery::Phase::High ? TFT_GREEN
+                       : st.phase == battery::Phase::Mid  ? TFT_YELLOW
+                                                          : TFT_RED;
+        const char *letter = st.phase == battery::Phase::High ? "H"
+                           : st.phase == battery::Phase::Mid  ? "M"
+                                                              : "L";
+        D.drawRect(bx, by, bw, bh, TFT_WHITE);
+        D.fillRect(bx + bw, by + 3, 2, bh - 6, TFT_WHITE);
+        if (st.charging) {
+            // A bolt instead of the fill: while charging, the voltage reads
+            // higher than the battery really is, so no level is shown.
+            D.fillTriangle(bx + 12, by + 1, bx + 6, by + 6, bx + 11, by + 6, TFT_YELLOW);
+            D.fillTriangle(bx + 9, by + 4, bx + 14, by + 4, bx + 8, by + 9, TFT_YELLOW);
+        } else {
+            int pct  = (st.percent + 2) / 5 * 5;
+            int fill = (bw - 4) * pct / 100;
+            if (pct > 0 && fill < 1) fill = 1;
+            D.fillRect(bx + 2, by + 2, fill, bh - 4, color);
+        }
+        char text[8];
+        if (s_battShowVolts) snprintf(text, sizeof(text), "%.2fV", st.mv / 1000.0f);
+        else snprintf(text, sizeof(text), "%s", st.charging ? "" : letter);
+        D.setTextColor(s_battShowVolts ? TFT_WHITE : color, TFT_NAVY);
+        D.drawString(text, bx - 4, kH / 2);
+    }
+    D.setTextDatum(top_left);
+}
 
 String readTitle(const String &folder) {
     File f = SD.open(String(storage::kAppsRel) + "/" + folder + "/title.txt", FILE_READ);
@@ -80,12 +143,15 @@ void scan() {
     s_items.push_back({Kind::CheckUpdates, "Check for updates", ""});
     s_items.push_back({Kind::SyncApps, "Re-download apps", ""});
     s_items.push_back({Kind::WiFi, "Wi-Fi settings", ""});
+    s_items.push_back({Kind::BattLog,
+                       String("Battery log: ") + (battery::logging() ? "on" : "off"), ""});
     s_sel = constrain(s_sel, 0, (int)s_items.size() - 1);
 }
 
 void draw() {
     auto &D = M5Cardputer.Display;
-    ui::screen("Apps   fw v" + String(FW_VERSION) + "  apps v" + String(app_sync::installedVersion()));
+    ui::screen("Apps  fw v" + String(FW_VERSION) + " apps v" + String(app_sync::installedVersion()));
+    drawBattery();
     if (s_sel < s_scroll) s_scroll = s_sel;
     if (s_sel >= s_scroll + kRows) s_scroll = s_sel - kRows + 1;
     D.setFont(&fonts::Font2);
@@ -107,14 +173,26 @@ void draw() {
 void open(const Item &item) {
     switch (item.kind) {
         case Kind::App:
+            battery::setActivity(("app:" + item.folder).c_str());
             lua_host::run(item.folder);
             ui::begin();  // apps may change fonts and colors
             break;
-        case Kind::CheckUpdates: updater::checkNow(true); break;
-        case Kind::SyncApps: updater::syncAppsNow(); break;
-        case Kind::WiFi: wifi_setup::reconfigure(); break;
+        case Kind::CheckUpdates:
+            battery::setActivity("update");
+            updater::checkNow(true);
+            break;
+        case Kind::SyncApps:
+            battery::setActivity("update");
+            updater::syncAppsNow();
+            break;
+        case Kind::WiFi:
+            battery::setActivity("wifi setup");
+            wifi_setup::reconfigure();
+            break;
+        case Kind::BattLog: battery::setLogging(!battery::logging()); break;
         case Kind::RetrySd: storage::mount(); break;
     }
+    battery::setActivity("launcher");
     scan();
     draw();
 }
@@ -122,6 +200,7 @@ void open(const Item &item) {
 }  // namespace
 
 void app_setup() {
+    battery::begin();
     scan();
     draw();
 }
@@ -132,6 +211,9 @@ void app_redraw() {
 }
 
 void app_loop() {
+    if (battery::state().version != s_battVersion || millis() - s_battDrawn >= kBattDrawMs) {
+        drawBattery();
+    }
     auto &kb = M5Cardputer.Keyboard;
     if (!(kb.isChange() && kb.isPressed())) {
         delay(5);
@@ -148,10 +230,17 @@ void app_loop() {
     } else if (ks.enter) {
         open(s_items[s_sel]);
     } else if (kb.isKeyPressed('u')) {
+        battery::setActivity("update");
         updater::checkNow(true);
+        battery::setActivity("launcher");
         draw();
+    } else if (kb.isKeyPressed('b')) {
+        s_battShowVolts = !s_battShowVolts;
+        drawBattery();
     } else if (kb.isKeyPressed('w')) {
+        battery::setActivity("wifi setup");
         wifi_setup::reconfigure();
+        battery::setActivity("launcher");
         draw();
     }
 }
