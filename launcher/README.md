@@ -52,7 +52,8 @@ Config menu, "Update Launcher". It needs no Sakura (`sakura_selfupdate.cpp`).
    `launcher.bin` into it, checks the SHA-256 and the image, and restarts
    into it. The old launcher in the launcher slot is still untouched.
 3. The new launcher runs from the temporary slot for 15 seconds ("New
-   launcher: checking it runs"). Then it copies itself into the launcher
+   launcher: checking it runs"), with its menu and main loop running and no
+   auto-boot. Then it copies itself into the launcher
    slot, removes the temporary slot and restarts into the launcher slot,
    which says "Launcher updated" and sets the boot selection back to the app
    chosen before (usually Sakura).

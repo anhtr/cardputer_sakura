@@ -61,15 +61,17 @@ LState load() {
     return st;
 }
 
-void save(const LState &st) {
+// Returns false if anything could not be stored. Steps that change flash or
+// the boot selection only go ahead after a successful save, so a restart at
+// any point finds a record of what to finish or clean up.
+bool save(const LState &st) {
     nvs_handle_t h;
-    if (nvs_open(kNs, NVS_READWRITE, &h) != ESP_OK) return;
-    nvs_set_u32(h, "pend", st.pend);
-    nvs_set_u32(h, "tmp", st.tmp);
-    nvs_set_u32(h, "lastfail", st.lastfail);
-    nvs_set_str(h, "prev", st.prev.c_str());
-    nvs_commit(h);
+    if (nvs_open(kNs, NVS_READWRITE, &h) != ESP_OK) return false;
+    bool ok = nvs_set_u32(h, "pend", st.pend) == ESP_OK && nvs_set_u32(h, "tmp", st.tmp) == ESP_OK &&
+              nvs_set_u32(h, "lastfail", st.lastfail) == ESP_OK &&
+              nvs_set_str(h, "prev", st.prev.c_str()) == ESP_OK && nvs_commit(h) == ESP_OK;
     nvs_close(h);
+    return ok;
 }
 
 // Points the boot selection at the app that was selected before the update.
@@ -81,9 +83,14 @@ void restoreBoot(const LState &st) {
     if (e && e->isOtaApp()) launcherPartitionSetOtaBoot(table, e->subtype, nullptr);
 }
 
-void removeTemp(LState &st) {
-    if (st.tmp) launcherUpdateRepairPartitionTable(st.tmp, nullptr);
+// Removes the temporary slot from the partition table. Its address is only
+// forgotten once that worked (nothing to remove also counts), so a failed
+// cleanup is retried at the next boot.
+bool removeTemp(LState &st) {
+    if (!st.tmp) return true;
+    if (!launcherUpdateRepairPartitionTable(st.tmp, nullptr)) return false;
     st.tmp = 0;
+    return true;
 }
 
 // Restarts into the launcher slot: a wake-up from deep sleep is a reset the
@@ -94,31 +101,36 @@ void removeTemp(LState &st) {
     esp_deep_sleep_start();
 }
 
-// The new launcher, running from its temporary slot.
-void finishFromTemp(LState &st, const esp_partition_t *running) {
-    for (uint32_t left = kHealthyMs / 1000; left > 0; left--) {
-        displayRedStripe("New launcher: checking it runs " + String(left));
-        delay(1000);
-    }
+// The new launcher, running from its temporary slot, after setup() has
+// finished and while its menu and main loop run normally: if it has not
+// crashed or hung after kHealthyMs, it copies itself into the launcher slot.
+// No drawing here: the menu owns the screen. The launcher slot says
+// "Launcher updated" after the restart.
+void healthTask(void *) {
+    vTaskDelay(pdMS_TO_TICKS(kHealthyMs));
+    LState st = load();
+    const esp_partition_t *running = esp_ota_get_running_partition();
     const esp_partition_t *slot =
         esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_TEST, nullptr);
-    if (!slot || running->size > slot->size) {
-        displayError("New launcher too big for its slot", false);
-        delay(3000);
-        return;  // the old launcher cleans up at the next power-on
+    if (!running || !slot || running->size > slot->size) {
+        vTaskDelete(nullptr);  // the old launcher cleans up at the next power-on
     }
     // From here the old launcher is gone. A power loss mid-copy is fine: the
     // bootloader then falls back to this temporary copy, which copies again.
-    displayRedStripe("Installing launcher " + String(SAKURA_LAUNCHER_VERSION_NAME));
-    if (!launcherUpdateErasePartition(slot) || !launcherUpdateCopyPartition(running, slot, progressHandler)) {
-        displayError("Launcher copy failed, retrying on restart", false);
-        delay(3000);
-        esp_restart();
+    if (!launcherUpdateErasePartition(slot) || !launcherUpdateCopyPartition(running, slot, nullptr)) {
+        esp_restart();  // back into this temporary copy, which tries again
     }
-    removeTemp(st);
+    removeTemp(st);  // if this fails, the launcher slot retries it
     save(st);
     restoreBoot(st);
     restartIntoLauncher();
+}
+
+void startHealthCheck() {
+    bootToApp = false;  // stay in the launcher's menu while it is checked
+    displayRedStripe("New launcher: checking it runs (" + String(kHealthyMs / 1000) + " s)");
+    delay(1500);
+    xTaskCreate(healthTask, "sakura_lhealth", 6144, nullptr, 1, nullptr);
 }
 
 bool confirm(const String &question) {
@@ -186,7 +198,7 @@ void sakuraLauncherBoot() {
 
     if (running->subtype != ESP_PARTITION_SUBTYPE_APP_TEST) {
         if (st.pend == (uint32_t)SAKURA_LAUNCHER_VERSION && st.tmp == running->address) {
-            finishFromTemp(st, running);
+            startHealthCheck();
             return;
         }
         partitionCrawler();  // installed some other way: upstream's own self-copy
@@ -195,8 +207,10 @@ void sakuraLauncherBoot() {
 
     // Running from the launcher slot.
     if (st.pend && st.pend == (uint32_t)SAKURA_LAUNCHER_VERSION) {
+        // The temporary slot is normally gone already; a power loss right
+        // after the copy can leave it, so remove it here too.
+        removeTemp(st);
         st.pend = 0;
-        st.tmp  = 0;
         save(st);
         restoreBoot(st);
         displayMsg("Launcher updated to " + String(SAKURA_LAUNCHER_VERSION_NAME), false);
@@ -215,9 +229,8 @@ void sakuraLauncherBoot() {
         return;
     }
     if (st.tmp) {
-        // Interrupted before the download finished.
-        removeTemp(st);
-        save(st);
+        // Interrupted before the download finished, or a cleanup that failed.
+        if (removeTemp(st)) save(st);
         restoreBoot(st);
     }
 }
@@ -269,20 +282,29 @@ void sakuraLauncherUpdateMenu() {
     const esp_partition_t *boot = esp_ota_get_boot_partition();
     st.prev = (boot && boot->subtype != ESP_PARTITION_SUBTYPE_APP_TEST) ? String(boot->label) : String("");
 
-    // A temporary slot in free flash, recorded before anything is written so
-    // an interrupted update can be cleaned up at the next boot.
+    // A temporary slot in free flash. Its address is saved before the table
+    // is written, so an interrupted update can always be cleaned up at the
+    // next boot (removing an entry that never got written is a no-op).
     LauncherPartitionTable table;
     LauncherPartitionEntry entry;
     String err;
     if (!launcherPartitionReadCurrent(table, &err) ||
-        !launcherPartitionCreateOtaApp(table, size, kTempLabel, &entry, &err) ||
-        !launcherPartitionWriteGeneratedTable(table, &err)) {
+        !launcherPartitionCreateOtaApp(table, size, kTempLabel, &entry, &err)) {
         displayError("No room for the update: " + err, true);
         return;
     }
     st.tmp  = entry.offset;
     st.pend = 0;
-    save(st);
+    if (!save(st)) {
+        displayError("Could not save update state", true);
+        return;
+    }
+    if (!launcherPartitionWriteGeneratedTable(table, &err)) {
+        st.tmp = 0;
+        save(st);
+        displayError("Partition table: " + err, true);
+        return;
+    }
 
     static Download d;
     d          = Download();
@@ -313,13 +335,13 @@ void sakuraLauncherUpdateMenu() {
         return;
     }
 
+    // Without this record the new launcher would not know it is on trial.
     st.pend = code;
-    save(st);
-    if (!launcherPartitionSetOtaBoot(table, entry.subtype, &err)) {
+    if (!save(st) || !launcherPartitionSetOtaBoot(table, entry.subtype, &err)) {
         st.pend = 0;
         removeTemp(st);
         save(st);
-        displayError("Boot set failed: " + err, true);
+        displayError("Could not start the update " + err, true);
         return;
     }
     displayRedStripe("Starting launcher " + name);
