@@ -12,6 +12,7 @@
 #include "battery.h"
 #include "../system/app_sync.h"
 #include "../system/config.h"
+#include "../system/launcher_link.h"
 #include "../system/storage.h"
 #include "../system/ui.h"
 #include "../system/updater.h"
@@ -20,7 +21,7 @@
 
 namespace {
 
-enum class Kind { App, CheckUpdates, SyncApps, WiFi, BattLog, About, RetrySd };
+enum class Kind { App, CheckUpdates, SyncApps, WiFi, BattLog, About, RetrySd, Launcher };
 
 struct Item {
     Kind kind;
@@ -153,6 +154,7 @@ void scan() {
     s_items.push_back({Kind::BattLog,
                        String("Battery log: ") + (battery::logging() ? "on" : "off"), ""});
     s_items.push_back({Kind::About, "About", ""});
+    if (launcher_link::present()) s_items.push_back({Kind::Launcher, "Back to launcher", ""});
     s_sel = constrain(s_sel, 0, (int)s_items.size() - 1);
 }
 
@@ -237,6 +239,16 @@ void open(const Item &item) {
         case Kind::BattLog: battery::setLogging(!battery::logging()); break;
         case Kind::About: openAbout(); return;  // stays open until a key
         case Kind::RetrySd: storage::mount(); break;
+        case Kind::Launcher: {
+            String blocker = launcher_link::handoffBlocker();
+            if (!blocker.length()) launcher_link::returnToLauncher(false);
+            ui::screen("Back to launcher");
+            ui::line(0, blocker, TFT_YELLOW);
+            ui::line(1, "Power off and on instead.", TFT_YELLOW);
+            ui::footer("Any key to continue");
+            ui::waitForKey(10000);
+            break;
+        }
     }
     battery::setActivity("launcher");
     scan();

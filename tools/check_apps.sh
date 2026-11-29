@@ -10,9 +10,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 mkdir -p build
-SRC=$(ls lib/lua/src/l*.c)
-cc -O2 -Ilib/lua/src -o build/luac_min tools/luac_min.c $SRC -lm
-cc -O2 -Ilib/lua/src -o build/lua_run tools/lua_run.c $SRC -lm
+SRC=$(ls firmware/lib/lua/src/l*.c)
+cc -O2 -Ifirmware/lib/lua/src -o build/luac_min tools/luac_min.c $SRC -lm
+cc -O2 -Ifirmware/lib/lua/src -o build/lua_run tools/lua_run.c $SRC -lm
 
 out_dir="${1:-build}"
 python3 tools/pack_apps.py --luac build/luac_min --out "$out_dir/apps.pak" \

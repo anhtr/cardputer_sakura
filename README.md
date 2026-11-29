@@ -1,7 +1,10 @@
 # Cardputer ADV firmware: app launcher that updates itself
 
-Your own firmware for the M5Stack Cardputer ADV. It boots into a launcher that
-lists **Lua apps on the microSD card** (as many as fit). Push to `main`, and
+Your own firmware for the M5Stack Cardputer ADV. It boots into a home screen
+that lists **Lua apps on the microSD card** (as many as fit). It runs as a
+guest of a small launcher ([M5Launcher](https://github.com/bmorcelli/Launcher)
+plus our additions, in `launcher/`), which installs firmware updates and puts
+back the last good build if one fails. Push to `main`, and
 GitHub checks and packs the apps, builds the firmware, and publishes a
 release. The Cardputer copies new apps to its SD card and installs new firmware
 over Wi-Fi by itself.
@@ -11,7 +14,8 @@ agent pushes to main ─▶ CI: compile + test apps, build firmware ─▶ Relea
                                     (apps.pak, firmware.bin, version.txt)
 Cardputer checks every 6 h, or "Check for updates" ◀──┘
   ├─ apps changed?     download apps.pak ─▶ unpack to /sd/apps   (no reboot)
-  └─ firmware changed? 10 s countdown ─▶ install ─▶ reboot ─▶ 20 s OK? keep : roll back
+  └─ firmware changed? 10 s countdown ─▶ download to SD ─▶ launcher checks + installs
+                         ─▶ reboot ─▶ 20 s OK? keep : launcher restores the last good build
 ```
 
 ## One-time setup
@@ -21,13 +25,18 @@ Cardputer checks every 6 h, or "Check for updates" ◀──┘
 2. **Wait for the first build** in the Actions tab ("Build and release"). The
    Releases page then has `Build 1` (or similar).
 3. **Put a microSD card in** the Cardputer (FAT32).
-4. **Flash it once over USB.** Download `firmware-full.bin` from that release, then:
+4. **Flash the launcher once over USB.** Download `launcher-full.bin` and
+   `firmware.bin` from that release, then:
    - Slide the power switch to **OFF**, hold the **G0** button, plug in USB-C,
      and let go. It is now in download mode.
    - In Chrome or Edge, open <https://espressif.github.io/esptool-js/>, click
      **Connect**, pick the port, set Flash Address to `0x0`, choose
-     `firmware-full.bin`, and click **Program**.
-   - Unplug, switch on.
+     `launcher-full.bin`, and click **Program**.
+   - Unplug, copy `firmware.bin` to the SD card, switch on.
+   - In the launcher, open the SD card, pick `firmware.bin` and install it.
+
+   (`firmware-full.bin` instead installs the firmware on its own, without the
+   launcher, in the older two-slot layout.)
 5. **Pick your Wi-Fi** on the device: press the number next to your network
    (or `0` to type the name), type the password, Enter. The apps download
    to the SD card a moment later.
@@ -43,7 +52,8 @@ From then on you never need the cable again.
 | **Fn + `** | Leave the running app |
 | `u` / `w` | Check for updates / Wi-Fi settings |
 | Any key during the countdown | Postpone a firmware update |
-| Hold `r` while switching on | Recovery: reinstall the newest firmware |
+| Switch off and on | Start the launcher (Enter there opens its menu) |
+| "Back to launcher" | Same, from the home screen |
 
 Apps can also be added by hand: copy a folder with a `main.lua` into
 `/apps/` on the SD card. Synced apps overwrite files with the same names but
@@ -70,11 +80,13 @@ simulator with random key presses. CI runs it too, so a broken app never ships.
 
 ## What happens if something is broken
 
-- **An app crashes:** it shows the error and line number, then goes back to the launcher.
-- **New firmware crashes, freezes, or reboots in its first 20 seconds:** the device
-  goes back to the previous firmware by itself and won't auto-install that
-  version again. Push a fix and it moves on.
-- **Anything worse:** flash `firmware-full.bin` over USB as in step 4. The ESP32's
+- **An app crashes:** it shows the error and line number, then goes back to the home screen.
+- **New firmware crashes, freezes, or reboots in its first 20 seconds:** the
+  launcher puts back the last good build from the SD card and won't
+  auto-install that version again. Push a fix and it moves on.
+- **The firmware is broken in a way that boots fine:** switch off and on, press
+  Enter in the launcher, and install a `firmware.bin` from the SD card.
+- **Anything worse:** flash `launcher-full.bin` over USB as in step 4. The ESP32's
   USB download mode is in ROM and cannot be overwritten.
 
 ## Working with coding agents
@@ -87,17 +99,23 @@ first, or put `[no release]` in a commit message to push without shipping.
 ## Layout
 
 ```
-apps/                 Lua apps (one folder each)
-docs/APP_API.md       what apps can do
-src/app/              launcher screen
-src/runtime/          Lua runtime (lua_host.cpp) and app API (api.cpp)
-src/system/           updater, app sync, rollback guard, Wi-Fi, SD (protected)
-src/main.cpp          boot order (protected)
-lib/lua/              Lua 5.4.7, MIT license
-tools/                app compiler, packer, simulator, check script
-partitions.csv        two 3 MB firmware slots for safe updates (protected)
-.github/workflows/    build + release pipeline
+apps/                     Lua apps (one folder each)
+docs/APP_API.md           what apps can do
+firmware/                 the firmware (PlatformIO project)
+  src/app/                home screen
+  src/runtime/            Lua runtime (lua_host.cpp) and app API (api.cpp)
+  src/system/             updater, app sync, rollback guard, launcher link, Wi-Fi, SD (protected)
+  src/main.cpp            boot order (protected)
+  lib/lua/                Lua 5.4.7, MIT license
+  partitions.csv          standalone two-slot layout (protected)
+launcher/                 the launcher (see launcher/README.md)
+  upstream/               M5Launcher, pinned submodule (never edited)
+  sakura/, patches/       our additions (protected)
+tools/                    app compiler, packer, simulator, check script
+tests/                    host tests
+.github/workflows/        build + release pipeline
 ```
 
-Build the firmware locally with `pio run`, flash with `pio run -t upload`,
-watch logs with `pio device monitor`.
+Clone with `git clone --recursive` (or run `git submodule update --init
+--recursive`). Build the firmware with `pio run -d firmware`, the launcher with
+`launcher/build.sh`.

@@ -1,9 +1,20 @@
 # Instructions for coding agents
 
 This is firmware for an **M5Stack Cardputer ADV** (ESP32-S3, 8 MB flash, no
-PSRAM, 240x135 screen, 56-key keyboard). The firmware is a launcher that runs
-**Lua apps from the SD card**. Both the firmware and the apps **update
-themselves from this repo's GitHub Releases**.
+PSRAM, 240x135 screen, 56-key keyboard). It has two parts:
+
+- **The launcher** (`launcher/`): upstream [M5Launcher](https://github.com/bmorcelli/Launcher)
+  as a pinned submodule, plus our small additions. It lives in its own flash
+  slot, installs firmware updates and puts back the last good build. It is
+  flashed over USB and does not update itself. See `launcher/README.md`.
+- **The firmware** (`firmware/`, called "Sakura"): runs as the launcher's guest
+  and runs **Lua apps from the SD card**. Its home screen is in
+  `firmware/src/app/` (the code calls it "the launcher" too; that predates
+  the real one).
+
+The firmware and the apps **update themselves from this repo's GitHub
+Releases**. Without the launcher (devices on the old two-slot layout) the
+firmware still updates itself the old way.
 
 ## These instructions are a standard that evolves
 
@@ -68,17 +79,19 @@ New features are almost always a new folder in `apps/`. Read
 |---|---|
 | `apps/` | **You.** All features go here. |
 | `docs/APP_API.md` | Keep in sync when the API changes. |
-| `src/runtime/memory_policy.h` | RAM limits for apps (max, reserve, minimum). Tuning numbers; measure before lowering the reserve. |
+| `firmware/src/runtime/memory_policy.h` | RAM limits for apps (max, reserve, minimum). Tuning numbers; measure before lowering the reserve. |
 | `tests/` | **You.** Host tests (Python 3, git, a C++ compiler). Run `python3 -m unittest discover -s tests`. CI runs them. Add tests here for logic that can run without a device. |
-| `src/runtime/api.cpp` | Add new app abilities here (see the end of APP_API.md). Also add a stub in `tools/app_sim.lua`. Don't change existing functions' behavior: apps depend on them. |
-| `src/app/` | The launcher screen. May be restyled, but keep "Check for updates", "Re-download apps", "Wi-Fi settings" and "About" reachable. |
-| `src/runtime/lua_host.cpp` | Protected. Runs apps, counts their memory, freeze detection. (The limits themselves are in `memory_policy.h`.) |
-| `src/main.cpp`, `src/system/` | Protected. Updater, app sync, rollback guard, Wi-Fi, SD. |
-| `lib/lua/` | Protected. Vendored Lua 5.4.7 (`LUA_32BITS` = 1; bytecode depends on it). |
-| `partitions.csv` | Protected. Changing it needs a USB reflash of every device. |
+| `firmware/src/runtime/api.cpp` | Add new app abilities here (see the end of APP_API.md). Also add a stub in `tools/app_sim.lua`. Don't change existing functions' behavior: apps depend on them. |
+| `firmware/src/app/` | The home screen. May be restyled, but keep "Check for updates", "Re-download apps", "Wi-Fi settings" and "About" reachable. |
+| `firmware/src/runtime/lua_host.cpp` | Protected. Runs apps, counts their memory, freeze detection. (The limits themselves are in `memory_policy.h`.) |
+| `firmware/src/main.cpp`, `firmware/src/system/` | Protected. Updater, app sync, rollback guard, launcher link, Wi-Fi, SD. |
+| `launcher/sakura/`, `launcher/patches/`, `launcher/build.sh`, `launcher/sakura.ini` | Protected. Our launcher additions: installs updates and rolls back. A bug here needs USB to fix. Keep in sync with `firmware/src/system/launcher_link.cpp` (contract in `launcher/README.md`). |
+| `launcher/upstream/` | Never edit. Pinned M5Launcher submodule; change upstream behavior with a patch in `launcher/patches/`, and update it as `launcher/README.md` describes. |
+| `firmware/lib/lua/` | Protected. Vendored Lua 5.4.7 (`LUA_32BITS` = 1; bytecode depends on it). |
+| `firmware/partitions.csv` | Protected. The old standalone two-slot layout (`firmware-full.bin`). Under the launcher, the launcher's own table is used. |
 | `scripts/`, `tools/pack_apps.py`, `tools/versions.py`, `tools/luac_min.c`, `.github/workflows/` | Protected. Build and release pipeline. |
 | `VERSION` | Bump MINOR for a new firmware feature (see Versioning). |
-| `platformio.ini` | Only add to `lib_deps` (prefer `https://github.com/...git#tag` URLs). |
+| `firmware/platformio.ini` | Only add to `lib_deps` (prefer `https://github.com/...git#tag` URLs). |
 
 "Protected" means: do not edit unless the user directly asks for a change to
 that system. If those files break, the device can stop updating and has to be
@@ -104,22 +117,29 @@ plain tuning or policy, propose moving the safe part into an unprotected file
 
 ## Firmware rules (only when you must touch C++)
 
-- `app_setup()` / `app_loop()` in `src/app/` must return quickly; never block
+- `app_setup()` / `app_loop()` in `firmware/src/app/` must return quickly; never block
   waiting for input in `app_setup()`.
-- Never call `M5Cardputer.update()` from `src/app/`; `main.cpp` does it.
-- Do not call `ESP.restart()`, `esp_ota_*`, or `Update.*` outside `src/system/`.
+- Never call `M5Cardputer.update()` from `firmware/src/app/`; `main.cpp` does it.
+- Do not call `ESP.restart()`, `esp_ota_*`, or `Update.*` outside `firmware/src/system/`.
 - The firmware must stay under 3 MB (`firmware.bin`); CI fails above that.
 - Host tests: `python3 -m unittest discover -s tests` (no device needed).
-- Build: `pio run`. If you cannot build locally (no PlatformIO, or the
+- Build: `pio run -d firmware` and `launcher/build.sh`. If you cannot build locally (no PlatformIO, or the
   network blocks its downloads), open a PR and let CI build it.
 
 ## Safety net (so you understand it, not so you change it)
 
 - A new firmware build starts "unconfirmed". It must keep running for 20 s. If
-  it crashes, hangs, or resets first, the bootloader goes back to the previous
-  build and that version is skipped by auto-update.
+  it crashes, hangs, or resets first, the device goes back to the previous
+  build and that version is skipped by auto-update. Under the launcher, the
+  launcher does this (it reinstalls `good.bin` from the SD card); standalone,
+  the bootloader does.
+- Under the launcher, a firmware update is only staged on the SD card. The
+  launcher checks the file before it erases anything, so a broken download or
+  a power loss cannot leave the device without a working build.
 - A Lua app that crashes only shows an error screen; it cannot take the device down.
-- Holding `r` while powering on reinstalls the newest firmware release.
+- Switching the device off and on always starts the launcher, which can
+  install firmware from the SD card. Standalone: holding `r` while powering on
+  reinstalls the newest firmware release.
 - Over USB, any build can always be flashed (power switch off, hold G0, plug in).
 
 ## Versioning

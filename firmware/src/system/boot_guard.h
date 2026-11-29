@@ -5,6 +5,9 @@
 // good. If it crashes, hangs, or reboots before that, the ESP32 bootloader goes
 // back to the previous build on the next boot, and that version is remembered
 // as bad so it is not auto-installed again.
+//
+// Under the Sakura launcher (launcher_link::present()) the same timer is used,
+// but confirming and going back are the launcher's job: see launcher_link.h.
 #pragma once
 #include <stdint.h>
 

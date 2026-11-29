@@ -4,7 +4,7 @@
  *
  *   lua_run script.lua [args...]
  *
- * Build: cc -O2 -Ilib/lua/src tools/lua_run.c lib/lua/src/l*.c -lm
+ * Build: cc -O2 -Ifirmware/lib/lua/src tools/lua_run.c firmware/lib/lua/src/l*.c -lm
  */
 #include <stdio.h>
 

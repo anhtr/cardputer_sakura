@@ -8,7 +8,7 @@
  * with status 1 and prints "file:line: message", which fails the CI build
  * before a broken app can reach the device.
  *
- * Build: cc -O2 -DLUA_32BITS=1 -Ilib/lua/src tools/luac_min.c lib/lua/src/l*.c -lm
+ * Build: cc -O2 -DLUA_32BITS=1 -Ifirmware/lib/lua/src tools/luac_min.c firmware/lib/lua/src/l*.c -lm
  * Debug info is kept on purpose so on-device errors show line numbers.
  */
 #include <stdio.h>

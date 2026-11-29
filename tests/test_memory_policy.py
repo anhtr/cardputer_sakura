@@ -1,4 +1,4 @@
-"""Tests for src/runtime/memory_policy.h (the RAM each Lua app gets).
+"""Tests for firmware/src/runtime/memory_policy.h (the RAM each Lua app gets).
 
 Compiles a tiny host program with the system C++ compiler, so it runs without
 a device. Skipped if no compiler is installed.
@@ -32,7 +32,7 @@ class AppLimit(unittest.TestCase):
         exe = os.path.join(cls.tmp.name, "t")
         with open(src, "w") as f:
             f.write(PROGRAM)
-        subprocess.run([CXX, "-std=c++11", "-I", os.path.join(ROOT, "src", "runtime"),
+        subprocess.run([CXX, "-std=c++11", "-I", os.path.join(ROOT, "firmware", "src", "runtime"),
                         src, "-o", exe], check=True)
         out = subprocess.run([exe], check=True, capture_output=True, text=True).stdout
         cls.limit = {int(a): int(b) for a, b in (l.split() for l in out.splitlines())}

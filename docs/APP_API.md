@@ -137,6 +137,6 @@ Not available: `os.execute`, `os.exit`, `debug`, loading C modules.
 ## Adding a new ability
 
 Apps can only use what this file lists. To give apps something new (IR,
-the IMU, Bluetooth...), add a C++ function in `src/runtime/api.cpp`, register
+the IMU, Bluetooth...), add a C++ function in `firmware/src/runtime/api.cpp`, register
 it in `registerAll()`, add a matching stub in `tools/app_sim.lua`, and document
 it here. That is a firmware change, so it ships as a firmware update.
