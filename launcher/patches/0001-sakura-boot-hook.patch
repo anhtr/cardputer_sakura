@@ -1,0 +1,24 @@
+diff --git a/src/main.cpp b/src/main.cpp
+index fae78e9..fe079b4 100644
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -5,6 +5,9 @@
+ #include "idf/idf_wifi.h"
+ #include "idf/launcher_platform.h"
+ #include "nvs_flash.h"
++#ifdef SAKURA
++#include "sakura/sakura_handoff.h"
++#endif
+ #if BOOT_LOGIC_ON_NVS
+ #include "nvs.h"
+ #include "nvs_helpers.h"
+@@ -326,6 +329,9 @@ void setup() {
+     // Gets the config.conf from SD Card and fill out the settings JSON
+     getConfigs();
+     RAM_LOG("after-getConfigs");
++#ifdef SAKURA
++    sakuraBootHook(); // install a staged Sakura update, or restore the last good build
++#endif
+ 
+     launcherInputLockInit();
+     xTaskCreate(

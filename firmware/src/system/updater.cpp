@@ -8,6 +8,7 @@
 #include "boot_guard.h"
 #include "config.h"
 #include "github.h"
+#include "launcher_link.h"
 #include "storage.h"
 #include "ui.h"
 #include "wifi_setup.h"
@@ -48,8 +49,13 @@ bool install(long version, const String &name) {
     }
 
     int total = http.getSize();
-    if (!Update.begin(total > 0 ? (size_t)total : UPDATE_SIZE_UNKNOWN, U_FLASH)) {
-        ui::line(1, String("Flash error: ") + Update.errorString(), TFT_RED);
+    // Under the launcher the download goes to the SD card and the launcher
+    // installs it (launcher_link.h); standalone it goes straight to flash.
+    bool staged = launcher_link::present();
+    if (staged ? !launcher_link::stageBegin(total > 0 ? (size_t)total : 0)
+               : !Update.begin(total > 0 ? (size_t)total : UPDATE_SIZE_UNKNOWN, U_FLASH)) {
+        ui::line(1, staged ? String("SD card missing or full") : String("Flash error: ") + Update.errorString(),
+                 TFT_RED);
         http.end();
         delay(2500);
         return false;
@@ -60,6 +66,7 @@ bool install(long version, const String &name) {
     size_t written      = 0;
     int lastPct         = -1;
     uint32_t lastDataMs = millis();
+    bool writeFailed    = false;
     while (total <= 0 || written < (size_t)total) {
         size_t avail = stream->available();
         if (!avail) {
@@ -71,7 +78,10 @@ bool install(long version, const String &name) {
         int n = stream->readBytes(buf, min(avail, sizeof(buf)));
         if (n <= 0) continue;
         lastDataMs = millis();
-        if (Update.write(buf, n) != (size_t)n) break;
+        if (staged ? !launcher_link::stageWrite(buf, n) : Update.write(buf, n) != (size_t)n) {
+            writeFailed = true;
+            break;
+        }
         written += n;
         if (total > 0) {
             int pct = written * 100 / total;
@@ -84,8 +94,29 @@ bool install(long version, const String &name) {
     }
     http.end();
 
-    // Update.end() also checks the image header and its built-in SHA-256.
     bool complete = total <= 0 || written == (size_t)total;
+    if (staged) {
+        complete = total > 0 && written == (size_t)total;  // GitHub always sends the size
+        // The launcher checks the image (chip, size, SHA-256) before it erases anything.
+        if (!complete || writeFailed || !launcher_link::stageFinish((uint32_t)version, name)) {
+            launcher_link::stageAbort();
+            ui::line(2, "Download failed", TFT_RED);
+            delay(3000);
+            return false;
+        }
+        String blocker = launcher_link::handoffBlocker();
+        if (blocker.length()) {
+            ui::line(2, blocker, TFT_YELLOW);
+            ui::line(3, "Power off and on to install", TFT_YELLOW);
+            ui::waitForKey(10000);
+            return false;
+        }
+        ui::line(2, "Done. Launcher installs it...", TFT_GREEN);
+        delay(800);
+        launcher_link::returnToLauncher(false);
+    }
+
+    // Update.end() also checks the image header and its built-in SHA-256.
     if (!complete || !Update.end(complete && total <= 0)) {
         if (Update.isRunning()) Update.abort();
         ui::line(2, String("Update failed: ") + Update.errorString(), TFT_RED);

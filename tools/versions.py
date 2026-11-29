@@ -33,7 +33,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from pack_apps import app_dirs, declared_version  # noqa: E402
 
-FW_PATHS = ["src", "lib", "platformio.ini", "partitions.csv", "scripts"]
+FW_PATHS = ["firmware"]
 APPS_PATHS = ["apps", "tools"]
 
 # Releases before this scheme were numbered 1, 2, ... 10. The last of them

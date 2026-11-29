@@ -65,7 +65,7 @@ class Compute(unittest.TestCase):
         git(self.root, "config", "user.email", "test@example.com")
         git(self.root, "config", "user.name", "test")
         self.write("VERSION", "fw=0.2\napps=0.1\n")
-        self.write("src/main.cpp", "int x;\n")
+        self.write("firmware/src/main.cpp", "int x;\n")
         self.write("apps/hello/main.lua", "-- Hello\n-- version: 0.1\n")
         self.write("apps/snake/main.lua", "-- Snake\n-- version: 0.3\n")
         self.sha = self.commit()
@@ -110,7 +110,7 @@ class Compute(unittest.TestCase):
         self.assertEqual(per_app["hello"], "0.1.261129001")
 
     def test_firmware_change_bumps_only_firmware(self):
-        self.write("src/main.cpp", "int y;\n")
+        self.write("firmware/src/main.cpp", "int y;\n")
         self.commit()
         env, _ = self.compute(today=261130)
         self.assertEqual(env["FW_VERSION_NAME"], "0.2.261130001")
@@ -131,7 +131,7 @@ class Compute(unittest.TestCase):
         self.assertEqual(env["SHIP"], "0")
 
     def test_build_codes_only_go_up(self):
-        self.write("src/main.cpp", "int z;\n")
+        self.write("firmware/src/main.cpp", "int z;\n")
         self.commit()
         env, _ = self.compute(today=261128)  # clock behind the last release
         self.assertGreater(int(env["FW_VERSION"]), 261129001)

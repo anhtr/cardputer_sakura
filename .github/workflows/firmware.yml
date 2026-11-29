@@ -1,4 +1,4 @@
-# Builds the firmware and the Lua apps on every push and pull request.
+# Builds the firmware, the launcher and the Lua apps on every push and pull request.
 # Every successful push to main becomes a GitHub Release, which Cardputers
 # pick up on their own: new apps are copied to the SD card, and new firmware
 # is installed over Wi-Fi.
@@ -12,6 +12,10 @@
 #   fw_name=, apps_name=  the full MAJOR.MINOR.yymmddNNN strings
 # so an app-only change never makes the device reflash and reboot. apps.json
 # holds each app's own version. A release is only made when a code went up.
+#
+# The launcher (launcher/, upstream M5Launcher plus our patches) is built on
+# every run and attached as launcher-full.bin. It is installed over USB and
+# does not update itself from these releases.
 #
 # PROTECTED: see CLAUDE.md.
 name: Build and release
@@ -40,12 +44,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0  # needed to compare against the previous release
+          submodules: recursive  # launcher/upstream (M5Launcher) and its libraries
 
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
-      - name: Run host tests (version numbering, memory policy)
+      - name: Run host tests (version numbering, memory policy, launcher contract)
         run: python3 -m unittest discover -s tests -v
 
       - name: Work out version numbers
@@ -61,33 +66,51 @@ jobs:
       - name: Check and package apps
         run: tools/check_apps.sh dist
 
+      - name: Pinned launcher commit
+        id: upstream
+        run: echo "rev=$(git -C launcher/upstream rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
       - uses: actions/cache@v4
         with:
           path: |
             ~/.platformio
-            .pio/libdeps
-          key: pio-${{ runner.os }}-${{ hashFiles('platformio.ini') }}
+            firmware/.pio/libdeps
+            launcher/.build/tree/.pio
+          key: pio-${{ runner.os }}-${{ hashFiles('firmware/platformio.ini', 'launcher/sakura.ini', '.gitmodules') }}-${{ steps.upstream.outputs.rev }}
+          restore-keys: pio-${{ runner.os }}-
 
       - name: Install PlatformIO
         run: pip install --upgrade platformio
 
       - name: Build firmware
-        run: pio run -e cardputer
+        run: pio run -d firmware -e cardputer
 
       - name: Check the firmware fits its 3 MB slot
         run: |
-          size=$(stat -c%s .pio/build/cardputer/firmware.bin)
+          size=$(stat -c%s firmware/.pio/build/cardputer/firmware.bin)
           max=$((0x300000))
           echo "firmware.bin: $size bytes of $max"
           test "$size" -lt "$max"
 
+      - name: Build launcher
+        run: launcher/build.sh
+
+      - name: Check the launcher fits its 1.3 MB slot
+        run: |
+          # Size of the "test" slot in upstream's 8 MB partition table.
+          size=$(stat -c%s launcher/.build/out/launcher.bin)
+          max=$((0x150000))
+          echo "launcher.bin: $size bytes of $max"
+          test "$size" -lt "$max"
+
       - name: Package
         run: |
-          cp .pio/build/cardputer/firmware.bin dist/firmware.bin
-          cp .pio/build/cardputer/firmware.factory.bin dist/firmware-full.bin
+          cp firmware/.pio/build/cardputer/firmware.bin dist/firmware.bin
+          cp firmware/.pio/build/cardputer/firmware.factory.bin dist/firmware-full.bin
+          cp launcher/.build/out/launcher-full.bin dist/launcher-full.bin
           printf 'fw=%s\napps=%s\nfw_name=%s\napps_name=%s\nsha=%s\n' \
             "$FW_VERSION" "$APPS_VERSION" "$FW_VERSION_NAME" "$APPS_VERSION_NAME" "$GITHUB_SHA" > dist/version.txt
-          (cd dist && sha256sum firmware.bin firmware-full.bin apps.pak > SHA256SUMS)
+          (cd dist && sha256sum firmware.bin firmware-full.bin launcher-full.bin apps.pak > SHA256SUMS)
           cat dist/version.txt
 
       - uses: actions/upload-artifact@v4
@@ -115,7 +138,9 @@ jobs:
             echo
             git log -1 --pretty=%B
             echo
-            echo "**Devices update themselves.** For a first install over USB, flash \`firmware-full.bin\` at offset 0x0."
+            echo "**Devices update themselves.** First install over USB, at offset 0x0:"
+            echo "- \`launcher-full.bin\` (recommended): the launcher, then install \`firmware.bin\` from the SD card in it. See launcher/README.md."
+            echo "- \`firmware-full.bin\`: the firmware on its own, without the launcher (two-slot layout)."
           } > notes.md
           # Refuse to publish if another release appeared since the version
           # step: our build codes could then repeat or go backwards.

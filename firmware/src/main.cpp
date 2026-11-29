@@ -2,6 +2,7 @@
 //
 // Boot order:
 //   1. boot_guard   - starts the safety timer if this is a fresh, unconfirmed build
+//                     (as the launcher's guest, see system/launcher_link.h)
 //   2. Wi-Fi        - saved network, or the keyboard setup screen on first boot
 //   3. recovery     - hold "r" while powering on to reinstall the latest release
 //   4. app_setup()  - the launcher (src/app), which runs Lua apps from the SD card
@@ -11,6 +12,7 @@
 #include "app/app.h"
 #include "system/boot_guard.h"
 #include "system/config.h"
+#include "system/launcher_link.h"
 #include "system/storage.h"
 #include "system/ui.h"
 #include "system/updater.h"
@@ -39,7 +41,8 @@ void splash() {
         ui::line(4, "went back to this build.", TFT_RED);
         delay(3000);
     }
-    ui::footer("Hold r at power-on: recovery");
+    // Under the launcher, a power-on starts the launcher, which is the recovery path.
+    ui::footer(launcher_link::present() ? "Power off/on: launcher" : "Hold r at power-on: recovery");
 }
 
 }  // namespace
