@@ -36,7 +36,7 @@ New features are almost always a new folder in `apps/`. Read
 **`docs/APP_API.md`** first: it is the complete list of what apps can do.
 
 - One folder per app: `apps/<name>/main.lua` (name: letters, digits, `-`, `_`).
-- First line of `main.lua`: `-- Display Name`.
+- First line of `main.lua`: `-- Display Name`. Second: `-- version: 0.1`.
 - Copy `apps/hello` to start. `apps/snake` shows a game loop, `apps/notes` shows
   text input and saving.
 - Before pushing, run `tools/check_apps.sh` (needs only a C compiler and
@@ -52,12 +52,13 @@ New features are almost always a new folder in `apps/`. Read
 | `apps/` | **You.** All features go here. |
 | `docs/APP_API.md` | Keep in sync when the API changes. |
 | `src/runtime/api.cpp` | Add new app abilities here (see the end of APP_API.md). Also add a stub in `tools/app_sim.lua`. Don't change existing functions' behavior: apps depend on them. |
-| `src/app/` | The launcher screen. May be restyled, but keep "Check for updates", "Re-download apps" and "Wi-Fi settings" reachable. |
+| `src/app/` | The launcher screen. May be restyled, but keep "Check for updates", "Re-download apps", "Wi-Fi settings" and "About" reachable. |
 | `src/runtime/lua_host.cpp` | Protected. Runs apps, memory limit, freeze detection. |
 | `src/main.cpp`, `src/system/` | Protected. Updater, app sync, rollback guard, Wi-Fi, SD. |
 | `lib/lua/` | Protected. Vendored Lua 5.4.7 (`LUA_32BITS` = 1; bytecode depends on it). |
 | `partitions.csv` | Protected. Changing it needs a USB reflash of every device. |
-| `scripts/`, `tools/pack_apps.py`, `tools/luac_min.c`, `.github/workflows/` | Protected. Build and release pipeline. |
+| `scripts/`, `tools/pack_apps.py`, `tools/versions.py`, `tools/luac_min.c`, `.github/workflows/` | Protected. Build and release pipeline. |
+| `VERSION` | Bump MINOR for a new firmware feature (see Versioning). |
 | `platformio.ini` | Only add to `lib_deps` (prefer `https://github.com/...git#tag` URLs). |
 
 "Protected" means: do not edit unless the user directly asks for a change to
@@ -87,6 +88,20 @@ to be fixed over USB.
 
 ## Versioning
 
-Never hand-edit version numbers. CI writes `fw=` and `apps=` into each
-release's `version.txt`; each bumps only when its own files changed.
-`FW_VERSION` and `FW_REPO` are injected into the firmware at build time.
+Versions read `MAJOR.MINOR.yymmddNNN`, e.g. `0.2.261129001`: MAJOR.MINOR is
+set by hand, then the UTC date and the Nth build of that day, added by CI.
+The firmware, the app bundle, and every app each have their own.
+
+- **MAJOR**: a big milestone. Only bump it when the user asks.
+- **MINOR**: bump it in the same commit as a new feature. Firmware: `fw=` in
+  `VERSION`. An app: its `-- version: X.Y` line (second line of `main.lua`,
+  new apps start at `0.1`). The app bundle: `apps=` in `VERSION`, rarely.
+- Anything else (fixes, tweaks): change no version; the build part moves.
+- Never hand-edit the `yymmddNNN` part or `version.txt`.
+
+`tools/versions.py` works it all out in CI. A part's build code goes up only
+when its own files (or its MAJOR.MINOR) changed, and a release is published
+only when a build code went up. Devices compare the plain build code
+(`FW_VERSION`, `fw=`/`apps=` in `version.txt`); the full names
+(`FW_VERSION_NAME`, `fw_name=`/`apps_name=`, `apps.json`) are for display.
+The launcher shows `MAJOR.MINOR`; "About" shows the full versions.

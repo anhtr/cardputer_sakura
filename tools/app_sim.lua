@@ -113,7 +113,8 @@ function storage.exists(n) return files[fname(n, "storage.exists")] ~= nil end
 
 local app_memory -- defined below, once the simulator's own memory is known
 local now_ms, exit_requested = 0, false
-local sys = { version = 0, app = app_dir:match("([^/]+)/?$"), app_dir = "/sd/apps/x" }
+local sys = { version = 0, version_name = "0.0.0", app_version = "0.0.0",
+  app = app_dir:match("([^/]+)/?$"), app_dir = "/sd/apps/x" }
 function sys.millis() return now_ms end
 function sys.sleep(ms) int(ms, "ms", "sys.sleep"); now_ms = now_ms + math.min(ms, 1000) end
 function sys.exit() exit_requested = true end

@@ -34,7 +34,8 @@ bool fetchManifest(Manifest &out) {
     String body = http.getString();
     http.end();
 
-    // Lines of key=value, e.g. "fw=12\napps=15\nsha=abc123"
+    // Lines of key=value, e.g.
+    // "fw=261129001\napps=261128010\nfw_name=0.2.261129001\napps_name=0.1.261128010\nsha=abc123"
     int start = 0;
     while (start < (int)body.length()) {
         int end = body.indexOf('\n', start);
@@ -43,10 +44,12 @@ bool fetchManifest(Manifest &out) {
         line.trim();
         int eq = line.indexOf('=');
         if (eq > 0) {
-            String key = line.substring(0, eq);
-            long val   = line.substring(eq + 1).toInt();
-            if (key == "fw") out.fw = val;
-            if (key == "apps") out.apps = val;
+            String key   = line.substring(0, eq);
+            String value = line.substring(eq + 1);
+            if (key == "fw") out.fw = value.toInt();
+            if (key == "apps") out.apps = value.toInt();
+            if (key == "fw_name") out.fwName = value;
+            if (key == "apps_name") out.appsName = value;
         }
         start = end + 1;
     }

@@ -9,6 +9,7 @@
 #include <WiFi.h>
 
 #include "../app/battery.h"
+#include "../system/app_sync.h"
 #include "../system/boot_guard.h"
 #include "../system/config.h"
 #include "../system/storage.h"
@@ -442,6 +443,11 @@ void registerAll(lua_State *L) {
         {nullptr, nullptr}};
     newLib(L, "sys", sys);
     setIntField(L, "sys", "version", FW_VERSION);
+    setStrField(L, "sys", "version_name", FW_VERSION_NAME);
+    {
+        String v = app_sync::appVersion(lua_host::appFolder());
+        setStrField(L, "sys", "app_version", v.length() ? v.c_str() : "0.0.0");
+    }
     setStrField(L, "sys", "app", lua_host::appFolder().c_str());
     setStrField(L, "sys", "app_dir", lua_host::appDir().c_str());
 

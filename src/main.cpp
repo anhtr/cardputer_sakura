@@ -31,11 +31,11 @@ bool recoveryKeyHeld() {
 
 void splash() {
     ui::screen("Cardputer");
-    ui::line(0, "Firmware v" + String(FW_VERSION));
+    ui::line(0, "Firmware " + String(FW_VERSION_NAME));
     ui::line(1, strlen(FW_REPO) ? String(FW_REPO) : String("(no update repo)"), TFT_DARKGREY);
     if (boot_guard::isPendingVerify()) ui::line(3, "New build: checking it runs...", TFT_YELLOW);
     if (boot_guard::rolledBackThisBoot()) {
-        ui::line(3, "Update v" + String(boot_guard::badVersion()) + " failed,", TFT_RED);
+        ui::line(3, "Update " + String(boot_guard::badVersion()) + " failed,", TFT_RED);
         ui::line(4, "went back to this build.", TFT_RED);
         delay(3000);
     }
@@ -56,7 +56,7 @@ void setup() {
     // (esptool-js Console, 115200). A fresh OTA build that halts here never
     // becomes "healthy", so the boot guard rolls it back after 60 s.
     auto board = M5.getBoard();
-    Serial.printf("[boot] fw v%d, board id %d, display %dx%d\n", (int)FW_VERSION, (int)board,
+    Serial.printf("[boot] fw %s (%d), board id %d, display %dx%d\n", FW_VERSION_NAME, (int)FW_VERSION, (int)board,
                   (int)M5.Display.width(), (int)M5.Display.height());
     if (M5.Display.width() == 0 ||
         (board != m5::board_t::board_M5CardputerADV && board != m5::board_t::board_M5Cardputer)) {

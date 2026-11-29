@@ -2,7 +2,21 @@
 
 Apps are folders in `apps/`. Each needs a `main.lua`; other `.lua` files in the
 folder can be loaded with `require("name")`. The **first line** should be a
-comment with the app's name, which the launcher shows: `-- Snake`.
+comment with the app's name, which the launcher shows: `-- Snake`. The
+**second line** is the app's version: `-- version: 0.1` (MAJOR.MINOR; 0.1 if
+missing).
+
+## Versions
+
+Every version reads `MAJOR.MINOR.yymmddNNN`, e.g. `0.2.261129001`. You set
+`MAJOR.MINOR` by hand; CI adds the build part (UTC date, then the Nth build
+that day) and only moves it when that app's own files changed.
+
+- Added a feature to an app: bump its MINOR (`-- version: 0.1` to `0.2`).
+- Bug fix or tweak: change nothing; the build part moves on its own.
+- MAJOR: only when the repo owner asks.
+
+The launcher shows `MAJOR.MINOR`; its "About" screen lists full versions.
 
 CI compiles every `.lua` file to bytecode and runs every app in a simulator
 (`tools/check_apps.sh`). A syntax error or crash fails the build, so it never
@@ -110,7 +124,9 @@ The standard `io` library also works with full paths like `"/sd/apps/x/file"`.
 | `sys.battery()` | Battery percent (rough: a straight-line guess from one voltage reading) |
 | `sys.battery_mv()` | Battery voltage in millivolts: the newest single reading from the firmware's battery monitor (taken every 10 ms). About 3300 empty to 4200 full; jumps by tens of mV, so average several. Values of 0 or over 5000 are bad reads, which can mean the battery is switched off on USB. `nil` on firmware older than this function: check `if sys.battery_mv then` |
 | `sys.memory()` | `used, limit` in bytes for this app |
-| `sys.version` | Firmware version number |
+| `sys.version` | Firmware build code, a number like `261129001` (yymmddNNN); bigger is newer |
+| `sys.version_name` | Firmware version string, e.g. `"0.2.261129001"`. `nil` on older firmware |
+| `sys.app_version` | This app's version string, e.g. `"0.1.261129001"` (`"0.0.0"` if unknown). `nil` on older firmware |
 | `sys.app`, `sys.app_dir` | Folder name, and full path `/sd/apps/<name>` |
 | `os.clock()`, `os.time()` | Seconds since boot; Unix time (only right if the clock was set) |
 | `print(...)` | Goes to the USB serial log |

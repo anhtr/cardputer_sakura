@@ -8,8 +8,10 @@ namespace github {
 
 // Contents of version.txt in the newest release.
 struct Manifest {
-    long fw   = -1;  // firmware version (FW_VERSION of firmware.bin)
-    long apps = -1;  // app bundle version (apps.pak)
+    long fw   = -1;  // firmware build code (FW_VERSION of firmware.bin)
+    long apps = -1;  // app bundle build code (apps.pak)
+    String fwName;   // "0.2.261129001", empty in releases before this field
+    String appsName; // same for the app bundle
 };
 
 bool hasRepo();

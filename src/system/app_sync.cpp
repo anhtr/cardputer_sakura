@@ -12,6 +12,16 @@ namespace app_sync {
 namespace {
 
 constexpr const char *kVersionFile = "/apps/.bundle_version";
+constexpr const char *kNameFile    = "/apps/.bundle_name";
+
+String readSmallFile(const String &path) {
+    File f = SD.open(path, FILE_READ);
+    if (!f) return "";
+    String s = f.readStringUntil('\n');
+    f.close();
+    s.trim();
+    return s;
+}
 
 bool safeRelPath(const String &p) {
     if (p.length() == 0 || p.length() > 120 || p[0] == '/' || p.indexOf("..") >= 0) return false;
@@ -142,7 +152,20 @@ uint32_t installedVersion() {
     return v;
 }
 
-bool sync(uint32_t version) {
+String installedName() {
+    if (!storage::mounted()) return "";
+    String name = readSmallFile(kNameFile);
+    if (name.length()) return name;
+    uint32_t v = installedVersion();
+    return v ? String(v) : String("");
+}
+
+String appVersion(const String &folder) {
+    if (!storage::mounted()) return "";
+    return readSmallFile(String(storage::kAppsRel) + "/" + folder + "/version.txt");
+}
+
+bool sync(uint32_t version, const String &name) {
     if (!storage::mount()) return false;
     ui::screen("Syncing apps");
     ui::line(0, "Downloading app bundle...");
@@ -171,6 +194,14 @@ bool sync(uint32_t version) {
     if (f) {
         f.print(version);
         f.close();
+    }
+    if (SD.exists(kNameFile)) SD.remove(kNameFile);
+    if (name.length()) {
+        File n = SD.open(kNameFile, FILE_WRITE);
+        if (n) {
+            n.print(name);
+            n.close();
+        }
     }
     ui::line(2, "Installed " + String(pak.files()) + " files", TFT_GREEN);
     delay(600);

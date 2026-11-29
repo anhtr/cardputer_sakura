@@ -3,9 +3,12 @@
 
 Every .lua file is compiled to bytecode (.luac) with tools/luac_min, so a
 syntax error in any app fails the build. Other files (data, images) are copied
-as-is. A title.txt is generated from the first "-- " comment line of main.lua.
+as-is. A title.txt is generated from the first "-- " comment line of main.lua,
+and a version.txt from the app's version (see tools/versions.py; without
+--versions it is just the MAJOR.MINOR from the "-- version: X.Y" line).
 
-    python3 tools/pack_apps.py --luac build/luac_min --out dist/apps.pak apps
+    python3 tools/pack_apps.py --luac build/luac_min --out dist/apps.pak \
+        [--versions dist/apps.json] apps
 
 apps.pak format (read by src/system/app_sync.cpp):
     "CPK1\\n"
@@ -14,6 +17,7 @@ apps.pak format (read by src/system/app_sync.cpp):
 Paths look like "snake/main.luac" and are unpacked under /sd/apps/ on the device.
 """
 import argparse
+import json
 import os
 import re
 import subprocess
@@ -22,6 +26,9 @@ import tempfile
 
 NAME_RE = re.compile(r"^[A-Za-z0-9_\-]+$")
 PART_RE = re.compile(r"^[A-Za-z0-9_\-. ]+$")
+VERSION_LINE_RE = re.compile(r"^--\s*version\s*:?\s*(.*?)\s*$", re.IGNORECASE)
+MM_RE = re.compile(r"^\d+\.\d+$")
+DEFAULT_APP_VERSION = "0.1"
 
 
 def fail(msg):
@@ -39,19 +46,44 @@ def title_of(main_lua, fallback):
     return fallback
 
 
+def declared_version(main_lua, app):
+    """MAJOR.MINOR from a "-- version: X.Y" line among main.lua's first lines."""
+    with open(main_lua, encoding="utf-8", errors="replace") as f:
+        for _ in range(10):
+            line = f.readline()
+            if not line.startswith("--"):
+                break
+            m = VERSION_LINE_RE.match(line.strip())
+            if m:
+                if not MM_RE.match(m.group(1)):
+                    fail("app '%s': version line must look like '-- version: 0.1', got: %s"
+                         % (app, line.strip()))
+                return m.group(1)
+    return DEFAULT_APP_VERSION
+
+
+def app_dirs(apps_dir):
+    return [a for a in sorted(os.listdir(apps_dir))
+            if os.path.isdir(os.path.join(apps_dir, a)) and not a.startswith(".")]
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--luac", required=True)
     ap.add_argument("--out", required=True)
+    ap.add_argument("--versions", help="apps.json from tools/versions.py")
     ap.add_argument("apps_dir")
     args = ap.parse_args()
 
+    versions = {}
+    if args.versions:
+        with open(args.versions, encoding="utf-8") as f:
+            versions = json.load(f)
+
     entries = []  # (relative path, bytes)
     with tempfile.TemporaryDirectory() as tmp:
-        for app in sorted(os.listdir(args.apps_dir)):
+        for app in app_dirs(args.apps_dir):
             app_dir = os.path.join(args.apps_dir, app)
-            if not os.path.isdir(app_dir) or app.startswith("."):
-                continue
             if not NAME_RE.match(app):
                 fail("app folder name '%s' may only use letters, digits, - and _" % app)
             main_lua = os.path.join(app_dir, "main.lua")
@@ -80,7 +112,9 @@ def main():
                             entries.append((rel, f.read()))
 
             entries.append((app + "/title.txt", title_of(main_lua, app).encode("utf-8")))
-            print("packed app: %s" % app)
+            version = versions.get(app) or declared_version(main_lua, app)
+            entries.append((app + "/version.txt", version.encode("utf-8")))
+            print("packed app: %s %s" % (app, version))
 
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     with open(args.out, "wb") as f:
