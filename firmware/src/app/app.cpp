@@ -154,7 +154,7 @@ void scan() {
     s_items.push_back({Kind::BattLog,
                        String("Battery log: ") + (battery::logging() ? "on" : "off"), ""});
     s_items.push_back({Kind::About, "About", ""});
-    if (launcher_link::present()) s_items.push_back({Kind::Launcher, "Back to launcher", ""});
+    s_items.push_back({Kind::Launcher, "Back to launcher", ""});
     s_sel = constrain(s_sel, 0, (int)s_items.size() - 1);
 }
 

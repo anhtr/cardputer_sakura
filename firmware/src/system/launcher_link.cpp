@@ -67,7 +67,6 @@ bool present() {
 }
 
 void begin() {
-    if (!present()) return;
     const esp_partition_t *running = esp_ota_get_running_partition();
 
     Preferences p;
@@ -106,7 +105,6 @@ uint32_t badVersion() { return s_bad; }
 bool rolledBackThisBoot() { return s_rolledBack; }
 
 void confirm() {
-    if (!present()) return;
     Preferences p;
     p.begin(kNs, false);
     p.putUInt("ok", (uint32_t)FW_VERSION);

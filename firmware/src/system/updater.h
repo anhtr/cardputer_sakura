@@ -1,4 +1,5 @@
-// Checks GitHub Releases, installs newer firmware, and syncs SD apps. PROTECTED: see CLAUDE.md.
+// Checks GitHub Releases, hands newer firmware to the launcher, and syncs SD apps.
+// PROTECTED: see CLAUDE.md.
 #pragma once
 #include <stdint.h>
 
@@ -21,9 +22,6 @@ bool tick();
 // Check right now. With interactive = true, asks before installing and shows
 // the result on screen. Does not return if an update is installed.
 Result checkNow(bool interactive);
-
-// Reinstall the newest release even if it is not newer (recovery).
-Result reinstallLatest();
 
 // Re-download the app bundle onto the SD card right now. Shows the result.
 bool syncAppsNow();

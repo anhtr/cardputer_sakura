@@ -2,10 +2,11 @@
 //
 // Boot order:
 //   1. boot_guard   - starts the safety timer if this is a fresh, unconfirmed build
-//                     (as the launcher's guest, see system/launcher_link.h)
+//                     (this firmware runs as the launcher's guest, see
+//                     system/launcher_link.h; a power-on starts the launcher,
+//                     which is also the recovery path)
 //   2. Wi-Fi        - saved network, or the keyboard setup screen on first boot
-//   3. recovery     - hold "r" while powering on to reinstall the latest release
-//   4. app_setup()  - the launcher (src/app), which runs Lua apps from the SD card
+//   3. app_setup()  - the home screen (src/app), which runs Lua apps from the SD card
 // Then loop() runs boot_guard, the background update check, and app_loop().
 #include <M5Cardputer.h>
 
@@ -20,17 +21,6 @@
 
 namespace {
 
-bool recoveryKeyHeld() {
-    // Sample the keyboard for a moment right after power-on.
-    uint32_t start = millis();
-    while (millis() - start < 400) {
-        M5Cardputer.update();
-        if (M5Cardputer.Keyboard.isKeyPressed('r')) return true;
-        delay(10);
-    }
-    return false;
-}
-
 void splash() {
     ui::screen("Cardputer");
     ui::line(0, "Firmware " + String(FW_VERSION_NAME));
@@ -41,8 +31,7 @@ void splash() {
         ui::line(4, "went back to this build.", TFT_RED);
         delay(3000);
     }
-    // Under the launcher, a power-on starts the launcher, which is the recovery path.
-    ui::footer(launcher_link::present() ? "Power off/on: launcher" : "Hold r at power-on: recovery");
+    ui::footer("Power off/on: launcher");
 }
 
 }  // namespace
@@ -56,8 +45,8 @@ void setup() {
 
     // If the screen was not recognized, every drawing call would crash and the
     // device would reboot forever. Stop here instead and say why on USB serial
-    // (esptool-js Console, 115200). A fresh OTA build that halts here never
-    // becomes "healthy", so the boot guard rolls it back after 60 s.
+    // (esptool-js Console, 115200). A fresh build that halts here never
+    // becomes "healthy", so the boot guard returns to the launcher after 60 s.
     auto board = M5.getBoard();
     Serial.printf("[boot] fw %s (%d), board id %d, display %dx%d\n", FW_VERSION_NAME, (int)FW_VERSION, (int)board,
                   (int)M5.Display.width(), (int)M5.Display.height());
@@ -70,20 +59,27 @@ void setup() {
     }
 
     ui::begin();
+
+    // Updates and rollback go through the launcher, so without it there is no
+    // safe way to update. Say so instead of carrying on.
+    if (!launcher_link::present()) {
+        ui::screen("No launcher");
+        ui::line(0, "This firmware runs under the", TFT_RED);
+        ui::line(1, "Sakura launcher. Flash", TFT_RED);
+        ui::line(2, "launcher-full.bin over USB,", TFT_RED);
+        ui::line(3, "then install firmware.bin.", TFT_RED);
+        ui::footer("See launcher/README.md");
+        while (true) delay(1000);
+    }
+
     storage::mount();  // apps live on the SD card; fine if there is none
     splash();
-
-    bool recovery = recoveryKeyHeld();
 
     // First boot (nothing saved) shows the Wi-Fi picker; later boots just try the
     // saved network and carry on offline if it is not around. Never block a fresh
     // build here, or the boot guard would roll it back.
-    bool askForWifi = recovery || (!wifi_setup::hasSaved() && !boot_guard::isPendingVerify());
+    bool askForWifi = !wifi_setup::hasSaved() && !boot_guard::isPendingVerify();
     wifi_setup::connect(askForWifi);
-
-    if (recovery) {
-        updater::reinstallLatest();  // does not return if it installs
-    }
 
     app_setup();
 }

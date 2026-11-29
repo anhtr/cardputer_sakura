@@ -85,7 +85,7 @@ jobs:
       - name: Build firmware
         run: pio run -d firmware -e cardputer
 
-      - name: Check the firmware fits its 3 MB slot
+      - name: Check the firmware stays under 3 MB
         run: |
           size=$(stat -c%s firmware/.pio/build/cardputer/firmware.bin)
           max=$((0x300000))
@@ -106,11 +106,10 @@ jobs:
       - name: Package
         run: |
           cp firmware/.pio/build/cardputer/firmware.bin dist/firmware.bin
-          cp firmware/.pio/build/cardputer/firmware.factory.bin dist/firmware-full.bin
           cp launcher/.build/out/launcher-full.bin dist/launcher-full.bin
           printf 'fw=%s\napps=%s\nfw_name=%s\napps_name=%s\nsha=%s\n' \
             "$FW_VERSION" "$APPS_VERSION" "$FW_VERSION_NAME" "$APPS_VERSION_NAME" "$GITHUB_SHA" > dist/version.txt
-          (cd dist && sha256sum firmware.bin firmware-full.bin launcher-full.bin apps.pak > SHA256SUMS)
+          (cd dist && sha256sum firmware.bin launcher-full.bin apps.pak > SHA256SUMS)
           cat dist/version.txt
 
       - uses: actions/upload-artifact@v4
@@ -138,9 +137,7 @@ jobs:
             echo
             git log -1 --pretty=%B
             echo
-            echo "**Devices update themselves.** First install over USB, at offset 0x0:"
-            echo "- \`launcher-full.bin\` (recommended): the launcher, then install \`firmware.bin\` from the SD card in it. See launcher/README.md."
-            echo "- \`firmware-full.bin\`: the firmware on its own, without the launcher (two-slot layout)."
+            echo "**The device updates itself.** First install or recovery over USB: flash \`launcher-full.bin\` at offset 0x0, then install \`firmware.bin\` from the SD card in the launcher. See launcher/README.md."
           } > notes.md
           # Refuse to publish if another release appeared since the version
           # step: our build codes could then repeat or go backwards.

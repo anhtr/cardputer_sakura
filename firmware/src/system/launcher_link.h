@@ -1,16 +1,13 @@
-// Talks to the Sakura launcher (M5Launcher plus launcher/sakura/) when this
-// firmware runs as its guest. PROTECTED: see CLAUDE.md.
+// Talks to the Sakura launcher (M5Launcher plus launcher/sakura/). This
+// firmware always runs as its guest. PROTECTED: see CLAUDE.md.
 //
-// Under the launcher this firmware never writes its own app slot. To update,
+// This firmware never writes its own app slot. To update,
 // it downloads the new build to the SD card, records it in NVS and returns to
 // the launcher, which checks and installs it. A fresh build confirms itself
 // after cfg::kHealthyAfterMs; if it crashes or hangs first it returns to the
 // launcher, which puts back the last good build. The NVS keys and SD files
 // are listed in launcher/README.md; keep this file and
 // launcher/sakura/sakura_handoff.cpp in sync.
-//
-// Without the launcher (the old two-slot layout) present() is false and the
-// firmware updates itself as before (updater.cpp, boot_guard.cpp).
 #pragma once
 #include <Arduino.h>
 #include <stdint.h>
@@ -19,9 +16,10 @@ namespace launcher_link {
 
 // True if the launcher is installed: the partition table has a "test" app
 // slot (where M5Launcher lives) and this firmware is not running from it.
+// main.cpp stops with an error screen if not; nothing else checks.
 bool present();
 
-// First thing in setup() under the launcher. Records which slot this build
+// First thing in setup(). Records which slot this build
 // runs from, and returns to the launcher at once if an unconfirmed build is
 // starting again after a crash.
 void begin();

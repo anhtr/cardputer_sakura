@@ -13,8 +13,13 @@ PSRAM, 240x135 screen, 56-key keyboard). It has two parts:
   the real one).
 
 The firmware and the apps **update themselves from this repo's GitHub
-Releases**. Without the launcher (devices on the old two-slot layout) the
-firmware still updates itself the old way.
+Releases**, the firmware always through the launcher.
+
+**One device, always behind the launcher.** This project targets exactly one
+Cardputer ADV, and it always runs the firmware under the launcher. Don't add
+backward-compatibility code: no support for other layouts, older devices, or
+running the firmware without the launcher. If the firmware finds no launcher
+it shows an error screen and stops; keep it that way.
 
 ## These instructions are a standard that evolves
 
@@ -88,7 +93,6 @@ New features are almost always a new folder in `apps/`. Read
 | `launcher/sakura/`, `launcher/patches/`, `launcher/build.sh`, `launcher/sakura.ini` | Protected. Our launcher additions: installs updates and rolls back. A bug here needs USB to fix. Keep in sync with `firmware/src/system/launcher_link.cpp` (contract in `launcher/README.md`). |
 | `launcher/upstream/` | Never edit. Pinned M5Launcher submodule; change upstream behavior with a patch in `launcher/patches/`, and update it as `launcher/README.md` describes. |
 | `firmware/lib/lua/` | Protected. Vendored Lua 5.4.7 (`LUA_32BITS` = 1; bytecode depends on it). |
-| `firmware/partitions.csv` | Protected. The old standalone two-slot layout (`firmware-full.bin`). Under the launcher, the launcher's own table is used. |
 | `scripts/`, `tools/pack_apps.py`, `tools/versions.py`, `tools/luac_min.c`, `.github/workflows/` | Protected. Build and release pipeline. |
 | `VERSION` | Bump MINOR for a new firmware feature (see Versioning). |
 | `firmware/platformio.ini` | Only add to `lib_deps` (prefer `https://github.com/...git#tag` URLs). |
@@ -129,18 +133,18 @@ plain tuning or policy, propose moving the safe part into an unprotected file
 ## Safety net (so you understand it, not so you change it)
 
 - A new firmware build starts "unconfirmed". It must keep running for 20 s. If
-  it crashes, hangs, or resets first, the device goes back to the previous
-  build and that version is skipped by auto-update. Under the launcher, the
-  launcher does this (it reinstalls `good.bin` from the SD card); standalone,
-  the bootloader does.
-- Under the launcher, a firmware update is only staged on the SD card. The
-  launcher checks the file before it erases anything, so a broken download or
-  a power loss cannot leave the device without a working build.
+  it crashes, hangs, or resets first, it goes back to the launcher, which
+  reinstalls the last good build (`good.bin` on the SD card). That version is
+  then skipped by auto-update.
+- A firmware update is only staged on the SD card. The launcher checks the
+  file before it erases anything, so a broken download or a power loss cannot
+  leave the device without a working build.
 - A Lua app that crashes only shows an error screen; it cannot take the device down.
 - Switching the device off and on always starts the launcher, which can
-  install firmware from the SD card. Standalone: holding `r` while powering on
-  reinstalls the newest firmware release.
-- Over USB, any build can always be flashed (power switch off, hold G0, plug in).
+  install firmware from the SD card. That is the recovery path.
+- Over USB, the launcher can always be flashed again (power switch off, hold
+  G0, plug in, `launcher-full.bin` at 0x0), then the firmware installed from
+  the SD card.
 
 ## Versioning
 
@@ -157,7 +161,7 @@ The firmware, the app bundle, and every app each have their own.
 
 `tools/versions.py` works it all out in CI. A part's build code goes up only
 when its own files (or its MAJOR.MINOR) changed, and a release is published
-only when a build code went up. Devices compare the plain build code
+only when a build code went up. The device compares the plain build code
 (`FW_VERSION`, `fw=`/`apps=` in `version.txt`); the full names
 (`FW_VERSION_NAME`, `fw_name=`/`apps_name=`, `apps.json`) are for display.
 The launcher shows `MAJOR.MINOR`; "About" shows the full versions.
