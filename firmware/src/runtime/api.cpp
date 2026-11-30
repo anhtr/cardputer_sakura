@@ -10,6 +10,7 @@
 
 #include "../app/battery.h"
 #include "../app/sakura_files.h"
+#include "../app/screen_power.h"
 #include "../system/app_sync.h"
 #include "../system/boot_guard.h"
 #include "../system/config.h"
@@ -142,7 +143,7 @@ int l_show(lua_State *L) {
 }
 
 int l_brightness(lua_State *L) {
-    M5Cardputer.Display.setBrightness(constrain((int)luaL_checkinteger(L, 1), 0, 255));
+    screen_power::setBrightness(constrain((int)luaL_checkinteger(L, 1), 0, 255));
     return 0;
 }
 
@@ -434,7 +435,7 @@ void setStrField(lua_State *L, const char *table, const char *key, const char *v
 }  // namespace
 
 void registerAll(lua_State *L) {
-    s_brightness = M5Cardputer.Display.getBrightness();
+    s_brightness = screen_power::brightness();
     static const luaL_Reg screen[] = {
         {"clear", l_clear},   {"text", l_text},     {"text_width", l_textWidth},
         {"rect", l_rect},     {"circle", l_circle}, {"line", l_line},
@@ -493,7 +494,7 @@ void cleanup() {
         s_canvas = nullptr;
     }
     M5Cardputer.Speaker.stop();
-    M5Cardputer.Display.setBrightness(s_brightness);
+    screen_power::setBrightness(s_brightness);
 }
 
 }  // namespace api

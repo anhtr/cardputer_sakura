@@ -11,6 +11,7 @@
 #include <M5Cardputer.h>
 
 #include "app/app.h"
+#include "app/g0_button.h"
 #include "system/boot_guard.h"
 #include "system/config.h"
 #include "system/launcher_link.h"
@@ -86,6 +87,7 @@ void setup() {
 
 void loop() {
     M5Cardputer.update();  // the app must NOT call this again
+    g0_button::tick();
     boot_guard::tick();
     if (updater::tick()) app_redraw();
     app_loop();

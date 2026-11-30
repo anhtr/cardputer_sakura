@@ -38,6 +38,9 @@ function on_exit() end          -- when the app is closing
 ```
 
 - **Fn + `** (Esc) always closes the app. Apps never see it.
+- A **single click on G0** turns the screen off or on. The app is not told and
+  keeps running: keys still arrive, drawing still works, and the latest frame
+  shows when the screen comes back on.
 - One call may not run longer than **3 seconds**, or the app is stopped with
   "app froze". Do long work in small pieces across `on_frame` calls.
 - An app gets roughly **120 KB** of memory (it depends on what the system is using). Running out raises "not enough memory".
@@ -79,7 +82,7 @@ CYAN MAGENTA ORANGE GREY DARKGREY NAVY`, or `screen.rgb(r, g, b)` (0 to 255 each
 | `screen.width()`, `screen.height()` | 240, 135 |
 | `screen.buffered(on)` | `true`: draw off-screen, then `screen.show()` puts the frame up at once (no flicker, good for games; uses 32 KB, colors slightly reduced). Returns false if there was no memory |
 | `screen.show()` | Push the off-screen frame (only when buffered) |
-| `screen.brightness(0..255)` | Backlight; restored when the app exits |
+| `screen.brightness(0..255)` | Backlight; restored when the app exits. While the screen is off (G0), the level is kept for when it comes back on |
 
 ## Sound
 
