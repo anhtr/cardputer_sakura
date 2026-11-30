@@ -101,9 +101,17 @@ with Lua patterns, e.g. `body:match('"temp":%s*(-?[%d.]+)')`.
 
 ## Storage (the app's own folder on the SD card)
 
-Names are relative to the app's folder: `"save.txt"`, `"levels/1.txt"`. `..` and
-absolute paths are refused. Note: re-syncing apps from GitHub overwrites files
-that also exist in the repo, so save data under names the repo does not use.
+Each app's data lives in its own folder, `/files_sakura/apps/<name>/` on the SD
+card, apart from its code in `/apps/<name>/`, so syncing apps never touches it.
+Names are relative to that folder: `"save.txt"`, `"levels/1.txt"`. `..` and
+absolute paths are refused.
+
+Data saved by older firmware (before 0.5) sat next to the code and is not moved
+or read: an app starts fresh. Move such files by hand if they matter.
+
+Everything under `/files_sakura` is meant to be synced elsewhere and merged, so
+never reuse a file name for different data. For files made over and over (logs,
+recordings), put `sys.boot` in the name: it only goes up. See ADR 0014.
 
 | Function | |
 |---|---|
@@ -112,7 +120,7 @@ that also exist in the repo, so save data under names the repo does not use.
 | `storage.append(name, text)` | Add to the end |
 | `storage.exists(name)` | Boolean |
 
-The standard `io` library also works with full paths like `"/sd/apps/x/file"`.
+The standard `io` library also works with full paths like `sys.data_dir .. "/file"`.
 
 ## System
 
@@ -122,12 +130,15 @@ The standard `io` library also works with full paths like `"/sd/apps/x/file"`.
 | `sys.sleep(ms)` | Pause up to 1000 ms (prefer `on_frame` timing) |
 | `sys.exit()` | Close the app after the current call |
 | `sys.battery()` | Battery percent (rough: a straight-line guess from one voltage reading) |
-| `sys.battery_mv()` | Battery voltage in millivolts: the newest single reading from the firmware's battery monitor (taken every 10 ms). About 3300 empty to 4200 full; jumps by tens of mV, so average several. Values of 0 or over 5000 are bad reads, which can mean the battery is switched off on USB. `nil` on firmware older than this function: check `if sys.battery_mv then` |
+| `sys.battery_mv()` | Battery voltage in millivolts: the newest single reading from the firmware's battery monitor (taken every 10 ms). Measured on this device with Wi-Fi on: about 4120 just after a full charge, 3630 at half, 3420 at 15%, and it shuts off near 2920 (up to about 4200 while charging); jumps by tens of mV, so average several. Values of 0 or over 5000 are bad reads, which can mean the battery is switched off on USB. `nil` on firmware older than this function: check `if sys.battery_mv then` |
 | `sys.memory()` | `used, limit` in bytes for this app |
 | `sys.version` | Firmware build code, a number like `261129001` (yymmddNNN); bigger is newer |
 | `sys.version_name` | Firmware version string, e.g. `"0.2.261129001"`. `nil` on older firmware |
 | `sys.app_version` | This app's version string, e.g. `"0.1.261129001"` (`"0.0.0"` if unknown). `nil` on older firmware |
-| `sys.app`, `sys.app_dir` | Folder name, and full path `/sd/apps/<name>` |
+| `sys.app`, `sys.app_dir` | Folder name, and full path of its code `/sd/apps/<name>` |
+| `sys.data_dir` | Full path of its data folder, `/sd/files_sakura/apps/<name>` (what `storage` uses). `nil` on older firmware |
+| `sys.boot` | Boot number: goes up by one every time the firmware starts, and never goes back, even after a reflash. `nil` on older firmware |
+| `sys.utc()` | The time as `"2026-11-29T01:01:00Z"` (UTC), or `nil` if the clock was not set. There is no clock chip: it is set from the internet once Wi-Fi connects. `nil` on older firmware |
 | `os.clock()`, `os.time()` | Seconds since boot; Unix time (only right if the clock was set) |
 | `print(...)` | Goes to the USB serial log |
 

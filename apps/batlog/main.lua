@@ -1,17 +1,20 @@
 -- Battery Logger
--- version: 0.1
+-- version: 0.2
 -- Records the battery voltage once a minute until the battery runs out, to
 -- measure this device's real discharge curve.
 --
 -- How to use: charge to full, unplug USB, open this app and leave it running
--- until the Cardputer shuts itself off. Each run goes to a new file,
--- logN.csv, in this app's folder on the SD card. Since the load is steady,
--- equal time means equal charge used, so the minute column turns into a
+-- until the Cardputer shuts itself off. Each run goes to a new file in this
+-- app's data folder, /files_sakura/apps/batlog/ on the SD card, named
+-- log_appbattery_<boot>-<run>[-<UTC date>].csv: the boot number only goes up,
+-- so no two runs ever get the same name. Since the load is steady, equal
+-- time means equal charge used, so the minute column turns into a
 -- percentage: percent left = 100 * (1 - minute / last_minute).
 --
--- Columns: minute, average mV over that minute (60 readings), lowest and
--- highest single reading in that minute, how many readings were invalid,
--- and whether Wi-Fi was connected.
+-- Columns: minute, UTC time (empty until Wi-Fi has set the clock), average
+-- mV over that minute (60 readings), lowest and highest single reading in
+-- that minute, how many readings were invalid, wireless ("wifi" when
+-- connected, else "none"), boot number, firmware and app version.
 --
 -- Also handy for checking what the reading looks like with the side switch
 -- off on USB (battery disconnected): watch "Spread" and "Bad reads".
@@ -28,10 +31,20 @@ local rows = {}          -- recent minute averages, newest last
 local written = 0
 local failed = false
 
+local function utc()
+  return sys.utc and sys.utc() or ""
+end
+
 local function pick_file()
-  local n = 1
-  while storage.exists("log" .. n .. ".csv") do n = n + 1 end
-  return "log" .. n .. ".csv"
+  -- e.g. log_appbattery_00042-1-2026-11-29.csv; never a name already there.
+  local date = utc():match("^(%d+%-%d+%-%d+)")
+  local function name(run)
+    return string.format("log_appbattery_%05d-%d%s.csv", sys.boot or 0, run,
+                         date and ("-" .. date) or "")
+  end
+  local run = 1
+  while storage.exists(name(run)) do run = run + 1 end
+  return name(run)
 end
 
 local function clock(ms)
@@ -68,8 +81,8 @@ local function draw()
     screen.text(76, y, value, color or screen.WHITE, 1)
     y = y + 10
   end
-  row("Running", clock(elapsed))
-  row("File", file .. "  (" .. written .. " rows)", failed and screen.RED or nil)
+  row("Running", clock(elapsed) .. "  (" .. written .. " rows)")
+  row("File", file:gsub("^log_appbattery_", ""), failed and screen.RED or nil)
   local t = trend()
   row("Trend", t and string.format("%+d mV / 10 min", t) or "after 2 rows")
   row("Spread", lo and string.format("%d to %d mV this min", lo, hi) or "-")
@@ -87,8 +100,10 @@ local function write_row()
   if count == 0 and bad == 0 then return end
   local avg = count > 0 and sum // count or 0
   local minute = (sys.millis() - start_ms) // 60000
-  local wifi = net.connected() and 1 or 0
-  local line = string.format("%d,%d,%d,%d,%d,%d\n", minute, avg, lo or 0, hi or 0, bad, wifi)
+  local wireless = net.connected() and "wifi" or "none"
+  local line = string.format("%d,%s,%d,%d,%d,%d,%s,%d,%s,%s\n", minute, utc(), avg, lo or 0,
+                             hi or 0, bad, wireless, sys.boot or 0, sys.version_name or "",
+                             sys.app_version or "")
   if storage.append(file, line) then
     written = written + 1
   else
@@ -120,7 +135,8 @@ function on_start()
   next_sample, next_row = start_ms, start_ms + ROW_MS
   if sys.battery_mv then
     file = pick_file()
-    if not storage.write(file, "minute,avg_mv,min_mv,max_mv,bad_reads,wifi\n") then failed = true end
+    local header = "minute,utc,avg_mv,min_mv,max_mv,bad_reads,wireless,boot,fw_version,app_version\n"
+    if not storage.write(file, header) then failed = true end
     sample()
   end
   draw()
