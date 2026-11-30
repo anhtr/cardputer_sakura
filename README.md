@@ -101,6 +101,7 @@ first, or put `[no release]` in a commit message to push without shipping.
 ```
 apps/                     Lua apps (one folder each)
 docs/APP_API.md           what apps can do
+docs/adr/                 architecture decision records: what was decided and why
 firmware/                 the firmware (PlatformIO project)
   src/app/                home screen
   src/runtime/            Lua runtime (lua_host.cpp) and app API (api.cpp)
