@@ -20,7 +20,7 @@ chip: Wi-Fi (SNTP) is the only way the device learns the time.
 
 - **Boot never waits for Wi-Fi.** `main.cpp` starts connecting to the saved
   network in the background (`wifi_setup::start()`) and goes to the home
-  screen. The picker stays for first boot (nothing saved). The background
+  screen. With nothing saved it starts offline (ADR 0018). The background
   update check waits quietly for Wi-Fi (20 s, turning it on if it was off),
   without drawing a "Connecting" screen, and tries again in 30 minutes if it
   does not connect. The title bar shows Wi-Fi state (connected, connecting,

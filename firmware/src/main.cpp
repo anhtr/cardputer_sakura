@@ -5,8 +5,8 @@
 //                     (this firmware runs as the launcher's guest, see
 //                     system/launcher_link.h; a power-on starts the launcher,
 //                     which is also the recovery path)
-//   2. Wi-Fi        - starts connecting to the saved network in the background,
-//                     or shows the keyboard setup screen on first boot
+//   2. Wi-Fi        - starts connecting to a saved network in the background
+//                     (none saved: offline, set up later in Settings)
 //   3. app_setup()  - the home screen (src/app), which runs Lua apps from the SD card
 // Then loop() runs boot_guard, the background update check, and app_loop().
 #include <M5Cardputer.h>
@@ -77,15 +77,12 @@ void setup() {
     storage::mount();  // apps live on the SD card; fine if there is none
     splash();
 
-    // First boot (nothing saved) shows the Wi-Fi picker. Later boots start
-    // connecting to the saved network in the background and go straight to the
-    // home screen (issue #1); the update check and the clock wait for it. Never
-    // block a fresh build here, or the boot guard would roll it back.
-    if (wifi_setup::hasSaved()) {
-        wifi_setup::start();
-    } else if (!boot_guard::isPendingVerify()) {
-        wifi_setup::connect(true);
-    }
+    // Start connecting to a saved network in the background and go straight
+    // to the home screen (issue #1); the update check and the clock wait for
+    // it. With no saved network, carry on offline: networks are added in
+    // Settings > Wi-Fi settings. Never block here, or the boot guard would
+    // roll a fresh build back.
+    wifi_setup::start();
 
     app_setup();
 }
@@ -94,6 +91,7 @@ void loop() {
     M5Cardputer.update();  // the app must NOT call this again
     sys_input::tick();     // screen-off mode, G0; may hold back the keys
     boot_guard::tick();
+    wifi_setup::tick();
     if (updater::tick()) app_redraw();
     app_loop();
 }

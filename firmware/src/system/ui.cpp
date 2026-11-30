@@ -68,33 +68,42 @@ bool waitForKey(uint32_t timeoutMs) {
 }
 
 bool prompt(const String &title, const String &label, String &value, bool mask) {
+    // While Alt is held a masked value is shown in full; releasing it hides
+    // it again (keysState() follows the keys on every update).
+    bool reveal = false;
     auto redraw = [&]() {
         screen(title);
         line(0, label, TFT_LIGHTGREY);
         String shown = value;
-        if (mask && shown.length()) {
+        if (mask && !reveal && shown.length()) {
             // Show only the last typed character so typos are catchable.
             shown = "";
             for (size_t i = 0; i + 1 < value.length(); i++) shown += '*';
             shown += value[value.length() - 1];
         }
         if (shown.length() > 26) shown = shown.substring(shown.length() - 26);
-        line(2, "> " + shown + "_", TFT_GREEN);
-        footer("Enter=OK  Fn+`=cancel");
+        line(2, "> " + shown + "_", reveal ? TFT_YELLOW : TFT_GREEN);
+        footer(mask ? "Enter=OK  Fn+`=cancel  Alt=show" : "Enter=OK  Fn+`=cancel");
     };
     redraw();
     while (true) {
-        if (pollKey()) {
+        bool key = pollKey();
+        bool alt = mask && sys_input::keysForApp() && M5Cardputer.Keyboard.keysState().alt;
+        bool changed = alt != reveal;
+        reveal       = alt;
+        if (key) {
             auto ks = M5Cardputer.Keyboard.keysState();
             if (isEscape(ks)) return false;
             if (ks.enter) return true;
             if (ks.backspace || ks.del) {
                 if (value.length()) value.remove(value.length() - 1);
-            } else {
+                changed = true;
+            } else if (!(mask && ks.alt)) {  // Alt only shows a password; it types nothing
                 for (char c : ks.word) value += c;
+                changed = changed || !ks.word.empty();
             }
-            redraw();
         }
+        if (changed) redraw();
         delay(10);
     }
 }

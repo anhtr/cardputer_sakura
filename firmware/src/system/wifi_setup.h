@@ -1,16 +1,24 @@
-// Wi-Fi setup typed on the Cardputer keyboard, saved in flash. PROTECTED: see CLAUDE.md.
+// Wi-Fi: saved networks, connecting, and the settings screen. PROTECTED: see CLAUDE.md.
+//
+// Saved networks are kept on the SD card in /files_sakura/configs/wifi.json
+// (survives a reflash, holds many networks; ADR 0018), plus the last one in
+// flash for boots without the card. Nothing is required at boot: with no
+// saved network the device simply stays offline until the user adds one in
+// Settings > Wi-Fi settings.
 #pragma once
 #include <Arduino.h>
 
 namespace wifi_setup {
 
-// Connects with saved credentials. If there are none, or they fail and
-// interactive is true, walks the user through picking a network.
-// Returns true when connected. The user can press Fn+` to skip (offline).
+// Connects to a saved network, showing "Connecting to Wi-Fi..." (Fn+` skips).
+// If there is none, or it fails and interactive is true, opens settings().
+// Returns true when connected.
 bool connect(bool interactive);
 
-// Shows the network picker even if credentials are saved.
-bool reconfigure();
+// The Wi-Fi settings screen: the saved networks, "+ Add a network" (scan or
+// type a name, then the password; hold Alt to see it), join one, Del to
+// forget one. Returns whether it is connected when the user leaves.
+bool settings();
 
 bool isConnected();
 
@@ -20,12 +28,16 @@ bool hasSaved();
 // The three helpers everything else uses to turn Wi-Fi on and off (ADR 0017).
 // Nothing outside this file calls WiFi.mode() or WiFi.begin() directly.
 
-// Starts connecting to the saved network in the background and returns at
-// once (no screen). Does nothing if Wi-Fi is already on. Returns false if no
-// network is saved.
+// Starts connecting in the background and returns at once (no screen). With
+// several saved networks it scans and joins the strongest one seen. Does
+// nothing if Wi-Fi is already on. Returns false if no network is saved.
 bool start();
 
-// Connects to the saved network and waits up to timeoutMs (no screen; the
+// Moves a background connection along (scan finished, out of range: look
+// again). Call often from every main loop; cheap when there is nothing to do.
+void tick();
+
+// Connects to a saved network and waits up to timeoutMs (no screen; the
 // caller shows one). Stops early, returning false, if cancel() returns true.
 // Returns whether it is connected.
 bool on(uint32_t timeoutMs, bool (*cancel)() = nullptr);

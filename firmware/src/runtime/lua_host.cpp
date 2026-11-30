@@ -7,6 +7,7 @@
 #include "../system/boot_guard.h"
 #include "../system/storage.h"
 #include "../system/ui.h"
+#include "../system/wifi_setup.h"
 #include "api.h"
 #include "memory_policy.h"
 
@@ -242,6 +243,7 @@ void run(const String &folder, memory_policy::Network network) {
         M5Cardputer.update();
         sys_input::tick();
         boot_guard::tick();
+        wifi_setup::tick();  // an app that uses Wi-Fi may need a new scan
         auto &kb = M5Cardputer.Keyboard;
         if (sys_input::keysForApp() && kb.isChange() && kb.isPressed()) {
             Keyboard_Class::KeysState ks = kb.keysState();

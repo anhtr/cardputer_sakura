@@ -381,7 +381,7 @@ void open(const Item &item) {
             break;
         case Kind::WiFi:
             battery::setActivity("wifi setup");
-            wifi_setup::reconfigure();
+            wifi_setup::settings();
             break;
         case Kind::WifiMode: net_policy::setOnDemand(!net_policy::onDemand()); break;
         case Kind::BattLog: battery::setLogging(!battery::logging()); break;
@@ -465,7 +465,7 @@ void app_loop() {
         drawBattery();
     } else if (kb.isKeyPressed('w')) {
         battery::setActivity("wifi setup");
-        wifi_setup::reconfigure();
+        wifi_setup::settings();
         battery::setActivity("launcher");
         draw();
     }
