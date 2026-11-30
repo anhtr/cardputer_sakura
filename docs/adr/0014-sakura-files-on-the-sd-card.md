@@ -33,9 +33,9 @@ repeat.
   each boot takes the larger of the two, adds one and writes both. A boot
   with no card checks the card the first time one is there, before naming
   any file with the number. Apps get it as `sys.boot`.
-- App data saved by older firmware next to the code is moved to the data
-  folder the first time the app reads, writes or checks it. Code files are
-  never moved.
+- App data saved by older firmware next to the code is not migrated. This is
+  an in-development personal project, so apps simply start fresh (the Snake
+  best score, Notes); the old files stay where they were, untouched.
 - Not under `/files_sakura`: `/apps` (app code, a copy of GitHub, replaced by
   app sync) and `/sakura` (firmware files shared with the launcher; their
   names are part of the launcher contract, ADR 0009).
@@ -46,9 +46,8 @@ repeat.
   without overwriting anything.
 - App data no longer sits where app sync writes, so a re-download cannot
   touch it.
-- Old files are left where they were: `/battery/log.csv`, and Battery Logger
-  runs in `/apps/batlog/` (it never reads them again, so they are not moved).
-  They can be moved or deleted by hand.
+- Old files are left where they were: `/battery/log.csv`, Battery Logger runs
+  and other app data in `/apps/<app>/`. They can be moved or deleted by hand.
 - Apps that write files over and over must follow the rule themselves (use
   `sys.boot` in the name); the firmware cannot check what a name means.
 - The rule is "per card". Two cards used in the same device can both have,
@@ -61,5 +60,8 @@ repeat.
   known once Wi-Fi has set it, so it cannot be relied on alone.
 - **A random ID per file.** Unique, but names no longer sort in order and a
   person cannot read them.
+- **Move old app data on first use.** Tried in review: a failed move (full or
+  read-only card) would hide the old file and a later write could overwrite
+  it. Not worth the risk or the code for a project with no other users.
 - **Keep app data next to the code.** Simpler, but app sync writes there and
   it mixes GitHub copies with data made on the device.

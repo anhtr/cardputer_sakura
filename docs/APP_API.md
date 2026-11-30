@@ -106,9 +106,8 @@ card, apart from its code in `/apps/<name>/`, so syncing apps never touches it.
 Names are relative to that folder: `"save.txt"`, `"levels/1.txt"`. `..` and
 absolute paths are refused.
 
-Data saved by older firmware sat next to the code; the first time an app reads,
-writes or checks such a file, it is moved to the data folder. Code files
-(`*.lua`, `*.luac`, `title.txt`, `version.txt`) are never moved.
+Data saved by older firmware (before 0.5) sat next to the code and is not moved
+or read: an app starts fresh. Move such files by hand if they matter.
 
 Everything under `/files_sakura` is meant to be synced elsewhere and merged, so
 never reuse a file name for different data. For files made over and over (logs,

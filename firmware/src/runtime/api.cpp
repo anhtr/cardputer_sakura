@@ -274,18 +274,10 @@ int l_get(lua_State *L) {
 // Files for the app's own data, in /files_sakura/apps/<app>/ (ADR 0014), apart
 // from its code in /apps/<app>/, which app sync replaces. Names like
 // "notes.txt" or "saves/slot1.txt"; ".." and absolute paths are refused.
-//
-// Apps used to keep their data next to their code. The first time an app
-// touches such a file it is moved over, so nothing is lost. Code files
-// (*.lua, *.luac, title.txt, version.txt) are never moved.
+// Data that older firmware saved next to the code is not moved or read.
 
 String dataDirC() {
     return String(storage::kMount) + sakura_files::appDir(lua_host::appFolder());
-}
-
-bool isCodeFile(const String &name) {
-    return name.endsWith(".lua") || name.endsWith(".luac") || name == "title.txt" ||
-           name == "version.txt";
 }
 
 bool fileExists(const String &path) {
@@ -305,13 +297,7 @@ String dataPath(lua_State *L, int idx) {
     if (name.length() == 0 || name[0] == '/' || name.indexOf("..") >= 0) {
         luaL_argerror(L, idx, "file name must be relative to the app folder");
     }
-    String path = dataDirC() + "/" + name;
-    String old  = lua_host::appDir() + "/" + name;
-    if (!isCodeFile(name) && !fileExists(path) && fileExists(old)) {
-        makeParent(path);
-        rename(old.c_str(), path.c_str());
-    }
-    return path;
+    return dataDirC() + "/" + name;
 }
 
 int l_read(lua_State *L) {
