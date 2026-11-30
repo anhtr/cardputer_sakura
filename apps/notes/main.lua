@@ -1,5 +1,6 @@
 -- Notes
 -- version: 0.1
+-- category: tools
 -- Type a line and press Enter to save it. Backspace on an empty line
 -- removes the newest note. Notes are kept in notes.txt on the SD card.
 

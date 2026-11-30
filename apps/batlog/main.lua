@@ -1,5 +1,6 @@
 -- Battery Logger
 -- version: 0.2
+-- category: hardware
 -- Records the battery voltage once a minute until the battery runs out, to
 -- measure this device's real discharge curve.
 --

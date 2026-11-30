@@ -1,5 +1,6 @@
 -- Snake
 -- version: 0.1
+-- category: games
 -- Steer with the arrow keys (; , . /) or WASD. Enter restarts.
 
 local CELL, COLS, ROWS, TOP = 8, 30, 15, 15

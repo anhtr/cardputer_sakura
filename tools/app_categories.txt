@@ -1,0 +1,9 @@
+# Categories an app can name in its "-- category: name" line (third line of
+# main.lua). tools/pack_apps.py rejects any other name. Not protected: add a
+# category here when no existing one fits, and list it in docs/APP_API.md.
+games     # games and toys
+tools     # everyday utilities: notes, calculator, timers
+media     # audio, pictures, readers
+hardware  # radios (Wi-Fi, Bluetooth, IR, RF, RFID), GPIO, sensors, battery, diagnostics
+dev       # examples, demos, starter templates
+other     # anything that fits none of the above
