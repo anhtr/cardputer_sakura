@@ -64,13 +64,15 @@ class Compute(unittest.TestCase):
         git(self.root, "init", "-q")
         git(self.root, "config", "user.email", "test@example.com")
         git(self.root, "config", "user.name", "test")
-        self.write("VERSION", "fw=0.2\napps=0.1\n")
+        self.write("VERSION", "fw=0.2\napps=0.1\nlauncher=0.1\n")
         self.write("firmware/src/main.cpp", "int x;\n")
+        self.write("launcher/sakura/x.cpp", "int x;\n")
         self.write("apps/hello/main.lua", "-- Hello\n-- version: 0.1\n")
         self.write("apps/snake/main.lua", "-- Snake\n-- version: 0.3\n")
         self.sha = self.commit()
         self.prev = {"fw": "261129001", "fw_name": "0.2.261129001",
-                     "apps": "261129001", "apps_name": "0.1.261129001", "sha": self.sha}
+                     "apps": "261129001", "apps_name": "0.1.261129001",
+                     "launcher": "261129001", "launcher_name": "0.1.261129001", "sha": self.sha}
         self.prev_apps = {"hello": "0.1.261129001", "snake": "0.3.261129001"}
 
     def tearDown(self):
@@ -118,7 +120,7 @@ class Compute(unittest.TestCase):
         self.assertEqual(env["SHIP"], "1")
 
     def test_minor_bump_in_version_file_bumps_firmware(self):
-        self.write("VERSION", "fw=0.3\napps=0.1\n")
+        self.write("VERSION", "fw=0.3\napps=0.1\nlauncher=0.1\n")
         self.commit()
         env, _ = self.compute()
         self.assertEqual(env["FW_VERSION_NAME"], "0.3.261129002")
@@ -129,6 +131,27 @@ class Compute(unittest.TestCase):
         self.commit()
         env, _ = self.compute()
         self.assertEqual(env["SHIP"], "0")
+
+    def test_launcher_change_bumps_only_launcher(self):
+        self.write("launcher/sakura/x.cpp", "int y;\n")
+        self.commit()
+        env, _ = self.compute()
+        self.assertEqual(env["LAUNCHER_VERSION_NAME"], "0.1.261129002")
+        self.assertEqual(env["FW_VERSION"], "261129001")
+        self.assertEqual(env["APPS_VERSION"], "261129001")
+        self.assertEqual(env["SHIP"], "1")
+
+    def test_first_launcher_version_ships(self):
+        del self.prev["launcher"], self.prev["launcher_name"]  # release from before launcher=
+        env, _ = self.compute()
+        # Each part counts its own builds, so this is the launcher's first today.
+        self.assertEqual(env["LAUNCHER_VERSION_NAME"], "0.1.261129001")
+        self.assertEqual(env["SHIP"], "1")
+
+    def test_missing_launcher_line_in_version_file_fails(self):
+        self.write("VERSION", "fw=0.2\napps=0.1\n")
+        with self.assertRaises(SystemExit):
+            self.compute()
 
     def test_build_codes_only_go_up(self):
         self.write("firmware/src/main.cpp", "int z;\n")

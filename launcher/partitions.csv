@@ -1,0 +1,18 @@
+# Sakura launcher partition table, Cardputer ADV (8 MB flash).
+# launcher/build.sh copies it into the build tree as support_files/sakura_8Mb.csv
+# (selected in launcher/sakura.ini). It replaces upstream's custom_8Mb.csv.
+#
+# Only the launcher's own slot is fixed. Everything between it and coredump is
+# free space the launcher manages at runtime: Sakura's slot and any other
+# firmware's slots are created there and grow as needed.
+#
+# To give the launcher more room, raise app0's size (keep it a multiple of
+# 0x10000). That needs a USB reflash of launcher-full.bin, after which Sakura is
+# installed again from the SD card. The CI size check reads app0's size from
+# this file.
+#
+# Name,   Type, SubType, Offset,   Size,     Flags
+nvs,      data, nvs,     0x9000,   0x5000,
+otadata,  data, ota,     0xE000,   0x2000,
+app0,     app,  test,    0x10000,  0x1C0000,
+coredump, data, coredump,0x7F0000, 0x10000,

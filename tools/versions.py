@@ -33,11 +33,12 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from pack_apps import app_dirs, declared_version  # noqa: E402
 
-# launcher/ too: it is installed over USB from the release's launcher-full.bin,
-# so a launcher-only change must still publish a release. The device then
-# re-installs an unchanged firmware build once, which is harmless.
-FW_PATHS = ["firmware", "launcher"]
+FW_PATHS = ["firmware"]
 APPS_PATHS = ["apps", "tools"]
+# The launcher updates itself from releases (its "Update Launcher" menu item),
+# so it has its own build code. The submodule pointer is part of launcher/.
+LAUNCHER_PATHS = ["launcher"]
+PARTS = [("fw", FW_PATHS), ("apps", APPS_PATHS), ("launcher", LAUNCHER_PATHS)]
 
 # Releases before this scheme were numbered 1, 2, ... 10. The last of them
 # (fw=10, apps=10) counts as 0.1.261128010.
@@ -65,11 +66,12 @@ def read_kv(path):
 
 
 def read_major_minor(root):
+    """{"fw": "0.2", "apps": "0.1", "launcher": "0.1"} from VERSION."""
     kv = read_kv(os.path.join(root, "VERSION"))
-    for key in ("fw", "apps"):
+    for key, _ in PARTS:
         if not MM_RE.match(kv.get(key, "")):
             fail("VERSION needs a line '%s=MAJOR.MINOR', e.g. %s=0.1" % (key, key))
-    return kv["fw"], kv["apps"]
+    return {key: kv[key] for key, _ in PARTS}
 
 
 def next_code(prev, today):
@@ -118,22 +120,17 @@ def changed(root, prev_sha, paths):
 
 def compute(root, prev, prev_apps, today):
     """Returns (dict of KEY -> value, per-app versions dict)."""
-    fw_mm, apps_mm = read_major_minor(root)
+    mms = read_major_minor(root)
     sha = prev.get("sha", "")
 
-    fw_raw, fw_prev, fw_prev_name = parse_prev(prev, "fw")
-    if fw_prev == 0 or mm_of(fw_prev_name) != fw_mm or changed(root, sha, FW_PATHS):
-        fw = next_code(fw_prev, today)
-        fw_name = "%s.%d" % (fw_mm, fw)
-    else:
-        fw, fw_name = fw_prev, fw_prev_name
-
-    apps_raw, apps_prev, apps_prev_name = parse_prev(prev, "apps")
-    if apps_prev == 0 or mm_of(apps_prev_name) != apps_mm or changed(root, sha, APPS_PATHS):
-        apps = next_code(apps_prev, today)
-        apps_name = "%s.%d" % (apps_mm, apps)
-    else:
-        apps, apps_name = apps_prev, apps_prev_name
+    codes, names, raws = {}, {}, {}
+    for key, paths in PARTS:
+        raw, code, name = parse_prev(prev, key)
+        if code == 0 or mm_of(name) != mms[key] or changed(root, sha, paths):
+            code = next_code(code, today)
+            name = "%s.%d" % (mms[key], code)
+        codes[key], names[key], raws[key] = code, name, raw
+    apps, apps_prev = codes["apps"], parse_prev(prev, "apps")[1]
 
     per_app = {}
     apps_dir = os.path.join(root, "apps")
@@ -151,12 +148,14 @@ def compute(root, prev, prev_apps, today):
         else:
             per_app[app] = "%s.%d" % (mm, apps)  # new or changed in this build
 
-    ship = fw > fw_raw or apps > apps_raw
+    ship = any(codes[key] > raws[key] for key, _ in PARTS)
     env = {
-        "FW_VERSION": str(fw),
-        "FW_VERSION_NAME": fw_name,
-        "APPS_VERSION": str(apps),
-        "APPS_VERSION_NAME": apps_name,
+        "FW_VERSION": str(codes["fw"]),
+        "FW_VERSION_NAME": names["fw"],
+        "APPS_VERSION": str(codes["apps"]),
+        "APPS_VERSION_NAME": names["apps"],
+        "LAUNCHER_VERSION": str(codes["launcher"]),
+        "LAUNCHER_VERSION_NAME": names["launcher"],
         "SHIP": "1" if ship else "0",
     }
     return env, per_app
@@ -188,11 +187,13 @@ def main():
     env["APP_VERSIONS"] = args.apps_json
 
     if prev:
-        print("Previous release: fw=%s (%s) apps=%s (%s) sha=%s" % (
+        print("Previous release: fw=%s (%s) apps=%s (%s) launcher=%s (%s) sha=%s" % (
             prev.get("fw"), prev.get("fw_name", "-"), prev.get("apps"),
-            prev.get("apps_name", "-"), prev.get("sha")))
-    print("This build: fw %s, apps %s, release: %s" % (
-        env["FW_VERSION_NAME"], env["APPS_VERSION_NAME"], "yes" if env["SHIP"] == "1" else "no"))
+            prev.get("apps_name", "-"), prev.get("launcher"), prev.get("launcher_name", "-"),
+            prev.get("sha")))
+    print("This build: fw %s, apps %s, launcher %s, release: %s" % (
+        env["FW_VERSION_NAME"], env["APPS_VERSION_NAME"], env["LAUNCHER_VERSION_NAME"],
+        "yes" if env["SHIP"] == "1" else "no"))
     for app, v in sorted(per_app.items()):
         print("  app %s %s" % (app, v))
     if args.env:

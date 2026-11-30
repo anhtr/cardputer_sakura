@@ -3,3 +3,4 @@
 # Only the repo owner bumps MAJOR. CI adds the .yymmddNNN build part itself.
 fw=0.4
 apps=0.1
+launcher=0.1

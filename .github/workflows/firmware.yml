@@ -5,17 +5,21 @@
 #
 # Versions look like MAJOR.MINOR.yymmddNNN (see tools/versions.py). The
 # release's version.txt holds:
-#   fw=yymmddNNN    firmware build code; goes up only when firmware code
-#                   (src/, lib/, platformio.ini, ...) or VERSION's fw= changed
+#   fw=yymmddNNN    firmware build code; goes up only when firmware/ or
+#                   VERSION's fw= changed
 #   apps=yymmddNNN  app bundle build code; goes up only when apps/ or the app
 #                   tools or VERSION's apps= changed
-#   fw_name=, apps_name=  the full MAJOR.MINOR.yymmddNNN strings
+#   launcher=yymmddNNN  launcher build code; goes up only when launcher/
+#                   (including the upstream submodule pointer) or VERSION's
+#                   launcher= changed
+#   fw_name=, apps_name=, launcher_name=  the full MAJOR.MINOR.yymmddNNN strings
+#   launcher_size=, launcher_sha256=  of launcher.bin, checked by the launcher
 # so an app-only change never makes the device reflash and reboot. apps.json
 # holds each app's own version. A release is only made when a code went up.
 #
-# The launcher (launcher/, upstream M5Launcher plus our patches) is built on
-# every run and attached as launcher-full.bin. It is installed over USB and
-# does not update itself from these releases.
+# The launcher is attached twice: launcher.bin (the app image its "Update
+# Launcher" menu item installs, only when asked) and launcher-full.bin
+# (bootloader + partition table + launcher, for a USB install at 0x0).
 #
 # PROTECTED: see CLAUDE.md.
 name: Build and release
@@ -95,11 +99,11 @@ jobs:
       - name: Build launcher
         run: launcher/build.sh
 
-      - name: Check the launcher fits its 1.3 MB slot
+      - name: Check the launcher fits its slot
         run: |
-          # Size of the "test" slot in upstream's 8 MB partition table.
+          # Size of the launcher's slot (app0) in launcher/partitions.csv.
+          max=$(( $(awk -F, '$1 ~ /^app0/ {gsub(/ /, "", $5); print $5}' launcher/partitions.csv) ))
           size=$(stat -c%s launcher/.build/out/launcher.bin)
-          max=$((0x150000))
           echo "launcher.bin: $size bytes of $max"
           test "$size" -lt "$max"
 
@@ -107,9 +111,14 @@ jobs:
         run: |
           cp firmware/.pio/build/cardputer/firmware.bin dist/firmware.bin
           cp launcher/.build/out/launcher-full.bin dist/launcher-full.bin
+          cp launcher/.build/out/launcher.bin dist/launcher.bin
           printf 'fw=%s\napps=%s\nfw_name=%s\napps_name=%s\nsha=%s\n' \
             "$FW_VERSION" "$APPS_VERSION" "$FW_VERSION_NAME" "$APPS_VERSION_NAME" "$GITHUB_SHA" > dist/version.txt
-          (cd dist && sha256sum firmware.bin launcher-full.bin apps.pak > SHA256SUMS)
+          # Read by the launcher's "Update Launcher" (launcher/sakura/sakura_selfupdate.cpp).
+          printf 'launcher=%s\nlauncher_name=%s\nlauncher_size=%s\nlauncher_sha256=%s\n' \
+            "$LAUNCHER_VERSION" "$LAUNCHER_VERSION_NAME" "$(stat -c%s dist/launcher.bin)" \
+            "$(sha256sum dist/launcher.bin | cut -d' ' -f1)" >> dist/version.txt
+          (cd dist && sha256sum firmware.bin launcher.bin launcher-full.bin apps.pak > SHA256SUMS)
           cat dist/version.txt
 
       - uses: actions/upload-artifact@v4
@@ -130,7 +139,7 @@ jobs:
           RUN: ${{ github.run_number }}
         run: |
           {
-            echo "Firmware $FW_VERSION_NAME, apps $APPS_VERSION_NAME. Built from ${GITHUB_SHA::7}."
+            echo "Firmware $FW_VERSION_NAME, apps $APPS_VERSION_NAME, launcher $LAUNCHER_VERSION_NAME. Built from ${GITHUB_SHA::7}."
             echo
             echo "App versions:"
             python3 -c 'import json,sys; [print("- %s %s" % kv) for kv in sorted(json.load(open(sys.argv[1])).items())]' dist/apps.json
@@ -148,6 +157,6 @@ jobs:
             exit 1
           fi
           gh release create "build-$RUN" dist/* \
-            --title "fw $FW_VERSION_NAME, apps $APPS_VERSION_NAME" \
+            --title "fw $FW_VERSION_NAME, apps $APPS_VERSION_NAME, launcher $LAUNCHER_VERSION_NAME" \
             --notes-file notes.md \
             --latest
