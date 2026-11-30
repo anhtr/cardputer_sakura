@@ -10,12 +10,29 @@ namespace wifi_setup {
 
 namespace {
 
+bool s_begun = false;  // WiFi.begin() was called since the radio was last off
+
+bool loadSaved(String &ssid, String &pass) {
+    Preferences p;
+    p.begin("wifi", true);
+    ssid = p.getString("ssid", "");
+    pass = p.getString("pass", "");
+    p.end();
+    return ssid.length() > 0;
+}
+
+void begin(const String &ssid, const String &pass) {
+    WiFi.mode(WIFI_STA);
+    WiFi.setAutoReconnect(true);
+    WiFi.begin(ssid.c_str(), pass.c_str());
+    s_begun = true;
+}
+
 bool tryConnect(const String &ssid, const String &pass, uint32_t timeoutMs) {
     ui::screen("Wi-Fi");
     ui::line(0, "Connecting to");
     ui::line(1, ssid, TFT_YELLOW);
-    WiFi.mode(WIFI_STA);
-    WiFi.begin(ssid.c_str(), pass.c_str());
+    begin(ssid, pass);
     uint32_t start = millis();
     while (WiFi.status() != WL_CONNECTED && millis() - start < timeoutMs) {
         delay(100);
@@ -105,13 +122,38 @@ bool hasSaved() {
     return saved;
 }
 
+bool isOn() { return WiFi.getMode() != WIFI_OFF; }
+
+bool start() {
+    if (isOn() && s_begun) return true;  // already connected or connecting
+    String ssid, pass;
+    if (!loadSaved(ssid, pass)) return false;
+    begin(ssid, pass);
+    return true;
+}
+
+bool on(uint32_t timeoutMs, bool (*cancel)()) {
+    if (isConnected()) return true;
+    if (!start()) return false;
+    uint32_t t0 = millis();
+    while (!isConnected() && millis() - t0 < timeoutMs) {
+        if (cancel && cancel()) break;
+        delay(20);
+    }
+    return isConnected();
+}
+
+void off() {
+    s_begun = false;
+    if (!isOn()) return;
+    WiFi.disconnect(true);
+    WiFi.mode(WIFI_OFF);  // esp_wifi_stop + esp_wifi_deinit: frees the driver
+}
+
 bool connect(bool interactive) {
     if (isConnected()) return true;
-    Preferences p;
-    p.begin("wifi", true);
-    String ssid = p.getString("ssid", "");
-    String pass = p.getString("pass", "");
-    p.end();
+    String ssid, pass;
+    loadSaved(ssid, pass);
 
     if (ssid.length() && tryConnect(ssid, pass, 12000)) return true;
     if (!interactive) return false;
@@ -120,7 +162,10 @@ bool connect(bool interactive) {
 
 bool reconfigure() {
     WiFi.disconnect(true);
-    return interactiveSetup();
+    s_begun = false;
+    if (interactiveSetup()) return true;
+    start();  // cancelled: back to the saved network, if any
+    return false;
 }
 
 }  // namespace wifi_setup

@@ -1,7 +1,8 @@
 // The app interface. main.cpp calls these; everything you build lives behind them.
 #pragma once
 
-// Called once at boot, after Wi-Fi. Must return within a few seconds.
+// Called once at boot, while Wi-Fi connects in the background. Must return
+// within a few seconds.
 void app_setup();
 
 // Called over and over. Keep each call short (well under a second) and never

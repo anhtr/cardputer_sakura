@@ -22,6 +22,7 @@ add a new record and mark the old one "Superseded by ADR-NNNN".
 | [0014](0014-sakura-files-on-the-sd-card.md) | Files Sakura makes go under /files_sakura, never with a reused name | Accepted |
 | [0015](0015-screen-off-mode-and-g0.md) | Screen-off mode as its own module; G0 and a hook in both main loops invoke it | Accepted |
 | [0016](0016-app-categories-and-settings-submenu.md) | Apps declare a category from a fixed list; system items move to a Settings submenu | Accepted |
+| [0017](0017-wifi-in-the-background-and-per-app-network.md) | Wi-Fi connects in the background; apps declare `-- network:` and get memory to match | Accepted |
 
 ## Writing a new one
 

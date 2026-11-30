@@ -20,6 +20,12 @@ namespace cfg {
 // How often a running device checks GitHub for a newer release.
 constexpr uint32_t kUpdateCheckIntervalMs = 6UL * 60UL * 60UL * 1000UL;  // 6 hours
 
+// A due background check waits this long for Wi-Fi (turning it on if it was
+// off) without drawing anything. If it does not connect, the check is tried
+// again after kUpdateRetryMs.
+constexpr uint32_t kUpdateWifiWaitMs = 20000;
+constexpr uint32_t kUpdateRetryMs    = 30UL * 60UL * 1000UL;  // 30 minutes
+
 // When an update is found automatically, the user gets this many seconds to
 // press any key to postpone it before it installs on its own.
 constexpr uint32_t kAutoInstallCountdownS = 10;

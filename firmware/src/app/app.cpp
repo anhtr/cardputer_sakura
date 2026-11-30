@@ -11,6 +11,8 @@
 
 #include "../runtime/lua_host.h"
 #include "battery.h"
+#include "clock_sync.h"
+#include "net_policy.h"
 #include "sys_input.h"
 #include "../system/app_sync.h"
 #include "../system/config.h"
@@ -23,7 +25,7 @@
 
 namespace {
 
-enum class Kind { App, Settings, CheckUpdates, SyncApps, WiFi, BattLog, About, RetrySd, Launcher };
+enum class Kind { App, Settings, CheckUpdates, SyncApps, WiFi, WifiMode, BattLog, About, RetrySd, Launcher };
 
 struct Item {
     Kind kind;
@@ -148,6 +150,61 @@ void drawBattery() {
     D.setTextDatum(top_left);
 }
 
+// ------------------------------------------------------------------ wi-fi ---
+// Wi-Fi state left of the battery in the title bar, three signal bars:
+//   white: connected   yellow: connecting   dark grey: off
+// (net_policy.h decides when Wi-Fi is on.)
+net_policy::State s_wifiDrawn = net_policy::State::Off;
+
+void drawWifi() {
+    auto &D = M5Cardputer.Display;
+    const int x = D.width() - 82, y = 0;  // 11x20, clear of the title text and battery
+    D.fillRect(x, y, 11, 20, TFT_NAVY);
+    s_wifiDrawn = net_policy::state();
+    uint16_t c  = s_wifiDrawn == net_policy::State::Connected    ? TFT_WHITE
+                : s_wifiDrawn == net_policy::State::Connecting ? TFT_YELLOW
+                                                                : TFT_DARKGREY;
+    for (int i = 0; i < 3; i++) {
+        int h = 4 + i * 4;
+        D.fillRect(x + i * 4, y + 16 - h, 3, h, c);
+    }
+}
+
+// What the app declared it needs from the network: network.txt (written by
+// tools/pack_apps.py from its "-- network:" line), or for a plain-source app
+// copied by hand, that line in main.lua itself. None if neither says.
+memory_policy::Network readNetwork(const String &folder) {
+    String base = String(storage::kAppsRel) + "/" + folder;
+    File f      = SD.open(base + "/network.txt", FILE_READ);
+    if (f) {
+        String t = f.readStringUntil('\n');
+        f.close();
+        return memory_policy::parseNetwork(t.c_str());
+    }
+    f = SD.open(base + "/main.lua", FILE_READ);
+    if (!f) return memory_policy::Network::None;
+    memory_policy::Network n = memory_policy::Network::None;
+    for (int i = 0; i < 10 && f.available(); i++) {
+        String t = f.readStringUntil('\n');
+        t.trim();
+        if (!t.startsWith("--")) break;
+        while (t.startsWith("-")) t.remove(0, 1);
+        t.trim();
+        String low = t;
+        low.toLowerCase();
+        if (low.startsWith("network")) {
+            low.remove(0, 7);
+            low.trim();
+            if (low.startsWith(":")) low.remove(0, 1);
+            low.trim();
+            n = memory_policy::parseNetwork(low.c_str());
+            break;
+        }
+    }
+    f.close();
+    return n;
+}
+
 String readTitle(const String &folder) {
     File f = SD.open(String(storage::kAppsRel) + "/" + folder + "/title.txt", FILE_READ);
     if (f) {
@@ -206,6 +263,9 @@ void buildItems() {
     s_items.push_back({Kind::CheckUpdates, "Check for updates", ""});
     s_items.push_back({Kind::SyncApps, "Re-download apps", ""});
     s_items.push_back({Kind::WiFi, "Wi-Fi settings", ""});
+    s_items.push_back({Kind::WifiMode,
+                       String("Wi-Fi: ") + (net_policy::onDemand() ? "only when needed" : "always on"),
+                       ""});
     s_items.push_back({Kind::BattLog,
                        String("Battery log: ") + (battery::logging() ? "on" : "off"), ""});
     s_items.push_back({Kind::About, "About", ""});
@@ -276,9 +336,10 @@ void draw() {
     if (s_inSettings)
         ui::screen("Settings");
     else
-        ui::screen("Apps  fw " + version_name::shortName(FW_VERSION_NAME) +
-                   (apps.length() ? "  apps " + version_name::shortName(apps) : String("")));
+        ui::screen("Apps fw " + version_name::shortName(FW_VERSION_NAME) +
+                   (apps.length() ? " apps " + version_name::shortName(apps) : String("")));
     drawBattery();
+    drawWifi();
     if (s_sel < s_scroll) s_scroll = s_sel;
     if (s_sel >= s_scroll + kRows) s_scroll = s_sel - kRows + 1;
     D.setFont(&fonts::Font2);
@@ -299,12 +360,16 @@ void draw() {
 
 void open(const Item &item) {
     switch (item.kind) {
-        case Kind::App:
+        case Kind::App: {
+            memory_policy::Network need = readNetwork(item.folder);
+            net_policy::beforeApp(need);
             battery::setActivity(("app:" + item.folder).c_str(),
                                  app_sync::appVersion(item.folder).c_str());
-            lua_host::run(item.folder);
+            lua_host::run(item.folder, need);
             ui::begin();  // apps may change fonts and colors
+            net_policy::afterApp();
             break;
+        }
         case Kind::Settings: enterSettings(); return;
         case Kind::CheckUpdates:
             battery::setActivity("update");
@@ -318,6 +383,7 @@ void open(const Item &item) {
             battery::setActivity("wifi setup");
             wifi_setup::reconfigure();
             break;
+        case Kind::WifiMode: net_policy::setOnDemand(!net_policy::onDemand()); break;
         case Kind::BattLog: battery::setLogging(!battery::logging()); break;
         case Kind::About: openAbout(); return;  // stays open until a key
         case Kind::RetrySd: storage::mount(); break;
@@ -340,6 +406,8 @@ void open(const Item &item) {
 }  // namespace
 
 void app_setup() {
+    clock_sync::begin();
+    net_policy::begin();
     battery::begin();
     scan();
     draw();
@@ -355,6 +423,7 @@ void app_loop() {
     if (battery::state().version != s_battVersion || millis() - s_battDrawn >= kBattDrawMs) {
         drawBattery();
     }
+    if (net_policy::tick() || net_policy::state() != s_wifiDrawn) drawWifi();
     auto &kb = M5Cardputer.Keyboard;
     if (!(sys_input::keysForApp() && kb.isChange() && kb.isPressed())) {
         delay(5);

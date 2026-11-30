@@ -17,6 +17,15 @@ namespace updater {
 namespace {
 
 uint32_t s_nextCheckMs = 0;  // 0 = run on the first tick
+bool s_waiting         = false;  // a due check is waiting for Wi-Fi
+uint32_t s_waitStartMs = 0;
+
+bool due() { return s_nextCheckMs == 0 || (int32_t)(millis() - s_nextCheckMs) >= 0; }
+
+void scheduleIn(uint32_t ms) {
+    s_nextCheckMs = millis() + ms;
+    if (s_nextCheckMs == 0) s_nextCheckMs = 1;
+}
 
 // The full name of a release's firmware ("0.2.261129001"), or its build code
 // for releases made before version names existed.
@@ -197,13 +206,31 @@ Result run(bool interactive, bool *drew) {
 
 bool tick() {
     if (boot_guard::isPendingVerify()) return false;  // let a new build prove itself first
-    if (s_nextCheckMs != 0 && (int32_t)(millis() - s_nextCheckMs) < 0) return false;
-    s_nextCheckMs = millis() + cfg::kUpdateCheckIntervalMs;
-    if (s_nextCheckMs == 0) s_nextCheckMs = 1;
+    if (!due()) return false;
+    if (github::hasRepo() && !wifi_setup::isConnected()) {
+        // Wait for Wi-Fi in the background; no screen, the home screen keeps running.
+        if (!s_waiting) {
+            s_waiting     = true;
+            s_waitStartMs = millis();
+            if (!wifi_setup::start()) {  // no saved network: nothing to wait for
+                s_waiting = false;
+                scheduleIn(cfg::kUpdateRetryMs);
+                return false;
+            }
+        }
+        if (millis() - s_waitStartMs < cfg::kUpdateWifiWaitMs) return false;
+        s_waiting = false;
+        scheduleIn(cfg::kUpdateRetryMs);
+        return false;
+    }
+    s_waiting = false;
+    scheduleIn(cfg::kUpdateCheckIntervalMs);
     bool drew = false;
     run(false, &drew);
     return drew;
 }
+
+bool wantsWifi() { return github::hasRepo() && due(); }
 
 Result checkNow(bool interactive) {
     bool drew = false;

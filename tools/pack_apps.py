@@ -7,7 +7,9 @@ as-is. A title.txt is generated from the first "-- " comment line of main.lua,
 a version.txt from the app's version (see tools/versions.py; without
 --versions it is just the MAJOR.MINOR from the "-- version: X.Y" line), and a
 category.txt from the "-- category: name" line, which every app must have.
-The allowed names are listed in tools/app_categories.txt.
+The allowed names are listed in tools/app_categories.txt. A network.txt says
+what the app needs from the network ("none", "wifi" or "https"), from an
+optional "-- network: wifi" line; without one it is "none".
 
     python3 tools/pack_apps.py --luac build/luac_min --out dist/apps.pak \
         [--versions dist/apps.json] apps
@@ -32,6 +34,8 @@ VERSION_LINE_RE = re.compile(r"^--\s*version\s*:?\s*(.*?)\s*$", re.IGNORECASE)
 MM_RE = re.compile(r"^\d+\.\d+$")
 DEFAULT_APP_VERSION = "0.1"
 CATEGORY_LINE_RE = re.compile(r"^--\s*category\s*:?\s*(.*?)\s*$", re.IGNORECASE)
+NETWORK_LINE_RE = re.compile(r"^--\s*network\s*:?\s*(.*?)\s*$", re.IGNORECASE)
+NETWORK_LEVELS = ("none", "wifi", "https")
 CATEGORIES_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "app_categories.txt")
 
 
@@ -95,6 +99,24 @@ def declared_category(main_lua, app, allowed):
          % (app, ", ".join(allowed)))
 
 
+def declared_network(main_lua, app):
+    """What the app needs from the network, from an optional "-- network: wifi"
+    line among main.lua's first lines: "none" (no line), "wifi" or "https"."""
+    with open(main_lua, encoding="utf-8", errors="replace") as f:
+        for _ in range(10):
+            line = f.readline()
+            if not line.startswith("--"):
+                break
+            m = NETWORK_LINE_RE.match(line.strip())
+            if m:
+                level = m.group(1).lower()
+                if level not in NETWORK_LEVELS:
+                    fail("app '%s': unknown network level '%s' (allowed: %s)"
+                         % (app, m.group(1), ", ".join(NETWORK_LEVELS)))
+                return level
+    return "none"
+
+
 def app_dirs(apps_dir):
     return [a for a in sorted(os.listdir(apps_dir))
             if os.path.isdir(os.path.join(apps_dir, a)) and not a.startswith(".")]
@@ -150,7 +172,9 @@ def main():
             entries.append((app + "/version.txt", version.encode("utf-8")))
             category = declared_category(main_lua, app, categories)
             entries.append((app + "/category.txt", category.encode("utf-8")))
-            print("packed app: %s %s [%s]" % (app, version, category))
+            network = declared_network(main_lua, app)
+            entries.append((app + "/network.txt", network.encode("utf-8")))
+            print("packed app: %s %s [%s] network=%s" % (app, version, category, network))
 
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     with open(args.out, "wb") as f:

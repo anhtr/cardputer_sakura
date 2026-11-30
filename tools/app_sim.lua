@@ -99,9 +99,25 @@ function sound.tone(f, ms) int(f, "freq", "sound.tone"); int(ms, "ms", "sound.to
 function sound.volume(v) int(v, "level", "sound.volume") end
 function sound.stop() end
 
+-- What the app declared: its "-- network: wifi|https" header line (ADR 0017).
+local network = "none"
+do
+  local f = io.open(app_dir .. "/main.lua", "r")
+  if f then
+    for _ = 1, 10 do
+      local line = f:read("l")
+      if not line or not line:match("^%-%-") then break end
+      local level = line:lower():match("^%-%-%s*network%s*:?%s*(%a+)")
+      if level then network = level break end
+    end
+    f:close()
+  end
+end
+
 local net = {}
 function net.connected() return false end
 function net.get(url, max) str(url, "url", "net.get"); int(max, "max_bytes", "net.get", true)
+  if url:sub(1, 8) == "https://" and network ~= "https" then return nil, "https not declared" end
   return nil, "offline (simulator)" end
 
 local files = {}
