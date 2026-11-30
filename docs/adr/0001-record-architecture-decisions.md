@@ -14,7 +14,7 @@ why they were made.
 
 ## Decision
 
-Record each significant decision as a short Markdown file in `adr/`
+Record each significant decision as a short Markdown file in `docs/adr/`
 (context, decision, consequences, alternatives). ADRs 0002 to 0012 record
 the decisions made before this one, after the fact.
 
