@@ -38,9 +38,13 @@ function on_exit() end          -- when the app is closing
 ```
 
 - **Fn + `** (Esc) always closes the app. Apps never see it.
-- A **single click on G0** turns the screen off or on. The app is not told and
-  keeps running: keys still arrive, drawing still works, and the latest frame
-  shows when the screen comes back on.
+- A **single click on G0** turns the screen off. The app is not told and keeps
+  running (`on_frame` still runs, drawing still works, and the latest frame
+  shows when the screen comes back on), but it gets **no keys**: `on_key` is
+  not called and `keys.down()` returns false. Any key or G0 turns the screen
+  back on, once it has been off for 1 second; that press is not passed on
+  either. To keep some keys working with the screen off (a music player's
+  volume, say), list them with `screen.off_keys()`.
 - One call may not run longer than **3 seconds**, or the app is stopped with
   "app froze". Do long work in small pieces across `on_frame` calls.
 - An app gets roughly **120 KB** of memory (it depends on what the system is using). Running out raises "not enough memory".
@@ -83,6 +87,7 @@ CYAN MAGENTA ORANGE GREY DARKGREY NAVY`, or `screen.rgb(r, g, b)` (0 to 255 each
 | `screen.buffered(on)` | `true`: draw off-screen, then `screen.show()` puts the frame up at once (no flicker, good for games; uses 32 KB, colors slightly reduced). Returns false if there was no memory |
 | `screen.show()` | Push the off-screen frame (only when buffered) |
 | `screen.brightness(0..255)` | Backlight; restored when the app exits. While the screen is off (G0), the level is kept for when it comes back on |
+| `screen.off_keys({names})` | Keys that still reach the app while the screen is off (G0), without turning it on. Names as in `keys.down()`, e.g. `{"up", "down", "enter"}`; `"up"` means the `;` key it is printed on. Replaces the earlier list; `nil` or `{}` clears it; cleared when the app exits. `nil` on firmware older than this function |
 
 ## Sound
 

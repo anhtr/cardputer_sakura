@@ -20,7 +20,7 @@ add a new record and mark the old one "Superseded by ADR-NNNN".
 | [0012](0012-launcher-self-update-on-request.md) | The launcher updates itself on request, without Sakura | Accepted |
 | [0013](0013-battery-phase-and-drain.md) | Battery icon: phase and drain rate from a measured curve | Accepted |
 | [0014](0014-sakura-files-on-the-sd-card.md) | Files Sakura makes go under /files_sakura, never with a reused name | Accepted |
-| [0015](0015-g0-single-click-screen-off.md) | G0 single click turns the screen off; one hook in both main loops | Accepted |
+| [0015](0015-screen-off-mode-and-g0.md) | Screen-off mode as its own module; G0 and a hook in both main loops invoke it | Accepted |
 
 ## Writing a new one
 
