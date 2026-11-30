@@ -38,6 +38,16 @@ meant to prevent.
   secrets in plain text in memory, the key changes, and it saves them again
   (or in plain text when the passphrase is removed). After an unlock each
   owner reads its secrets again. A new kind of secret is added there.
+- **No power cut or failed save may lose a secret.** A change writes the new
+  key's file (`passphrase.next.json`) and the new key (flash, `nkey`) before
+  any owner saves with it; until every owner has saved and the change is
+  committed, decrypting accepts the old or the new key, and a change cut
+  short is finished at the next boot (`secrets::resume()`). Removal saves
+  everything in plain text first and deletes the key and its file only after
+  that worked. A save that would need encryption and cannot encrypt writes
+  nothing, rather than plain text. Settings files are replaced through a
+  `.tmp` copy, which is moved into place, never truncated, if a cut left
+  only it. A file that is there but cannot be read is never overwritten.
 - **Wi-Fi:** passwords are written as `"password_enc"`. A plain `"password"`
   typed into `wifi.json` on a computer is encrypted on the next save. A
   network whose password cannot be read yet is listed as "(locked)", skipped

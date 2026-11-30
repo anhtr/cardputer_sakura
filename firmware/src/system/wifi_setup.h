@@ -53,8 +53,10 @@ bool isOn();
 // memory, save them again with the current key (or plain without one), and
 // read them again after an unlock or a fresh start. Networks whose password
 // cannot be read yet are listed as locked and skipped when connecting.
-void holdSecrets();
-void storeSecrets();
+// hold and store return false on failure (file unreadable, no card,
+// encryption failed); the passphrase change then keeps the old key.
+bool holdSecrets();
+bool storeSecrets();
 void reloadSecrets();
 
 }  // namespace wifi_setup

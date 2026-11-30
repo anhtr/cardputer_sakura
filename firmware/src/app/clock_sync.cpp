@@ -7,9 +7,9 @@
 namespace clock_sync {
 
 namespace {
-volatile bool s_synced = false;
+volatile uint32_t s_syncs = 0;
 
-void onSync(struct timeval *) { s_synced = true; }  // runs in the network task
+void onSync(struct timeval *) { s_syncs = s_syncs + 1; }  // runs in the network task
 }  // namespace
 
 void begin() {
@@ -17,7 +17,9 @@ void begin() {
     configTime(0, 0, "pool.ntp.org", "time.google.com");
 }
 
-bool syncedThisBoot() { return s_synced; }
+bool syncedThisBoot() { return s_syncs > 0; }
+
+uint32_t syncCount() { return s_syncs; }
 
 void resync() {
     if (esp_sntp_enabled()) esp_sntp_restart();

@@ -39,8 +39,17 @@ bool decrypt(const std::string &env, std::string &out);
 
 bool isEncrypted(const std::string &s);
 
-// The "Device passphrase" settings screen: set, unlock, change, remove,
-// lock this device, or start over after forgetting it.
+// Whether owners should encrypt what they save now: true when Unlocked,
+// except while the passphrase is being removed (then they save plain text).
+bool encryptOnSave();
+
+// Finishes a passphrase change that a power cut or a failed save left half
+// done (both keys are kept until then). Call once at boot, after the SD card
+// is mounted and before Wi-Fi starts. Quick: no key derivation.
+void resume();
+
+// The "Device passphrase" settings screen: set, unlock, change, remove, or
+// start over after forgetting it.
 void settings();
 
 // Asks for the passphrase and unlocks (used where a locked secret is

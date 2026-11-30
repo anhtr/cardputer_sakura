@@ -4,6 +4,7 @@
 // The fuller timekeeping module (time zone, last known time in flash) is
 // issue #16; it can absorb this file.
 #pragma once
+#include <stdint.h>
 
 namespace clock_sync {
 
@@ -12,6 +13,10 @@ void begin();
 
 // True once SNTP has set the clock since this boot.
 bool syncedThisBoot();
+
+// How many times SNTP has set the clock since boot. Goes up by one per sync,
+// so a caller can tell whether a sync happened since it last looked.
+uint32_t syncCount();
 
 // Asks SNTP to sync again now (after Wi-Fi reconnects), instead of waiting
 // for its hourly poll.

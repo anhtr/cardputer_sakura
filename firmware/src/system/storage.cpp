@@ -40,10 +40,25 @@ bool makeDirs(const char *sdPath) {
 }
 
 namespace {
-bool readFile(const String &path, std::string &out) {
-    File f = SD.open(path, FILE_READ);
-    if (!f) return false;
+
+// A power cut between "remove the old file" and "rename .tmp" leaves only
+// the .tmp, which is complete: move it into place.
+void promoteTmp(const String &path) {
+    String tmp = path + ".tmp";
+    if (!SD.exists(path) && SD.exists(tmp)) SD.rename(tmp, path);
+}
+
+}  // namespace
+
+ReadResult readText(const char *sdPath, std::string &out) {
     out.clear();
+    if (!mount()) return ReadResult::Missing;
+    String path(sdPath);
+    promoteTmp(path);
+    if (!SD.exists(path)) return ReadResult::Missing;
+    File f = SD.open(path, FILE_READ);
+    if (!f) return ReadResult::Error;
+    size_t size = f.size();
     char buf[128];
     while (f.available()) {
         int n = f.read((uint8_t *)buf, sizeof(buf));
@@ -51,13 +66,11 @@ bool readFile(const String &path, std::string &out) {
         out.append(buf, n);
     }
     f.close();
-    return true;
-}
-}  // namespace
-
-bool readText(const char *sdPath, std::string &out) {
-    if (!mount()) return false;
-    return readFile(sdPath, out) || readFile(String(sdPath) + ".tmp", out);
+    if (out.size() != size) {
+        out.clear();
+        return ReadResult::Error;
+    }
+    return ReadResult::Ok;
 }
 
 bool writeText(const char *sdPath, const std::string &text) {
@@ -65,6 +78,7 @@ bool writeText(const char *sdPath, const std::string &text) {
     String path(sdPath), tmp = path + ".tmp";
     int slash = path.lastIndexOf('/');
     if (slash > 0) makeDirs(path.substring(0, slash).c_str());
+    promoteTmp(path);  // never truncate the only good copy
     File f = SD.open(tmp, FILE_WRITE);
     if (!f) return false;
     size_t written = f.write((const uint8_t *)text.data(), text.size());
@@ -73,8 +87,19 @@ bool writeText(const char *sdPath, const std::string &text) {
         SD.remove(tmp);
         return false;
     }
-    SD.remove(path);
+    if (SD.exists(path) && !SD.remove(path)) {
+        SD.remove(tmp);
+        return false;
+    }
     return SD.rename(tmp, path);
+}
+
+bool removeText(const char *sdPath) {
+    if (!mount()) return false;
+    String path(sdPath), tmp = path + ".tmp";
+    if (SD.exists(path)) SD.remove(path);
+    if (SD.exists(tmp)) SD.remove(tmp);
+    return !SD.exists(path) && !SD.exists(tmp);
 }
 
 }  // namespace storage

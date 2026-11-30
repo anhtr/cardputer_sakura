@@ -218,6 +218,13 @@ bool tick() {
                 return false;
             }
         }
+        // Wi-Fi was turned off meanwhile (an app that needs none ran): start
+        // it again and give it the full wait.
+        if (!wifi_setup::isOn()) {
+            wifi_setup::start();
+            s_waitStartMs = millis();
+            return false;
+        }
         if (millis() - s_waitStartMs < cfg::kUpdateWifiWaitMs) return false;
         s_waiting = false;
         scheduleIn(cfg::kUpdateRetryMs);

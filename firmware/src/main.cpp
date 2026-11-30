@@ -16,6 +16,7 @@
 #include "system/boot_guard.h"
 #include "system/config.h"
 #include "system/launcher_link.h"
+#include "system/secrets.h"
 #include "system/storage.h"
 #include "system/ui.h"
 #include "system/updater.h"
@@ -82,6 +83,7 @@ void setup() {
     // it. With no saved network, carry on offline: networks are added in
     // Settings > Wi-Fi settings. Never block here, or the boot guard would
     // roll a fresh build back.
+    secrets::resume();  // a passphrase change cut short finishes first
     wifi_setup::start();
 
     app_setup();

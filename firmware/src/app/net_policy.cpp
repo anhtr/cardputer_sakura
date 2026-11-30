@@ -27,6 +27,7 @@ bool s_onDemand          = false;
 State s_last             = State::Off;
 uint32_t s_onSince       = 0;  // when it last went from off (or dropped) to connecting
 uint32_t s_connectedSince = 0;
+uint32_t s_syncsAtConnect = 0;  // clock_sync::syncCount() when this connection came up
 
 // Notes state changes. Returns true if the state changed since last time.
 bool observe() {
@@ -37,6 +38,7 @@ bool observe() {
     if (st == State::Connected) {
         if (s_last == State::Off) s_onSince = now;
         s_connectedSince = now;
+        s_syncsAtConnect = clock_sync::syncCount();
         // SNTP polls hourly; ask it to sync now that Wi-Fi is back.
         if (clock_sync::syncedThisBoot()) clock_sync::resync();
     }
@@ -44,13 +46,17 @@ bool observe() {
     return true;
 }
 
-// Keep Wi-Fi on a while for the clock, if it has not been set this boot.
+// Keep Wi-Fi on a while for the clock: on every connection until SNTP has
+// answered on it (or kClockAfterConnectMs), and before the first sync of
+// this boot also while connecting (up to kClockConnectMs).
 bool holdForClock() {
-    if (clock_sync::syncedThisBoot()) return false;
     uint32_t now = millis();
     switch (s_last) {
-        case State::Connected: return now - s_connectedSince < kClockAfterConnectMs;
-        case State::Connecting: return now - s_onSince < kClockConnectMs;
+        case State::Connected:
+            return clock_sync::syncCount() == s_syncsAtConnect &&
+                   now - s_connectedSince < kClockAfterConnectMs;
+        case State::Connecting:
+            return !clock_sync::syncedThisBoot() && now - s_onSince < kClockConnectMs;
         default: return false;
     }
 }

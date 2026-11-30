@@ -27,13 +27,15 @@ constexpr uint32_t kJoinMs = 20000;  // not connected this long: scan again (2+ 
 std::vector<wifi_list::Network> s_list;
 bool s_loaded      = false;
 bool s_loadedNoSd  = false;  // loaded without a card: load again once there is one
-bool s_fileBad     = false;  // wifi.json exists but could not be read
+bool s_fileBad     = false;  // wifi.json read but not valid JSON: set aside before saving
+bool s_readError   = false;  // wifi.json there but could not be read: never overwrite it
 
 enum class Phase { Idle, Scanning, Joining };
 bool s_begun      = false;  // start() or a join since the radio was last off
 Phase s_phase     = Phase::Idle;
 uint32_t s_phaseMs = 0;
 uint32_t s_lastOkMs = 0;
+std::string s_joinSsid;  // the network the last join asked for
 
 // ------------------------------------------------------------ the list ---
 
@@ -51,27 +53,38 @@ int usableCount() {
 }
 
 // Fills in passEnc from pass before saving: encrypted with the device
-// passphrase when it is set and unlocked (ADR 0019), else plain. Locked
-// entries (password unknown) keep the encrypted text they had.
-void sealPasswords() {
-    bool encrypt = secrets::state() == secrets::State::Unlocked;
+// passphrase when it is set (ADR 0019), else plain. Locked entries
+// (password unknown) keep the encrypted text they had. False if a password
+// must be encrypted and that failed: then nothing may be written, rather
+// than a plain-text password.
+bool sealPasswords() {
+    bool encrypt = secrets::encryptOnSave();
     for (auto &n : s_list) {
         if (n.locked) continue;
+        if (!encrypt) {
+            n.passEnc.clear();
+            continue;
+        }
         std::string env;
-        n.passEnc = encrypt && secrets::encrypt(n.pass, env) ? env : std::string();
+        if (!secrets::encrypt(n.pass, env)) return false;
+        n.passEnc = env;
     }
+    return true;
 }
 
 // Writes the list to the card (storage::writeText swaps in a temporary
-// file, so a power cut never leaves half a file). False if there is no card.
+// file, so a power cut never leaves half a file). False if nothing was
+// written: no card, the existing file could not be read or set aside, or
+// encryption failed.
 bool persist() {
-    if (!storage::mount()) return false;
+    if (!storage::mount() || s_readError) return false;
     if (s_fileBad && SD.exists(kFile)) {
-        // Keep a file we could not read (hand-edited?) instead of overwriting it.
-        SD.rename(kFile, sakura_files::freshName("/files_sakura/configs/wifi_unreadable", ".json"));
+        // Keep a file we could not parse (hand-edited?) instead of overwriting it.
+        if (!SD.rename(kFile, sakura_files::freshName("/files_sakura/configs/wifi_unreadable", ".json")))
+            return false;
         s_fileBad = false;
     }
-    sealPasswords();
+    if (!sealPasswords()) return false;
     return storage::writeText(kFile, wifi_list::serialize(s_list));
 }
 
@@ -96,15 +109,21 @@ void writeFlash(const wifi_list::Network &n) {
 
 void load() {
     s_list.clear();
-    s_fileBad  = false;
-    bool sd    = storage::mount();
+    s_fileBad    = false;
+    s_readError  = false;
+    bool sd      = storage::mount();
     s_loadedNoSd = !sd;
-    bool resave = false;
+    bool resave  = false;
     if (sd) {
         std::string text;
-        if (storage::readText(kFile, text) && !wifi_list::parse(text, s_list)) {
-            s_fileBad = SD.exists(kFile);
-            Serial.println("[wifi] wifi.json could not be read; kept as it is");
+        storage::ReadResult r = storage::readText(kFile, text);
+        if (r == storage::ReadResult::Error) {
+            s_readError = true;  // leave the file alone; load() tries again later
+            Serial.println("[wifi] wifi.json could not be read; not touching it");
+        } else if (r == storage::ReadResult::Ok && !wifi_list::parse(text, s_list)) {
+            s_list.clear();
+            s_fileBad = true;
+            Serial.println("[wifi] wifi.json is not valid; it is kept aside on the next save");
         }
     }
     bool unlocked = secrets::state() == secrets::State::Unlocked;
@@ -129,7 +148,7 @@ void load() {
 }
 
 void ensureLoaded() {
-    if (!s_loaded || (s_loadedNoSd && storage::mounted())) load();
+    if (!s_loaded || s_readError || (s_loadedNoSd && storage::mounted())) load();
 }
 
 // --------------------------------------------------------- connecting ---
@@ -142,6 +161,7 @@ void radioOn() {
 void join(const wifi_list::Network &n) {
     radioOn();
     WiFi.begin(n.ssid.c_str(), n.pass.c_str());
+    s_joinSsid = n.ssid;
     s_begun   = true;
     s_phase   = Phase::Joining;
     s_phaseMs = millis();
@@ -249,9 +269,15 @@ bool pickNetwork(String &ssidOut) {
 // Saves a network the user added. Says so if there is no card to keep it on.
 void saveNetwork(const wifi_list::Network &n, bool joined) {
     wifi_list::upsert(s_list, n);
-    bool onCard = persist();
-    if (joined || !onCard) writeFlash(n);
-    if (!onCard) {
+    bool card  = storage::mount();
+    bool saved = card && persist();
+    if (joined || !card) writeFlash(n);
+    if (card && !saved) {
+        ui::screen("Wi-Fi");
+        ui::line(0, "Could not save to the SD card.", TFT_RED);
+        ui::line(1, "It is kept until power off.", TFT_RED);
+        ui::waitForKey(4000);
+    } else if (!card) {
         ui::screen("Wi-Fi");
         ui::line(0, "No SD card: saved in flash only.", TFT_YELLOW);
         ui::line(1, "Flash keeps one network.", TFT_YELLOW);
@@ -293,7 +319,12 @@ void forgetNetwork(int k) {
     while (!ui::pollKey()) delay(10);
     if (!M5Cardputer.Keyboard.keysState().enter) return;
     wifi_list::remove(s_list, ssid);
-    persist();
+    if (storage::mount() && !persist()) {
+        ui::screen("Wi-Fi");
+        ui::line(0, "Could not save to the SD card:", TFT_RED);
+        ui::line(1, "it comes back after power off.", TFT_RED);
+        ui::waitForKey(4000);
+    }
     wifi_list::Network last;
     readFlash(last);
     if (last.ssid == ssid) {  // or load() would bring it back
@@ -302,7 +333,9 @@ void forgetNetwork(int k) {
         p.clear();
         p.end();
     }
-    if (isConnected() && WiFi.SSID() == ssid.c_str()) off();
+    // Connected to it, or still trying to join it: stop.
+    bool joining = s_begun && s_phase == Phase::Joining && s_joinSsid == ssid;
+    if (joining || (isConnected() && WiFi.SSID() == ssid.c_str())) off();
 }
 
 void drawSettings(int sel, int scroll) {
@@ -342,10 +375,11 @@ bool hasSaved() {
     return firstUsable() >= 0;
 }
 
-void holdSecrets() { ensureLoaded(); }
-void storeSecrets() {
-    if (s_loaded) persist();
+bool holdSecrets() {
+    ensureLoaded();
+    return !s_readError;  // a file we could not read cannot be re-encrypted
 }
+bool storeSecrets() { return persist(); }
 void reloadSecrets() { load(); }
 
 bool isOn() { return WiFi.getMode() != WIFI_OFF; }
