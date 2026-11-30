@@ -9,6 +9,7 @@
 #include <WiFi.h>
 
 #include "../app/battery.h"
+#include "../app/sakura_files.h"
 #include "../system/app_sync.h"
 #include "../system/boot_guard.h"
 #include "../system/config.h"
@@ -270,15 +271,47 @@ int l_get(lua_State *L) {
 }
 
 // --------------------------------------------------------------- storage ---
-// Files in the app's own folder, for saving data. Names like "notes.txt" or
-// "saves/slot1.txt"; ".." and absolute paths are refused.
+// Files for the app's own data, in /files_sakura/apps/<app>/ (ADR 0014), apart
+// from its code in /apps/<app>/, which app sync replaces. Names like
+// "notes.txt" or "saves/slot1.txt"; ".." and absolute paths are refused.
+//
+// Apps used to keep their data next to their code. The first time an app
+// touches such a file it is moved over, so nothing is lost. Code files
+// (*.lua, *.luac, title.txt, version.txt) are never moved.
+
+String dataDirC() {
+    return String(storage::kMount) + sakura_files::appDir(lua_host::appFolder());
+}
+
+bool isCodeFile(const String &name) {
+    return name.endsWith(".lua") || name.endsWith(".luac") || name == "title.txt" ||
+           name == "version.txt";
+}
+
+bool fileExists(const String &path) {
+    FILE *f = fopen(path.c_str(), "rb");
+    if (f) fclose(f);
+    return f != nullptr;
+}
+
+void makeParent(const String &path) {
+    int slash    = path.lastIndexOf('/');
+    String sdDir = path.substring(strlen(storage::kMount), slash);  // Arduino SD path
+    storage::makeDirs(sdDir.c_str());
+}
 
 String dataPath(lua_State *L, int idx) {
     String name = luaL_checkstring(L, idx);
     if (name.length() == 0 || name[0] == '/' || name.indexOf("..") >= 0) {
         luaL_argerror(L, idx, "file name must be relative to the app folder");
     }
-    return lua_host::appDir() + "/" + name;
+    String path = dataDirC() + "/" + name;
+    String old  = lua_host::appDir() + "/" + name;
+    if (!isCodeFile(name) && !fileExists(path) && fileExists(old)) {
+        makeParent(path);
+        rename(old.c_str(), path.c_str());
+    }
+    return path;
 }
 
 int l_read(lua_State *L) {
@@ -302,9 +335,7 @@ int writeMode(lua_State *L, const char *mode) {
     String path = dataPath(L, 1);
     size_t len;
     const char *data = luaL_checklstring(L, 2, &len);
-    int slash        = path.lastIndexOf('/');
-    String sdDir     = path.substring(strlen(storage::kMount), slash);  // Arduino SD path
-    storage::makeDirs(sdDir.c_str());
+    makeParent(path);
     FILE *f = fopen(path.c_str(), mode);
     bool ok = f && fwrite(data, 1, len, f) == len;
     if (f) ok = (fclose(f) == 0) && ok;
@@ -316,10 +347,7 @@ int l_write(lua_State *L) { return writeMode(L, "wb"); }
 int l_append(lua_State *L) { return writeMode(L, "ab"); }
 
 int l_exists(lua_State *L) {
-    String path = dataPath(L, 1);
-    FILE *f     = fopen(path.c_str(), "rb");
-    if (f) fclose(f);
-    lua_pushboolean(L, f != nullptr);
+    lua_pushboolean(L, fileExists(dataPath(L, 1)));
     return 1;
 }
 
@@ -359,6 +387,21 @@ int l_battery(lua_State *L) {
 // Raw battery voltage in millivolts (one ADC reading, not averaged).
 int l_batteryMv(lua_State *L) {
     lua_pushinteger(L, battery::lastRawMv());
+    return 1;
+}
+
+// "2026-11-29T01:01:00Z", or nil if the clock was not set.
+int l_utc(lua_State *L) {
+    time_t t = time(nullptr);
+    if (t < 1700000000) {
+        lua_pushnil(L);
+        return 1;
+    }
+    struct tm tm;
+    gmtime_r(&t, &tm);
+    char buf[24];
+    strftime(buf, sizeof(buf), "%Y-%m-%dT%H:%M:%SZ", &tm);
+    lua_pushstring(L, buf);
     return 1;
 }
 
@@ -440,7 +483,7 @@ void registerAll(lua_State *L) {
     static const luaL_Reg sys[] = {
         {"millis", l_millis}, {"sleep", l_sleep},   {"exit", l_exit},
         {"battery", l_battery}, {"battery_mv", l_batteryMv}, {"memory", l_memory},
-        {nullptr, nullptr}};
+        {"utc", l_utc}, {nullptr, nullptr}};
     newLib(L, "sys", sys);
     setIntField(L, "sys", "version", FW_VERSION);
     setStrField(L, "sys", "version_name", FW_VERSION_NAME);
@@ -450,6 +493,8 @@ void registerAll(lua_State *L) {
     }
     setStrField(L, "sys", "app", lua_host::appFolder().c_str());
     setStrField(L, "sys", "app_dir", lua_host::appDir().c_str());
+    setStrField(L, "sys", "data_dir", dataDirC().c_str());
+    setIntField(L, "sys", "boot", sakura_files::bootNumber());
 
     static const luaL_Reg os[] = {{"clock", l_osClock}, {"time", l_osTime}, {nullptr, nullptr}};
     newLib(L, "os", os);

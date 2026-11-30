@@ -45,8 +45,8 @@ int main() {
             d.read(now, avg + a - b);
             now += 10;
         }
-        printf("%d %d %d %d %d\n", minute, d.percent(), (int)d.phase, d.charging ? 1 : 0,
-               (int)d.mv);
+        printf("%d %d %d %d %d %d %d\n", minute, d.percent(), (int)d.phase, d.charging ? 1 : 0,
+               (int)d.mv, d.drainLevel, (int)(d.drainPctH * 10));
     }
 }
 """
@@ -54,27 +54,36 @@ int main() {
 HIGH, MID, LOW = 1, 2, 3
 
 
+def build(tmp):
+    src = os.path.join(tmp, "t.cpp")
+    exe = os.path.join(tmp, "t")
+    with open(src, "w") as f:
+        f.write(PROGRAM)
+    subprocess.run([CXX, "-std=c++11", "-O2", "-I",
+                    os.path.join(ROOT, "firmware", "src", "app"), src, "-o", exe], check=True)
+    return exe
+
+
+def replay(exe, rows):
+    """rows: (minute, avg, lo, hi) tuples. Returns {minute: Row}."""
+    data = "".join("%d,%d,%d,%d,0,1\n" % r for r in rows)
+    out = subprocess.run([exe], input=data, check=True, capture_output=True, text=True).stdout
+    result = {}
+    for line in out.splitlines():
+        m, pct, phase, charging, mv, level, rate10 = map(int, line.split())
+        result[m] = (pct, phase, charging, mv, level, rate10 / 10)
+    return result
+
+
 @unittest.skipUnless(CXX, "no C++ compiler")
 class RecordedRun(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
-        src = os.path.join(cls.tmp.name, "t.cpp")
-        exe = os.path.join(cls.tmp.name, "t")
-        with open(src, "w") as f:
-            f.write(PROGRAM)
-        subprocess.run([CXX, "-std=c++11", "-O2", "-I",
-                        os.path.join(ROOT, "firmware", "src", "app"), src, "-o", exe],
-                       check=True)
+        cls.exe = build(cls.tmp.name)
         with open(LOG) as f:
-            rows = list(csv.reader(f))[1:]
-        data = "".join(",".join(r) + "\n" for r in rows if r)
-        out = subprocess.run([exe], input=data, check=True, capture_output=True,
-                             text=True).stdout
-        cls.rows = {}
-        for line in out.splitlines():
-            m, pct, phase, charging, mv = map(int, line.split())
-            cls.rows[m] = (pct, phase, charging, mv)
+            rows = [r for r in list(csv.reader(f))[1:] if r]
+        cls.rows = replay(cls.exe, [tuple(map(int, r[:4])) for r in rows])
 
     @classmethod
     def tearDownClass(cls):
@@ -86,14 +95,14 @@ class RecordedRun(unittest.TestCase):
     def test_percent_matches_charge_left(self):
         # On a steady load, the share of the run still to go is the charge left.
         worst = 0
-        for m, (pct, _, _, _) in self.discharge():
+        for m, (pct, *_) in self.discharge():
             truth = 100 * (END - m) / (END - UNPLUG)
             worst = max(worst, abs(pct - truth))
         self.assertLessEqual(worst, 4, "percent strays from the measured charge left")
 
     def test_percent_never_goes_up_on_battery(self):
         last = 101
-        for m, (pct, _, _, _) in self.discharge():
+        for m, (pct, *_) in self.discharge():
             self.assertLessEqual(pct, last, "percent rose at minute %d" % m)
             last = pct
 
@@ -103,23 +112,86 @@ class RecordedRun(unittest.TestCase):
 
     def test_phases_go_high_mid_low_once(self):
         seq = []
-        for _, (_, phase, _, _) in self.discharge():
+        for _, (_, phase, *_) in self.discharge():
             if not seq or seq[-1] != phase:
                 seq.append(phase)
         self.assertEqual(seq, [HIGH, MID, LOW])
 
     def test_low_leaves_about_two_hours(self):
-        first_low = next(m for m, (_, phase, _, _) in self.discharge() if phase == LOW)
+        first_low = next(m for m, (_, phase, *_) in self.discharge() if phase == LOW)
         hours_left = (END - first_low) / 60
         self.assertGreater(hours_left, 1.5)
         self.assertLess(hours_left, 2.5)
 
     def test_charging_seen_then_unplug_seen(self):
         self.assertEqual(self.rows[200][2], 1, "charging not detected before unplug")
-        unplug_seen = next(m for m, (_, _, charging, _) in self.discharge(206) if not charging)
+        unplug_seen = next(m for m, (_, _, charging, *_) in self.discharge(206) if not charging)
         self.assertLessEqual(unplug_seen, 220, "unplug detected too late")
-        for m, (_, _, charging, _) in self.discharge(unplug_seen):
+        for m, (_, _, charging, *_) in self.discharge(unplug_seen):
             self.assertEqual(charging, 0, "charging guessed at minute %d on battery" % m)
+
+    def test_drain_not_known_while_charging_or_just_unplugged(self):
+        for m in range(1, 212):  # charging, then the 5 minutes after unplug
+            self.assertEqual(self.rows[m][4], 0, "drain shown at minute %d" % m)
+
+    def test_drain_known_after_half_an_hour(self):
+        known = [m for m, r in self.discharge(206) if r[4]]
+        self.assertTrue(known, "drain never known")
+        self.assertLessEqual(known[0], 206 + 5 + 32)
+
+    def test_drain_matches_the_run(self):
+        # The run drained 100% in 877 minutes: 6.8 %/h, the medium level.
+        rates = [r[5] for m, r in self.discharge(250) if m <= 1070]
+        self.assertTrue(all(r >= 0 for r in rates), "drain unknown mid-run")
+        rates.sort()
+        n = len(rates)
+        self.assertGreater(rates[n // 20], 5.0)
+        self.assertLess(rates[-n // 20], 9.5)
+        levels = [r[4] for m, r in self.discharge(250) if m <= 1070]
+        self.assertGreaterEqual(levels.count(2) / len(levels), 0.95)
+
+    def test_steady_run_never_restarts_the_fit(self):
+        seen = False
+        for m, r in self.discharge(212):
+            if m > 1072:
+                break  # the last minutes fall too fast for a straight line
+            if r[4]:
+                seen = True
+            elif seen:
+                self.fail("drain went back to unknown at minute %d" % m)
+
+
+@unittest.skipUnless(CXX, "no C++ compiler")
+class LoadStep(unittest.TestCase):
+    """A made-up run: 1 mV a minute down the upper slope (about 7 %/h), then
+    at minute 120 a heavier load makes the voltage sag 40 mV at once."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        exe = build(cls.tmp.name)
+        rows = []
+        for m in range(1, 241):
+            v = 3950 - m - (40 if m >= 120 else 0)
+            rows.append((m, v, v - 15, v + 15))
+        cls.rows = replay(exe, rows)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def test_step_restarts_the_fit(self):
+        self.assertTrue(self.rows[118][4], "drain not known before the step")
+        self.assertTrue(any(self.rows[m][4] == 0 for m in range(120, 124)),
+                        "the step was not seen")
+
+    def test_no_burst_of_high_drain(self):
+        for m in range(100, 241):
+            self.assertNotEqual(self.rows[m][4], 3, "high drain shown at minute %d" % m)
+
+    def test_known_again_half_an_hour_later(self):
+        self.assertTrue(self.rows[155][4])
+        self.assertEqual(self.rows[240][4], 2)
 
 
 if __name__ == "__main__":

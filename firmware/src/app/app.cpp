@@ -42,17 +42,55 @@ int s_aboutScroll   = 0;
 std::vector<std::pair<String, String>> s_aboutRows;  // label, version
 
 // ---------------------------------------------------------------- battery ---
-// Battery icon at the right end of the title bar. The measuring happens in a
-// background task (battery.cpp); this only draws its state. The percentage
-// comes from this device's measured discharge curve (battery_detect.h); the
-// color says which part of the curve it is on:
-//   green: above 50%   yellow: 50% to 15%   red: below 15%, plug in soon
-//   yellow bolt: charging (guessed)   grey, crossed out, "USB": switched off
-// Press 'b' on the home screen to show the measured voltage instead.
+// Battery icon at the right end of the title bar, in a 20x20 square (mockups
+// in docs/mockups/). The measuring happens in a background task
+// (battery.cpp); this only draws its state.
+//   Upright battery filled with the phase color, its letter inside:
+//     H green: above 50%   M yellow: 50% to 15%   L red: below 15%, plug in
+//   Right of it, the drain, in three fixed slots filled from the top:
+//     one arrow low, two medium, three high; three circles: not known yet
+//   White outline with a yellow bolt: charging (guessed; no phase, since the
+//   voltage reads high while charging). Grey with a red X: battery switched
+//   off, running on USB. Grey with "?": no reading yet.
+// Press 'b' on the home screen to also show the voltage and the drain rate.
 constexpr uint32_t kBattDrawMs = 10000;
 uint32_t s_battDrawn   = 0;
 uint32_t s_battVersion = 0;
 bool s_battShowVolts   = false;
+
+// The battery outline or fill: a 5x2 cap on a 11x16 body, corners cut, all
+// inside the square with a 1 px margin top and bottom.
+void drawBatteryShape(int x, int y, uint16_t color, bool filled) {
+    auto &D = M5Cardputer.Display;
+    D.fillRect(x + 3, y + 1, 5, 2, color);
+    if (filled) D.fillRect(x, y + 3, 11, 16, color);
+    else D.drawRect(x, y + 3, 11, 16, color);
+    D.drawPixel(x, y + 3, TFT_NAVY);
+    D.drawPixel(x + 10, y + 3, TFT_NAVY);
+    D.drawPixel(x, y + 18, TFT_NAVY);
+    D.drawPixel(x + 10, y + 18, TFT_NAVY);
+}
+
+void drawBatteryLetter(int x, int y, const char *letter, uint16_t color, uint16_t bg) {
+    auto &D = M5Cardputer.Display;
+    D.setFont(&fonts::Font0);  // 5x7 glyphs
+    D.setTextDatum(top_left);
+    D.setTextColor(color, bg);
+    D.drawString(letter, x + 3, y + 7);
+}
+
+// Drain column: slots at y+2, y+8, y+14, each 4 px tall, 7 px wide.
+void drawDrain(int x, int y, int level, uint16_t dotColor) {
+    auto &D = M5Cardputer.Display;
+    for (int i = 0; i < 3; i++) {
+        int ty = y + 2 + i * 6;
+        if (level == 0) {
+            D.fillCircle(x + 16, ty + 2, 2, dotColor);
+        } else if (i < level) {
+            D.fillTriangle(x + 13, ty, x + 19, ty, x + 16, ty + 3, TFT_WHITE);
+        }
+    }
+}
 
 void drawBattery() {
     auto &D = M5Cardputer.Display;
@@ -62,42 +100,45 @@ void drawBattery() {
     battery::State st = battery::state();
     s_battVersion     = st.version;
 
-    constexpr int bw = 20, bh = 10;
-    int bx = D.width() - bw - 6, by = (kH - bh) / 2;
-    D.setFont(&fonts::Font2);
-    D.setTextDatum(middle_right);
-
+    const int x = D.width() - 20 - 4, y = 0;  // the 20x20 square
     if (st.noBatt) {
-        D.drawRect(bx, by, bw, bh, TFT_DARKGREY);
-        D.fillRect(bx + bw, by + 3, 2, bh - 6, TFT_DARKGREY);
-        D.drawLine(bx + 6, by + 1, bx + 13, by + 8, TFT_RED);
-        D.drawLine(bx + 6, by + 8, bx + 13, by + 1, TFT_RED);
-        D.setTextColor(TFT_WHITE, TFT_NAVY);
-        D.drawString("USB", bx - 4, kH / 2);
-    } else if (st.mv > 0) {
+        drawBatteryShape(x, y, TFT_DARKGREY, false);
+        D.drawLine(x + 2, y + 7, x + 8, y + 13, TFT_RED);
+        D.drawLine(x + 8, y + 7, x + 2, y + 13, TFT_RED);
+    } else if (st.mv <= 0) {
+        drawBatteryShape(x, y, TFT_DARKGREY, false);
+        drawBatteryLetter(x, y, "?", TFT_LIGHTGREY, TFT_NAVY);
+        drawDrain(x, y, 0, TFT_DARKGREY);
+    } else if (st.charging) {
+        drawBatteryShape(x, y, TFT_WHITE, false);
+        D.fillTriangle(x + 7, y + 6, x + 3, y + 10, x + 6, y + 10, TFT_YELLOW);
+        D.fillTriangle(x + 4, y + 10, x + 8, y + 10, x + 3, y + 15, TFT_YELLOW);
+    } else {
         uint16_t color = st.phase == battery::Phase::High ? TFT_GREEN
                        : st.phase == battery::Phase::Mid  ? TFT_YELLOW
                                                           : TFT_RED;
-        D.drawRect(bx, by, bw, bh, TFT_WHITE);
-        D.fillRect(bx + bw, by + 3, 2, bh - 6, TFT_WHITE);
-        if (st.charging) {
-            // A bolt instead of the fill: while charging, the voltage reads
-            // higher than the battery really is, so no level is shown.
-            D.fillTriangle(bx + 12, by + 1, bx + 6, by + 6, bx + 11, by + 6, TFT_YELLOW);
-            D.fillTriangle(bx + 9, by + 4, bx + 14, by + 4, bx + 8, by + 9, TFT_YELLOW);
-        } else {
-            int pct  = (st.percent + 2) / 5 * 5;
-            int fill = (bw - 4) * pct / 100;
-            if (pct > 0 && fill < 1) fill = 1;
-            D.fillRect(bx + 2, by + 2, fill, bh - 4, color);
-        }
-        char text[8];
-        if (s_battShowVolts) snprintf(text, sizeof(text), "%.2fV", st.mv / 1000.0f);
-        else if (st.charging) text[0] = 0;  // the bolt says it all
-        else snprintf(text, sizeof(text), "%d%%", st.percent);
-        D.setTextColor(s_battShowVolts ? TFT_WHITE : color, TFT_NAVY);
-        D.drawString(text, bx - 4, kH / 2);
+        const char *letter = st.phase == battery::Phase::High ? "H"
+                           : st.phase == battery::Phase::Mid  ? "M"
+                                                              : "L";
+        drawBatteryShape(x, y, color, true);
+        drawBatteryLetter(x, y, letter, st.phase == battery::Phase::Low ? TFT_WHITE : TFT_BLACK,
+                          color);
+        drawDrain(x, y, st.drainLevel, TFT_LIGHTGREY);
     }
+
+    if (s_battShowVolts && st.mv > 0) {
+        // Two small lines left of the square: voltage, then drain rate.
+        char volts[8], rate[10];
+        snprintf(volts, sizeof(volts), "%.2fV", st.mv / 1000.0f);
+        if (st.drainPctH >= 0) snprintf(rate, sizeof(rate), "%.1f%%/h", st.drainPctH);
+        else snprintf(rate, sizeof(rate), "--%%/h");
+        D.setFont(&fonts::Font0);
+        D.setTextDatum(top_right);
+        D.setTextColor(TFT_WHITE, TFT_NAVY);
+        D.drawString(volts, x - 3, 2);
+        D.drawString(rate, x - 3, 11);
+    }
+    D.setFont(&fonts::Font2);  // what the rest of the home screen uses
     D.setTextDatum(top_left);
 }
 
@@ -218,7 +259,8 @@ void draw() {
 void open(const Item &item) {
     switch (item.kind) {
         case Kind::App:
-            battery::setActivity(("app:" + item.folder).c_str());
+            battery::setActivity(("app:" + item.folder).c_str(),
+                                 app_sync::appVersion(item.folder).c_str());
             lua_host::run(item.folder);
             ui::begin();  // apps may change fonts and colors
             break;

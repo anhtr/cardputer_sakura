@@ -1,0 +1,42 @@
+// Where Sakura keeps the files it makes on the SD card (ADR 0014).
+//
+//   /files_sakura/logs/boot_count.txt         the boot counter (below)
+//   /files_sakura/logs/battery/               battery logs, one file per boot
+//   /files_sakura/apps/<app>/                 each app's own files
+//
+// Goal: no two files with the same name are ever made, so the folder can be
+// synced elsewhere and merged without losing anything. Files that are made
+// over and over (logs) carry the boot number, which only goes up, even
+// across a reflash (it is kept on the card as well as in flash).
+//
+// Not in here: the app code (/apps, replaced by app sync) and the firmware
+// files shared with the launcher (/sakura). Those are copies of what is on
+// GitHub, not data made on the device.
+#pragma once
+#include <Arduino.h>
+
+namespace sakura_files {
+
+// Arduino SD paths.
+constexpr const char *kRoot        = "/files_sakura";
+constexpr const char *kLogs        = "/files_sakura/logs";
+constexpr const char *kBatteryLogs = "/files_sakura/logs/battery";
+constexpr const char *kApps        = "/files_sakura/apps";
+constexpr const char *kBootCount   = "/files_sakura/logs/boot_count.txt";
+
+// Counts this boot. Call once, early, after the SD card is mounted.
+void countBoot();
+
+// This boot's number. If there was no card at boot, this checks the card the
+// first time it is called with one, so the number still goes past any boot
+// recorded there.
+uint32_t bootNumber();
+
+// The folder for an app's own files (an Arduino SD path).
+String appDir(const String &folder);
+
+// `base` + `ext` if no such file exists yet, else `base` + "_2" + `ext`, and
+// so on: never the name of a file that is already there.
+String freshName(const String &base, const char *ext);
+
+}  // namespace sakura_files

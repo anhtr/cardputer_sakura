@@ -101,9 +101,18 @@ with Lua patterns, e.g. `body:match('"temp":%s*(-?[%d.]+)')`.
 
 ## Storage (the app's own folder on the SD card)
 
-Names are relative to the app's folder: `"save.txt"`, `"levels/1.txt"`. `..` and
-absolute paths are refused. Note: re-syncing apps from GitHub overwrites files
-that also exist in the repo, so save data under names the repo does not use.
+Each app's data lives in its own folder, `/files_sakura/apps/<name>/` on the SD
+card, apart from its code in `/apps/<name>/`, so syncing apps never touches it.
+Names are relative to that folder: `"save.txt"`, `"levels/1.txt"`. `..` and
+absolute paths are refused.
+
+Data saved by older firmware sat next to the code; the first time an app reads,
+writes or checks such a file, it is moved to the data folder. Code files
+(`*.lua`, `*.luac`, `title.txt`, `version.txt`) are never moved.
+
+Everything under `/files_sakura` is meant to be synced elsewhere and merged, so
+never reuse a file name for different data. For files made over and over (logs,
+recordings), put `sys.boot` in the name: it only goes up. See ADR 0014.
 
 | Function | |
 |---|---|
@@ -112,7 +121,7 @@ that also exist in the repo, so save data under names the repo does not use.
 | `storage.append(name, text)` | Add to the end |
 | `storage.exists(name)` | Boolean |
 
-The standard `io` library also works with full paths like `"/sd/apps/x/file"`.
+The standard `io` library also works with full paths like `sys.data_dir .. "/file"`.
 
 ## System
 
@@ -127,7 +136,10 @@ The standard `io` library also works with full paths like `"/sd/apps/x/file"`.
 | `sys.version` | Firmware build code, a number like `261129001` (yymmddNNN); bigger is newer |
 | `sys.version_name` | Firmware version string, e.g. `"0.2.261129001"`. `nil` on older firmware |
 | `sys.app_version` | This app's version string, e.g. `"0.1.261129001"` (`"0.0.0"` if unknown). `nil` on older firmware |
-| `sys.app`, `sys.app_dir` | Folder name, and full path `/sd/apps/<name>` |
+| `sys.app`, `sys.app_dir` | Folder name, and full path of its code `/sd/apps/<name>` |
+| `sys.data_dir` | Full path of its data folder, `/sd/files_sakura/apps/<name>` (what `storage` uses). `nil` on older firmware |
+| `sys.boot` | Boot number: goes up by one every time the firmware starts, and never goes back, even after a reflash. `nil` on older firmware |
+| `sys.utc()` | The time as `"2026-11-29T01:01:00Z"` (UTC), or `nil` if the clock was not set. There is no clock chip: it is set from the internet once Wi-Fi connects. `nil` on older firmware |
 | `os.clock()`, `os.time()` | Seconds since boot; Unix time (only right if the clock was set) |
 | `print(...)` | Goes to the USB serial log |
 
