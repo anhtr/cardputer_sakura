@@ -6,9 +6,13 @@
 //   {
 //     "networks": [
 //       {"ssid": "Home", "password": "secret"},
-//       {"ssid": "Phone", "password": "hotspot"}
+//       {"ssid": "Phone", "password_enc": "v1:..."}
 //     ]
 //   }
+//
+// "password_enc" is the password encrypted with the device passphrase
+// (secrets.h, ADR 0019). A plain "password" typed on a computer is
+// encrypted the next time the device saves the file.
 //
 // Plain C++ (no Arduino), so tests/test_wifi_list.py runs it on the host.
 // The parser accepts any valid JSON with that shape: other keys and values
@@ -19,194 +23,46 @@
 #include <string>
 #include <vector>
 
+#include "json_lite.h"
+
 namespace wifi_list {
 
 struct Network {
     std::string ssid;
-    std::string pass;
+    std::string pass;     // in plain text, once known
+    std::string passEnc;  // "password_enc" as in the file (device passphrase, ADR 0019)
+    bool locked = false;  // passEnc could not be read (wrong or no key): pass unknown
 };
 
-namespace detail {
-
-struct Parser {
-    const std::string &s;
-    size_t i = 0;
-    explicit Parser(const std::string &text) : s(text) {}
-
-    void ws() {
-        while (i < s.size() && (s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r')) i++;
-    }
-    bool eat(char c) {
-        ws();
-        if (i < s.size() && s[i] == c) {
-            i++;
-            return true;
+// One {"ssid": ..., "password": ..., "password_enc": ...} object.
+inline bool readNetwork(json_lite::Parser &p, Network &n) {
+    if (!p.eat('{')) return false;
+    n = Network();
+    if (p.eat('}')) return true;
+    do {
+        std::string k;
+        if (!p.str(k) || !p.eat(':')) return false;
+        p.ws();
+        bool isStr = p.i < p.s.size() && p.s[p.i] == '"';
+        if (k == "ssid" && isStr) {
+            if (!p.str(n.ssid)) return false;
+        } else if (k == "password" && isStr) {
+            if (!p.str(n.pass)) return false;
+        } else if (k == "password_enc" && isStr) {
+            if (!p.str(n.passEnc)) return false;
+        } else if (!p.skip()) {
+            return false;
         }
-        return false;
-    }
-    static void utf8(std::string &out, uint32_t cp) {
-        if (cp < 0x80) {
-            out += (char)cp;
-        } else if (cp < 0x800) {
-            out += (char)(0xC0 | (cp >> 6));
-            out += (char)(0x80 | (cp & 0x3F));
-        } else if (cp < 0x10000) {
-            out += (char)(0xE0 | (cp >> 12));
-            out += (char)(0x80 | ((cp >> 6) & 0x3F));
-            out += (char)(0x80 | (cp & 0x3F));
-        } else {
-            out += (char)(0xF0 | (cp >> 18));
-            out += (char)(0x80 | ((cp >> 12) & 0x3F));
-            out += (char)(0x80 | ((cp >> 6) & 0x3F));
-            out += (char)(0x80 | (cp & 0x3F));
-        }
-    }
-    bool hex4(uint32_t &v) {
-        if (i + 4 > s.size()) return false;
-        v = 0;
-        for (int k = 0; k < 4; k++) {
-            char c = s[i++];
-            v <<= 4;
-            if (c >= '0' && c <= '9') v |= c - '0';
-            else if (c >= 'a' && c <= 'f') v |= c - 'a' + 10;
-            else if (c >= 'A' && c <= 'F') v |= c - 'A' + 10;
-            else return false;
-        }
-        return true;
-    }
-    bool str(std::string &out) {
-        if (!eat('"')) return false;
-        out.clear();
-        while (i < s.size()) {
-            char c = s[i++];
-            if (c == '"') return true;
-            if ((unsigned char)c < 0x20) return false;
-            if (c != '\\') {
-                out += c;
-                continue;
-            }
-            if (i >= s.size()) return false;
-            char e = s[i++];
-            switch (e) {
-                case '"': out += '"'; break;
-                case '\\': out += '\\'; break;
-                case '/': out += '/'; break;
-                case 'b': out += '\b'; break;
-                case 'f': out += '\f'; break;
-                case 'n': out += '\n'; break;
-                case 'r': out += '\r'; break;
-                case 't': out += '\t'; break;
-                case 'u': {
-                    uint32_t cp;
-                    if (!hex4(cp)) return false;
-                    if (cp >= 0xD800 && cp < 0xDC00) {  // surrogate pair
-                        uint32_t lo;
-                        if (i + 2 > s.size() || s[i] != '\\' || s[i + 1] != 'u') return false;
-                        i += 2;
-                        if (!hex4(lo) || lo < 0xDC00 || lo > 0xDFFF) return false;
-                        cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
-                    }
-                    utf8(out, cp);
-                    break;
-                }
-                default: return false;
-            }
-        }
-        return false;
-    }
-    bool word(const char *w) {
-        ws();
-        size_t n = 0;
-        while (w[n]) n++;
-        if (s.compare(i, n, w) != 0) return false;
-        i += n;
-        return true;
-    }
-    // Skips any JSON value.
-    bool skip(int depth = 0) {
-        if (depth > 32) return false;
-        ws();
-        if (i >= s.size()) return false;
-        char c = s[i];
-        if (c == '"') {
-            std::string t;
-            return str(t);
-        }
-        if (c == '{') {
-            i++;
-            if (eat('}')) return true;
-            do {
-                std::string k;
-                if (!str(k) || !eat(':') || !skip(depth + 1)) return false;
-            } while (eat(','));
-            return eat('}');
-        }
-        if (c == '[') {
-            i++;
-            if (eat(']')) return true;
-            do {
-                if (!skip(depth + 1)) return false;
-            } while (eat(','));
-            return eat(']');
-        }
-        if (word("true") || word("false") || word("null")) return true;
-        size_t start = i;
-        while (i < s.size() && (s[i] == '-' || s[i] == '+' || s[i] == '.' || s[i] == 'e' ||
-                                s[i] == 'E' || (s[i] >= '0' && s[i] <= '9')))
-            i++;
-        return i > start;
-    }
-    bool network(Network &n) {
-        if (!eat('{')) return false;
-        n = Network();
-        if (eat('}')) return true;
-        do {
-            std::string k;
-            if (!str(k) || !eat(':')) return false;
-            ws();
-            if (k == "ssid" && i < s.size() && s[i] == '"') {
-                if (!str(n.ssid)) return false;
-            } else if (k == "password" && i < s.size() && s[i] == '"') {
-                if (!str(n.pass)) return false;
-            } else if (!skip()) {
-                return false;
-            }
-        } while (eat(','));
-        return eat('}');
-    }
-};
-
-inline void quote(std::string &out, const std::string &v) {
-    static const char *hex = "0123456789abcdef";
-    out += '"';
-    for (unsigned char c : v) {
-        switch (c) {
-            case '"': out += "\\\""; break;
-            case '\\': out += "\\\\"; break;
-            case '\n': out += "\\n"; break;
-            case '\r': out += "\\r"; break;
-            case '\t': out += "\\t"; break;
-            default:
-                if (c < 0x20) {
-                    out += "\\u00";
-                    out += hex[c >> 4];
-                    out += hex[c & 15];
-                } else {
-                    out += (char)c;
-                }
-        }
-    }
-    out += '"';
+    } while (p.eat(','));
+    return p.eat('}');
 }
-
-}  // namespace detail
 
 // Reads the file's text into `out` (replacing it). Networks without an SSID
 // are dropped; a repeated SSID keeps its first entry. Returns false, leaving
 // `out` empty, if the text is not JSON of the shape above.
 inline bool parse(const std::string &text, std::vector<Network> &out) {
     out.clear();
-    detail::Parser p(text);
+    json_lite::Parser p(text);
     std::vector<Network> found;
     if (!p.eat('{')) return false;
     if (!p.eat('}')) {
@@ -218,7 +74,7 @@ inline bool parse(const std::string &text, std::vector<Network> &out) {
                 if (!p.eat(']')) {
                     do {
                         Network n;
-                        if (!p.network(n)) return false;
+                        if (!readNetwork(p, n)) return false;
                         bool dup = false;
                         for (auto &f : found) dup = dup || f.ssid == n.ssid;
                         if (!n.ssid.empty() && !dup) found.push_back(n);
@@ -242,9 +98,16 @@ inline std::string serialize(const std::vector<Network> &list) {
     std::string out = "{\n  \"networks\": [";
     for (size_t k = 0; k < list.size(); k++) {
         out += k ? ",\n    {\"ssid\": " : "\n    {\"ssid\": ";
-        detail::quote(out, list[k].ssid);
-        out += ", \"password\": ";
-        detail::quote(out, list[k].pass);
+        json_lite::quote(out, list[k].ssid);
+        // Encrypted if it has been (wifi_setup fills passEnc before saving
+        // when a device passphrase is set), else plain.
+        if (!list[k].passEnc.empty()) {
+            out += ", \"password_enc\": ";
+            json_lite::quote(out, list[k].passEnc);
+        } else {
+            out += ", \"password\": ";
+            json_lite::quote(out, list[k].pass);
+        }
         out += "}";
     }
     out += list.empty() ? "]\n}\n" : "\n  ]\n}\n";
@@ -266,8 +129,8 @@ inline bool upsert(std::vector<Network> &list, const Network &n) {
         list.push_back(n);
         return true;
     }
-    if (list[k].pass == n.pass) return false;
-    list[k].pass = n.pass;
+    if (list[k].pass == n.pass && !list[k].locked) return false;
+    list[k] = n;  // a newly typed password also unlocks a locked entry
     return true;
 }
 
@@ -279,14 +142,15 @@ inline bool remove(std::vector<Network> &list, const std::string &ssid) {
 }
 
 // Which saved network to join after a scan: the one with the strongest
-// signal among those seen. `seen` and `rssi` are the scan results (same
-// length). Returns an index into `list`, or -1 if none of them was seen.
+// signal among those seen (locked ones, whose password is unknown, are
+// skipped). `seen` and `rssi` are the scan results (same length). Returns an
+// index into `list`, or -1 if none of them was seen.
 inline int best(const std::vector<Network> &list, const std::vector<std::string> &seen,
                 const std::vector<int> &rssi) {
     int pick = -1, pickRssi = -1000;
     for (size_t k = 0; k < seen.size() && k < rssi.size(); k++) {
         int idx = find(list, seen[k]);
-        if (idx >= 0 && rssi[k] > pickRssi) {
+        if (idx >= 0 && !list[idx].locked && rssi[k] > pickRssi) {
             pick     = idx;
             pickRssi = rssi[k];
         }

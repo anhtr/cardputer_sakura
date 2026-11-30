@@ -39,4 +39,42 @@ bool makeDirs(const char *sdPath) {
     return true;
 }
 
+namespace {
+bool readFile(const String &path, std::string &out) {
+    File f = SD.open(path, FILE_READ);
+    if (!f) return false;
+    out.clear();
+    char buf[128];
+    while (f.available()) {
+        int n = f.read((uint8_t *)buf, sizeof(buf));
+        if (n <= 0) break;
+        out.append(buf, n);
+    }
+    f.close();
+    return true;
+}
+}  // namespace
+
+bool readText(const char *sdPath, std::string &out) {
+    if (!mount()) return false;
+    return readFile(sdPath, out) || readFile(String(sdPath) + ".tmp", out);
+}
+
+bool writeText(const char *sdPath, const std::string &text) {
+    if (!mount()) return false;
+    String path(sdPath), tmp = path + ".tmp";
+    int slash = path.lastIndexOf('/');
+    if (slash > 0) makeDirs(path.substring(0, slash).c_str());
+    File f = SD.open(tmp, FILE_WRITE);
+    if (!f) return false;
+    size_t written = f.write((const uint8_t *)text.data(), text.size());
+    f.close();
+    if (written != text.size()) {
+        SD.remove(tmp);
+        return false;
+    }
+    SD.remove(path);
+    return SD.rename(tmp, path);
+}
+
 }  // namespace storage

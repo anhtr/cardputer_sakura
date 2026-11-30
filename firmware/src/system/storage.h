@@ -1,6 +1,7 @@
 // microSD card. PROTECTED: see CLAUDE.md.
 // The card is mounted at /sd, so plain C/Lua file paths look like "/sd/apps/x".
 #pragma once
+#include <string>
 
 namespace storage {
 
@@ -13,5 +14,12 @@ bool mounted();
 
 // Creates every folder in an Arduino SD path like "/apps/snake/data".
 bool makeDirs(const char *sdPath);
+
+// Settings files (Arduino SD paths). writeText writes "<path>.tmp", then
+// swaps it in, making the folder if needed, so a power cut never leaves half
+// a file. readText falls back to "<path>.tmp" (a cut between the two steps).
+// Both return false without a card or on a write/read error.
+bool writeText(const char *sdPath, const std::string &text);
+bool readText(const char *sdPath, std::string &out);
 
 }  // namespace storage

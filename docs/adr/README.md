@@ -23,7 +23,8 @@ add a new record and mark the old one "Superseded by ADR-NNNN".
 | [0015](0015-screen-off-mode-and-g0.md) | Screen-off mode as its own module; G0 and a hook in both main loops invoke it | Accepted |
 | [0016](0016-app-categories-and-settings-submenu.md) | Apps declare a category from a fixed list; system items move to a Settings submenu | Accepted |
 | [0017](0017-wifi-in-the-background-and-per-app-network.md) | Wi-Fi connects in the background; apps declare `-- network:` and get memory to match | Accepted |
-| [0018](0018-wifi-networks-on-the-sd-card.md) | Saved Wi-Fi networks in `/files_sakura/configs/wifi.json` (plain text, many networks); no Wi-Fi needed at boot | Accepted |
+| [0018](0018-wifi-networks-on-the-sd-card.md) | Saved Wi-Fi networks in `/files_sakura/configs/wifi.json` (plain text, many networks); no Wi-Fi needed at boot | Accepted (amended by 0019) |
+| [0019](0019-device-passphrase.md) | A device passphrase encrypts secrets on the SD card; key kept in flash, salt and check on the card | Accepted |
 
 ## Writing a new one
 

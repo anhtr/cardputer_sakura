@@ -4,7 +4,9 @@
 //   /files_sakura/logs/battery/               battery logs, one file per boot
 //   /files_sakura/apps/<app>/                 each app's own files
 //   /files_sakura/configs/wifi.json           saved Wi-Fi networks (ADR 0018;
-//                                             rewritten in place, plain text)
+//                                             rewritten in place)
+//   /files_sakura/configs/passphrase.json     device passphrase salt and check
+//                                             (ADR 0019; never the key)
 //
 // Goal: no two files with the same name are ever made, so the folder can be
 // synced elsewhere and merged without losing anything. Files that are made

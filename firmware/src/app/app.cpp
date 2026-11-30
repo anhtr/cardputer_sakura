@@ -17,6 +17,7 @@
 #include "../system/app_sync.h"
 #include "../system/config.h"
 #include "../system/launcher_link.h"
+#include "../system/secrets.h"
 #include "../system/storage.h"
 #include "../system/ui.h"
 #include "../system/updater.h"
@@ -25,7 +26,7 @@
 
 namespace {
 
-enum class Kind { App, Settings, CheckUpdates, SyncApps, WiFi, WifiMode, BattLog, About, RetrySd, Launcher };
+enum class Kind { App, Settings, CheckUpdates, SyncApps, WiFi, WifiMode, Passphrase, BattLog, About, RetrySd, Launcher };
 
 struct Item {
     Kind kind;
@@ -266,6 +267,7 @@ void buildItems() {
     s_items.push_back({Kind::WifiMode,
                        String("Wi-Fi: ") + (net_policy::onDemand() ? "only when needed" : "always on"),
                        ""});
+    s_items.push_back({Kind::Passphrase, "Device passphrase", ""});
     s_items.push_back({Kind::BattLog,
                        String("Battery log: ") + (battery::logging() ? "on" : "off"), ""});
     s_items.push_back({Kind::About, "About", ""});
@@ -382,6 +384,10 @@ void open(const Item &item) {
         case Kind::WiFi:
             battery::setActivity("wifi setup");
             wifi_setup::settings();
+            break;
+        case Kind::Passphrase:
+            battery::setActivity("passphrase");
+            secrets::settings();
             break;
         case Kind::WifiMode: net_policy::setOnDemand(!net_policy::onDemand()); break;
         case Kind::BattLog: battery::setLogging(!battery::logging()); break;

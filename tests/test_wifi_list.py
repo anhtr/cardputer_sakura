@@ -40,6 +40,8 @@ int main() {
         if (f.size() < 2) { std::cout << "usage\n"; continue; }
         std::vector<Network> l;
         bool ok = parse(f[1], l);
+        // As wifi_setup does when the key cannot read password_enc.
+        for (auto &n : l) n.locked = n.pass.empty() && !n.passEnc.empty();
         if (f[0] == "parse") { std::cout << (ok ? "ok " + dump(l) : std::string("bad")) << "\n"; }
         else if (f[0] == "best") {
             std::vector<std::string> seen; std::vector<int> rssi;
@@ -50,7 +52,8 @@ int main() {
             }
             std::cout << best(l, seen, rssi) << "\n";
         } else if (f[0] == "upsert") {
-            bool ch = upsert(l, Network{f[2], f[3]});
+            Network n; n.ssid = f[2]; n.pass = f[3];
+            bool ch = upsert(l, n);
             std::cout << ch << " " << dump(l) << "\n";
         } else if (f[0] == "remove") {
             bool ch = remove(l, f[2]);
@@ -136,6 +139,24 @@ class WifiList(unittest.TestCase):
         ch, rest = self.run_cmd("remove", base, "A").split(" ", 1)
         self.assertEqual((ch, json.loads(rest)["networks"]), ("1", []))
         self.assertEqual(self.run_cmd("remove", base, "Z").split(" ", 1)[0], "0")
+
+    def test_password_enc(self):
+        text = '{"networks": [{"ssid": "A", "password_enc": "v1:xyz"}, {"ssid": "B", "password": "p"}]}'
+        out = json.loads(self.run_cmd("parse", text)[3:])["networks"]
+        # Kept as it is (the device decrypts it), and plain stays plain.
+        self.assertEqual(out, [{"ssid": "A", "password_enc": "v1:xyz"}, {"ssid": "B", "password": "p"}])
+
+    def test_typed_password_unlocks_locked_entry(self):
+        text = '{"networks": [{"ssid": "A", "password_enc": "v1:xyz"}]}'
+        ch, rest = self.run_cmd("upsert", text, "A", "").split(" ", 1)
+        self.assertEqual(ch, "1")  # even the same (empty) password: it was locked
+        self.assertEqual(json.loads(rest)["networks"], [{"ssid": "A", "password": ""}])
+
+    def test_best_skips_locked(self):
+        saved = ('{"networks": [{"ssid": "Home", "password_enc": "v1:x"},'
+                 ' {"ssid": "Phone", "password": "p"}]}')
+        self.assertEqual(self.run_cmd("best", saved, "Home=-30,Phone=-80"), "1")
+        self.assertEqual(self.run_cmd("best", saved, "Home=-30"), "-1")
 
     def test_best_is_strongest_saved(self):
         saved = '{"networks": [{"ssid": "Home", "password": ""}, {"ssid": "Phone", "password": ""}]}'

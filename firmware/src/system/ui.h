@@ -34,6 +34,14 @@ bool pollKey();
 bool waitForKey(uint32_t timeoutMs);
 
 // Simple single-line text entry. Returns false if the user pressed Esc.
+// With mask = true it is a secret field (see promptSecret).
 bool prompt(const String &title, const String &label, String &value, bool mask);
+
+// Entry for a secret (password, passphrase, key). Use this for every secret
+// typed on the device, so they all behave the same: only the last typed
+// character shows; holding Alt shows the whole text until Alt is released;
+// a double click on Alt keeps it shown (another double click hides it).
+// Alt types nothing here.
+bool promptSecret(const String &title, const String &label, String &value);
 
 }  // namespace ui

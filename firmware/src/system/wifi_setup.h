@@ -16,8 +16,9 @@ namespace wifi_setup {
 bool connect(bool interactive);
 
 // The Wi-Fi settings screen: the saved networks, "+ Add a network" (scan or
-// type a name, then the password; hold Alt to see it), join one, Del to
-// forget one. Returns whether it is connected when the user leaves.
+// type a name, then the password; Alt shows it), join one, Del to forget
+// one. A locked network (device passphrase not typed yet) asks for it.
+// Returns whether it is connected when the user leaves.
 bool settings();
 
 bool isConnected();
@@ -47,5 +48,13 @@ void off();
 
 // The radio is on (connected, or trying to connect).
 bool isOn();
+
+// For the device passphrase (secrets.h): hold every saved password in
+// memory, save them again with the current key (or plain without one), and
+// read them again after an unlock or a fresh start. Networks whose password
+// cannot be read yet are listed as locked and skipped when connecting.
+void holdSecrets();
+void storeSecrets();
+void reloadSecrets();
 
 }  // namespace wifi_setup

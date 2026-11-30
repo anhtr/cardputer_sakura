@@ -6,6 +6,7 @@
 #include <WiFi.h>
 
 #include "../app/sakura_files.h"
+#include "secrets.h"
 #include "storage.h"
 #include "ui.h"
 #include "wifi_list.h"
@@ -18,9 +19,7 @@ namespace {
 // ADR 0018). Flash ("wifi" in NVS) keeps the last network added or joined
 // from the settings screen, so a boot without the card can still connect;
 // it is merged into the card's list when there is one.
-constexpr const char *kConfigs = sakura_files::kConfigs;
-constexpr const char *kFile    = "/files_sakura/configs/wifi.json";
-constexpr const char *kTmp     = "/files_sakura/configs/wifi.json.tmp";
+constexpr const char *kFile = "/files_sakura/configs/wifi.json";
 
 constexpr uint32_t kScanMs = 10000;  // an async scan that takes longer has failed
 constexpr uint32_t kJoinMs = 20000;  // not connected this long: scan again (2+ networks)
@@ -38,41 +37,42 @@ uint32_t s_lastOkMs = 0;
 
 // ------------------------------------------------------------ the list ---
 
-bool readFile(const char *path, std::string &out) {
-    File f = SD.open(path, FILE_READ);
-    if (!f) return false;
-    out.clear();
-    while (f.available()) {
-        char buf[128];
-        int n = f.read((uint8_t *)buf, sizeof(buf));
-        if (n <= 0) break;
-        out.append(buf, n);
-    }
-    f.close();
-    return true;
+// Index of the first network whose password is known, or -1.
+int firstUsable() {
+    for (size_t k = 0; k < s_list.size(); k++)
+        if (!s_list[k].locked) return (int)k;
+    return -1;
 }
 
-// Writes the list to the card: a temporary file first, then swapped in, so
-// a power cut never leaves half a file. False if there is no card.
+int usableCount() {
+    int n = 0;
+    for (auto &x : s_list) n += !x.locked;
+    return n;
+}
+
+// Fills in passEnc from pass before saving: encrypted with the device
+// passphrase when it is set and unlocked (ADR 0019), else plain. Locked
+// entries (password unknown) keep the encrypted text they had.
+void sealPasswords() {
+    bool encrypt = secrets::state() == secrets::State::Unlocked;
+    for (auto &n : s_list) {
+        if (n.locked) continue;
+        std::string env;
+        n.passEnc = encrypt && secrets::encrypt(n.pass, env) ? env : std::string();
+    }
+}
+
+// Writes the list to the card (storage::writeText swaps in a temporary
+// file, so a power cut never leaves half a file). False if there is no card.
 bool persist() {
     if (!storage::mount()) return false;
-    storage::makeDirs(kConfigs);
     if (s_fileBad && SD.exists(kFile)) {
         // Keep a file we could not read (hand-edited?) instead of overwriting it.
         SD.rename(kFile, sakura_files::freshName("/files_sakura/configs/wifi_unreadable", ".json"));
         s_fileBad = false;
     }
-    std::string text = wifi_list::serialize(s_list);
-    File f           = SD.open(kTmp, FILE_WRITE);
-    if (!f) return false;
-    size_t written = f.write((const uint8_t *)text.data(), text.size());
-    f.close();
-    if (written != text.size()) {
-        SD.remove(kTmp);
-        return false;
-    }
-    SD.remove(kFile);
-    return SD.rename(kTmp, kFile);
+    sealPasswords();
+    return storage::writeText(kFile, wifi_list::serialize(s_list));
 }
 
 void readFlash(wifi_list::Network &n) {
@@ -99,22 +99,33 @@ void load() {
     s_fileBad  = false;
     bool sd    = storage::mount();
     s_loadedNoSd = !sd;
+    bool resave = false;
     if (sd) {
         std::string text;
-        bool have = readFile(kFile, text);
-        if (!have) have = readFile(kTmp, text);  // power cut between remove and rename
-        if (have && !wifi_list::parse(text, s_list)) {
+        if (storage::readText(kFile, text) && !wifi_list::parse(text, s_list)) {
             s_fileBad = SD.exists(kFile);
             Serial.println("[wifi] wifi.json could not be read; kept as it is");
+        }
+    }
+    bool unlocked = secrets::state() == secrets::State::Unlocked;
+    for (auto &n : s_list) {
+        if (!n.pass.empty() || n.passEnc.empty()) {
+            // Plain password (maybe typed on a computer): encrypt it on the
+            // next save if there is a passphrase.
+            n.passEnc.clear();
+            resave = resave || unlocked;
+        } else if (!secrets::decrypt(n.passEnc, n.pass)) {
+            n.locked = true;  // no key yet, or another passphrase: keep it as it is
         }
     }
     wifi_list::Network last;
     readFlash(last);
     if (!last.ssid.empty() && wifi_list::find(s_list, last.ssid) < 0) {
         s_list.push_back(last);
-        if (sd && !s_fileBad) persist();  // first boot with the file: move it onto the card
+        resave = true;  // first boot with the file: move it onto the card
     }
     s_loaded = true;
+    if (sd && !s_fileBad && resave) persist();
 }
 
 void ensureLoaded() {
@@ -147,7 +158,7 @@ void scan() {
 }
 
 // Picks the saved network with the strongest signal from a finished scan,
-// or the first saved one if none was seen (auto-reconnect keeps trying it,
+// or the first usable saved one if none was seen (auto-reconnect keeps trying it,
 // and tick() scans again after kJoinMs).
 void joinBest(int found) {
     std::vector<std::string> seen;
@@ -158,7 +169,8 @@ void joinBest(int found) {
     }
     WiFi.scanDelete();
     int pick = wifi_list::best(s_list, seen, rssi);
-    join(s_list[pick < 0 ? 0 : pick]);
+    if (pick < 0) pick = firstUsable();
+    if (pick >= 0) join(s_list[pick]);
 }
 
 bool escPressed() { return ui::pollKey() && ui::isEscape(M5Cardputer.Keyboard.keysState()); }
@@ -244,6 +256,12 @@ void saveNetwork(const wifi_list::Network &n, bool joined) {
         ui::line(0, "No SD card: saved in flash only.", TFT_YELLOW);
         ui::line(1, "Flash keeps one network.", TFT_YELLOW);
         ui::waitForKey(3000);
+    } else if (secrets::state() == secrets::State::Locked) {
+        ui::screen("Wi-Fi");
+        ui::line(0, "Device passphrase is locked:", TFT_YELLOW);
+        ui::line(1, "saved in plain text until you", TFT_YELLOW);
+        ui::line(2, "unlock it in Settings.", TFT_YELLOW);
+        ui::waitForKey(4000);
     }
 }
 
@@ -251,7 +269,7 @@ void addNetwork() {
     String ssid;
     if (!pickNetwork(ssid)) return;
     String pass;
-    if (!ui::prompt("Wi-Fi", "Password for " + ssid + ":", pass, true)) return;
+    if (!ui::promptSecret("Wi-Fi", "Password for " + ssid + ":", pass)) return;
     wifi_list::Network n{ssid.c_str(), pass.c_str()};
     if (tryConnect(n, 15000)) {
         saveNetwork(n, true);
@@ -301,8 +319,11 @@ void drawSettings(int sel, int scroll) {
             color = TFT_LIGHTGREY;
         } else {
             text = s_list[i - 1].ssid.c_str();
-            if (text.length() > 24) text = text.substring(0, 24);
-            if (current.length() && current == s_list[i - 1].ssid.c_str()) {
+            if (text.length() > 22) text = text.substring(0, 22);
+            if (s_list[i - 1].locked) {
+                text += "  (locked)";
+                color = TFT_DARKGREY;
+            } else if (current.length() && current == s_list[i - 1].ssid.c_str()) {
                 text += "  (on)";
                 color = TFT_GREEN;
             }
@@ -318,16 +339,23 @@ bool isConnected() { return WiFi.status() == WL_CONNECTED; }
 
 bool hasSaved() {
     ensureLoaded();
-    return !s_list.empty();
+    return firstUsable() >= 0;
 }
+
+void holdSecrets() { ensureLoaded(); }
+void storeSecrets() {
+    if (s_loaded) persist();
+}
+void reloadSecrets() { load(); }
 
 bool isOn() { return WiFi.getMode() != WIFI_OFF; }
 
 bool start() {
     ensureLoaded();
-    if (s_list.empty()) return false;
+    int first = firstUsable();
+    if (first < 0) return false;
     if (isOn() && s_begun) return true;  // already connected or connecting
-    if (s_list.size() == 1) join(s_list[0]);
+    if (usableCount() == 1) join(s_list[first]);
     else scan();
     return true;
 }
@@ -347,7 +375,7 @@ void tick() {
     }
     // Not connected for a while (out of range, or moved): with more than one
     // saved network, look again for the strongest.
-    if (s_phase == Phase::Joining && s_list.size() > 1) {
+    if (s_phase == Phase::Joining && usableCount() > 1) {
         uint32_t since = (int32_t)(s_lastOkMs - s_phaseMs) > 0 ? s_lastOkMs : s_phaseMs;
         if (now - since > kJoinMs) scan();
     }
@@ -405,6 +433,7 @@ bool settings() {
                 sel = (sel + 1) % n;
             } else if (ks.enter) {
                 if (sel == 0) addNetwork();
+                else if (s_list[sel - 1].locked) secrets::unlockPrompt();  // reloads the list
                 else if (tryConnect(s_list[sel - 1], 15000)) writeFlash(s_list[sel - 1]);
             } else if ((ks.del || ks.backspace) && sel > 0) {
                 forgetNetwork(sel - 1);
