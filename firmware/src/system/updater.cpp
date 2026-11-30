@@ -129,8 +129,7 @@ bool askYesNo(const String &name) {
     ui::line(3, "Install now?");
     ui::footer("Enter=yes  other key=no");
     while (true) {
-        M5Cardputer.update();
-        if (M5Cardputer.Keyboard.isChange() && M5Cardputer.Keyboard.isPressed()) {
+        if (ui::pollKey()) {
             return M5Cardputer.Keyboard.keysState().enter;
         }
         delay(10);

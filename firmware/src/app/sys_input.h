@@ -1,7 +1,7 @@
-// System input: the one hook the main loops call right after
-// M5Cardputer.update(), before anything reads the keyboard. That's main.cpp's
-// loop() (home screen) and the app runner in lua_host.cpp; system screens
-// (Wi-Fi setup, update prompts) don't call it.
+// System input: the one hook called right after every M5Cardputer.update(),
+// before anything reads the keyboard: main.cpp's loop() (home screen), the app
+// runner in lua_host.cpp, and the system screens (Wi-Fi setup, update prompts,
+// app error screen) through ui::pollKey().
 //
 // It runs screen-off mode, then the G0 bindings, and says whether the app or
 // the home screen may read the keyboard this loop.

@@ -18,7 +18,8 @@ screen off.
 
 M5Unified reads G0 as `M5.BtnA` inside `M5Cardputer.update()`, which is called
 from `main.cpp`'s `loop()` (home screen), the app runner in `lua_host.cpp`,
-and the short system screens. The first two are protected.
+and the system screens (`ui.cpp`, `wifi_setup.cpp`, `updater.cpp`). All of
+them are protected.
 
 ## Decision
 
@@ -31,8 +32,11 @@ and the short system screens. The first two are protected.
     G0 is free, and says whether the app may read keys this loop.
 - **Protected edits:** `main.cpp` and `lua_host.cpp` call `sys_input::tick()`
   right after `M5Cardputer.update()`, and `lua_host.cpp` skips key events when
-  `sys_input::keysForApp()` is false. Later G0 actions need no more protected
-  edits.
+  `sys_input::keysForApp()` is false. The system screens read keys through a
+  new `ui::pollKey()` (`ui.cpp`), which does the same in one place; the loops
+  in `ui.cpp`, `wifi_setup.cpp` and `updater.cpp` call it instead of
+  `M5Cardputer.update()`. So the same rules hold on every screen, and later G0
+  actions need no more protected edits.
 - **Off** = panel sleep plus backlight off (`M5.Display.sleep()`). The app keeps
   running and drawing; waking shows the latest frame.
 - **Input while off:** no keys reach the app or the home screen (`on_key` not
@@ -54,9 +58,15 @@ and the short system screens. The first two are protected.
   app keep running, so it is not a power-off (#4 is).
 - Code that sets `M5.Display.setBrightness()` directly while off lights a
   sleeping panel. Only `api.cpp` sets brightness, through `screen_off`.
-- System screens (Wi-Fi setup, update prompts, an app's error screen) don't run
-  the hook: G0 does nothing there, and one that appears while the screen is off
-  stays dark, and its keys are not held back.
+- A system screen that appears while the screen is off (a background update
+  countdown, an app's error screen) stays dark until a key or G0 wakes it, and
+  that press is swallowed, so it can't postpone the update or dismiss the error
+  unseen. An automatic update can still install with the screen off if nobody
+  touches the device; the launcher then lights the screen.
+- The update prompt and the Wi-Fi picker now read keys through the hook. A bug
+  in it could make them miss keys, so test the update flow on the device after
+  changing `screen_off_logic.h`.
+- `firmware/src/system/` now depends on `firmware/src/app/sys_input.h`.
 - An allowed key is matched by the physical key: allowing `"up"` also passes
   plain `;`, the key it is printed on.
 
@@ -67,5 +77,9 @@ and the short system screens. The first two are protected.
   and it can't hold keys back from the app.
 - Clearing the keyboard state from the hook so the app sees nothing: it would
   depend on M5Cardputer internals (`isChange()` keeps hidden state).
-- Calling the hook from every `M5Cardputer.update()` (system screens too):
-  more protected edits for screens that last seconds.
+- Leaving the system screens out of the hook (the first version of this PR):
+  fewer protected edits, but a key pressed to wake the screen went to the
+  hidden screen instead (postponing an update, dismissing an error unseen),
+  and G0 behaved differently there.
+- Lighting the screen whenever a system screen appears: one line in
+  `ui::screen()`, but an update found in a pocket would light the screen.
