@@ -22,6 +22,14 @@ backward-compatibility code: no support for other layouts, older devices, or
 running the firmware without the launcher. If the firmware finds no launcher
 it shows an error screen and stops; keep it that way.
 
+## Decisions are recorded in `adr/`
+
+Before changing how something works, read the matching record in `adr/`
+(index in `adr/README.md`): it says why it is the way it is and what risks
+the owner already accepted. When a change makes a new decision of that kind
+(architecture, safety trade-off, what runs where), add an ADR in the same
+pull request. Don't rewrite an old one; add a new one that supersedes it.
+
 ## These instructions are a standard that evolves
 
 This file records how the owner wants the work done today. It is not a set of
@@ -85,6 +93,7 @@ New features are almost always a new folder in `apps/`. Read
 |---|---|
 | `apps/` | **You.** All features go here. |
 | `docs/APP_API.md` | Keep in sync when the API changes. |
+| `adr/` | **You.** Add a record for each new decision (see above). |
 | `firmware/src/runtime/memory_policy.h` | RAM limits for apps (max, reserve, minimum). Tuning numbers; measure before lowering the reserve. |
 | `tests/` | **You.** Host tests (Python 3, git, a C++ compiler). Run `python3 -m unittest discover -s tests`. CI runs them. Add tests here for logic that can run without a device. |
 | `firmware/src/runtime/api.cpp` | Add new app abilities here (see the end of APP_API.md). Also add a stub in `tools/app_sim.lua`. Don't change existing functions' behavior: apps depend on them. |

@@ -1,0 +1,26 @@
+# Architecture decision records
+
+Each file records one decision: what was decided, why, and what it costs.
+Records are never rewritten to match later thinking. When a decision changes,
+add a new record and mark the old one "Superseded by ADR-NNNN".
+
+| ADR | Decision | Status |
+|---|---|---|
+| [0001](0001-record-architecture-decisions.md) | Record architecture decisions | Accepted |
+| [0002](0002-lua-apps-from-the-sd-card.md) | Features are Lua apps loaded from the SD card | Accepted |
+| [0003](0003-arduino-esp32-framework.md) | Arduino-ESP32 (pioarduino) with pinned M5Stack libraries | Accepted |
+| [0004](0004-every-push-to-main-ships.md) | Every push to `main` that passes CI ships through GitHub Releases | Accepted |
+| [0005](0005-version-scheme.md) | Versions are `MAJOR.MINOR.yymmddNNN`, one per part | Accepted |
+| [0006](0006-protected-areas-and-agent-rules.md) | Protected areas, PRs for risky changes, rules as an evolving standard | Accepted |
+| [0007](0007-m5launcher-as-the-launcher.md) | M5Launcher is the launcher; Sakura runs as its guest | Accepted |
+| [0008](0008-upstream-submodule-plus-patches.md) | Keep M5Launcher as a pinned, unedited submodule plus patches | Accepted |
+| [0009](0009-staged-updates-and-rollback.md) | Firmware updates are staged on the SD card; the launcher installs and rolls back | Accepted |
+| [0010](0010-one-device-always-behind-the-launcher.md) | One device, always behind the launcher; no standalone mode | Accepted |
+| [0011](0011-launcher-partition-table-and-growing-slots.md) | Own partition table (1.75 MB launcher slot); Sakura's slot grows | Accepted |
+| [0012](0012-launcher-self-update-on-request.md) | The launcher updates itself on request, without Sakura | Accepted |
+
+## Writing a new one
+
+Copy [template.md](template.md) to `NNNN-short-title.md` with the next
+number, fill it in, and add a row above. Write it in the same pull request as
+the change it describes.
