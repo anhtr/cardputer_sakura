@@ -5,6 +5,21 @@ folder can be loaded with `require("name")`. The **first line** should be a
 comment with the app's name, which the launcher shows: `-- Snake`. The
 **second line** is the app's version: `-- version: 0.1` (MAJOR.MINOR; 0.1 if
 missing).
+The **third line** is the app's category: `-- category: games`. It is
+required; CI fails without it or with a name not on this list
+(`tools/app_categories.txt`):
+
+| Category | For |
+|---|---|
+| `games` | Games and toys |
+| `tools` | Everyday utilities: notes, calculator, timers |
+| `media` | Audio, pictures, readers |
+| `hardware` | Radios (Wi-Fi, Bluetooth, IR, RF, RFID), GPIO, sensors, battery, diagnostics |
+| `dev` | Examples, demos, starter templates |
+| `other` | Anything that fits none of the above |
+
+The packer writes it to `category.txt` in the app's folder on the SD card. The
+home screen does not group by it yet.
 
 ## Versions
 

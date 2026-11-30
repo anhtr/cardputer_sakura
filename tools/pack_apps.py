@@ -4,8 +4,10 @@
 Every .lua file is compiled to bytecode (.luac) with tools/luac_min, so a
 syntax error in any app fails the build. Other files (data, images) are copied
 as-is. A title.txt is generated from the first "-- " comment line of main.lua,
-and a version.txt from the app's version (see tools/versions.py; without
---versions it is just the MAJOR.MINOR from the "-- version: X.Y" line).
+a version.txt from the app's version (see tools/versions.py; without
+--versions it is just the MAJOR.MINOR from the "-- version: X.Y" line), and a
+category.txt from the "-- category: name" line, which every app must have.
+The allowed names are listed in tools/app_categories.txt.
 
     python3 tools/pack_apps.py --luac build/luac_min --out dist/apps.pak \
         [--versions dist/apps.json] apps
@@ -29,6 +31,8 @@ PART_RE = re.compile(r"^[A-Za-z0-9_\-. ]+$")
 VERSION_LINE_RE = re.compile(r"^--\s*version\s*:?\s*(.*?)\s*$", re.IGNORECASE)
 MM_RE = re.compile(r"^\d+\.\d+$")
 DEFAULT_APP_VERSION = "0.1"
+CATEGORY_LINE_RE = re.compile(r"^--\s*category\s*:?\s*(.*?)\s*$", re.IGNORECASE)
+CATEGORIES_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "app_categories.txt")
 
 
 def fail(msg):
@@ -62,6 +66,35 @@ def declared_version(main_lua, app):
     return DEFAULT_APP_VERSION
 
 
+def load_categories(path=CATEGORIES_FILE):
+    """Allowed category names: one per line; blank lines and # comments skipped."""
+    names = []
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            name = line.split("#", 1)[0].strip()
+            if name:
+                names.append(name)
+    return names
+
+
+def declared_category(main_lua, app, allowed):
+    """The name from a "-- category: name" line among main.lua's first lines."""
+    with open(main_lua, encoding="utf-8", errors="replace") as f:
+        for _ in range(10):
+            line = f.readline()
+            if not line.startswith("--"):
+                break
+            m = CATEGORY_LINE_RE.match(line.strip())
+            if m:
+                name = m.group(1).lower()
+                if name not in allowed:
+                    fail("app '%s': unknown category '%s' (allowed: %s)"
+                         % (app, m.group(1), ", ".join(allowed)))
+                return name
+    fail("app '%s': main.lua needs a '-- category: name' line near the top (allowed: %s)"
+         % (app, ", ".join(allowed)))
+
+
 def app_dirs(apps_dir):
     return [a for a in sorted(os.listdir(apps_dir))
             if os.path.isdir(os.path.join(apps_dir, a)) and not a.startswith(".")]
@@ -79,6 +112,7 @@ def main():
     if args.versions:
         with open(args.versions, encoding="utf-8") as f:
             versions = json.load(f)
+    categories = load_categories()
 
     entries = []  # (relative path, bytes)
     with tempfile.TemporaryDirectory() as tmp:
@@ -114,7 +148,9 @@ def main():
             entries.append((app + "/title.txt", title_of(main_lua, app).encode("utf-8")))
             version = versions.get(app) or declared_version(main_lua, app)
             entries.append((app + "/version.txt", version.encode("utf-8")))
-            print("packed app: %s %s" % (app, version))
+            category = declared_category(main_lua, app, categories)
+            entries.append((app + "/category.txt", category.encode("utf-8")))
+            print("packed app: %s %s [%s]" % (app, version, category))
 
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     with open(args.out, "wb") as f:

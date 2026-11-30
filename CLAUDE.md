@@ -79,6 +79,7 @@ New features are almost always a new folder in `apps/`. Read
 
 - One folder per app: `apps/<name>/main.lua` (name: letters, digits, `-`, `_`).
 - First line of `main.lua`: `-- Display Name`. Second: `-- version: 0.1`.
+  Third: `-- category: games` (list in `docs/APP_API.md`; CI rejects others).
 - Copy `apps/hello` to start. `apps/snake` shows a game loop, `apps/notes` shows
   text input and saving.
 - Before pushing, run `tools/check_apps.sh` (needs only a C compiler and
@@ -95,9 +96,10 @@ New features are almost always a new folder in `apps/`. Read
 | `docs/APP_API.md` | Keep in sync when the API changes. |
 | `docs/adr/` | **You.** Add a record for each new decision (see above). |
 | `firmware/src/runtime/memory_policy.h` | RAM limits for apps (max, reserve, minimum). Tuning numbers; measure before lowering the reserve. |
+| `tools/app_categories.txt` | The allowed app categories. Add one when nothing fits; update `docs/APP_API.md` too. |
 | `tests/` | **You.** Host tests (Python 3, git, a C++ compiler). Run `python3 -m unittest discover -s tests`. CI runs them. Add tests here for logic that can run without a device. |
 | `firmware/src/runtime/api.cpp` | Add new app abilities here (see the end of APP_API.md). Also add a stub in `tools/app_sim.lua`. Don't change existing functions' behavior: apps depend on them. |
-| `firmware/src/app/` | The home screen. May be restyled, but keep "Check for updates", "Re-download apps", "Wi-Fi settings" and "About" reachable. |
+| `firmware/src/app/` | The home screen. May be restyled, but keep "Check for updates", "Re-download apps", "Wi-Fi settings" and "About" reachable (they live in its Settings submenu). |
 | `firmware/src/runtime/lua_host.cpp` | Protected. Runs apps, counts their memory, freeze detection. (The limits themselves are in `memory_policy.h`.) |
 | `firmware/src/main.cpp`, `firmware/src/system/` | Protected. Updater, app sync, rollback guard, launcher link, Wi-Fi, SD. |
 | `launcher/sakura/`, `launcher/patches/`, `launcher/build.sh`, `launcher/sakura.ini`, `launcher/partitions.csv`, `launcher/sakura_version.py` | Protected. Our launcher additions: installs Sakura updates, rolls back, updates itself. A bug here needs USB to fix. Keep in sync with `firmware/src/system/launcher_link.cpp` (contract in `launcher/README.md`). |

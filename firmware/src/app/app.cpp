@@ -1,5 +1,6 @@
-// Home screen: lists the Lua apps on the SD card plus a few system items.
-// Agents may restyle or extend this, but keep the system items reachable.
+// Home screen: lists the Lua apps on the SD card, then one "Settings" entry
+// that opens the system items (updates, Wi-Fi, About, ...). Agents may restyle
+// or extend this, but keep the system items reachable.
 #include "app.h"
 
 #include <M5Cardputer.h>
@@ -22,7 +23,7 @@
 
 namespace {
 
-enum class Kind { App, CheckUpdates, SyncApps, WiFi, BattLog, About, RetrySd, Launcher };
+enum class Kind { App, Settings, CheckUpdates, SyncApps, WiFi, BattLog, About, RetrySd, Launcher };
 
 struct Item {
     Kind kind;
@@ -30,9 +31,13 @@ struct Item {
     String folder;  // for apps
 };
 
-std::vector<Item> s_items;
+std::vector<Item> s_apps;   // apps found on the SD card, sorted by title
+bool s_sdOk = false;
+std::vector<Item> s_items;  // what the current list shows (home or Settings)
 int s_sel    = 0;
 int s_scroll = 0;
+bool s_inSettings = false;
+int s_homeSel     = 0;  // home row to return to when leaving Settings
 constexpr int kRows = 5;
 constexpr int kRowH = 20;
 
@@ -166,9 +171,10 @@ String readTitle(const String &folder) {
     return folder;
 }
 
-void scan() {
-    s_items.clear();
-    if (storage::mount()) {
+void scanApps() {
+    s_apps.clear();
+    s_sdOk = storage::mount();
+    if (s_sdOk) {
         File dir = SD.open(storage::kAppsRel);
         if (dir) {
             for (File e = dir.openNextFile(); e; e = dir.openNextFile()) {
@@ -178,15 +184,24 @@ void scan() {
                 if (!isDir || name.startsWith(".")) continue;
                 String base = String(storage::kAppsRel) + "/" + name;
                 if (SD.exists(base + "/main.luac") || SD.exists(base + "/main.lua")) {
-                    s_items.push_back({Kind::App, readTitle(name), name});
+                    s_apps.push_back({Kind::App, readTitle(name), name});
                 }
             }
             dir.close();
         }
-        std::sort(s_items.begin(), s_items.end(),
+        std::sort(s_apps.begin(), s_apps.end(),
                   [](const Item &a, const Item &b) { return a.title.compareTo(b.title) < 0; });
-    } else {
-        s_items.push_back({Kind::RetrySd, "No SD card: retry", ""});
+    }
+}
+
+void buildItems() {
+    s_items.clear();
+    if (!s_inSettings) {
+        s_items = s_apps;
+        if (!s_sdOk) s_items.push_back({Kind::RetrySd, "No SD card: retry", ""});
+        s_items.push_back({Kind::Settings, "Settings", ""});
+        s_sel = constrain(s_sel, 0, (int)s_items.size() - 1);
+        return;
     }
     s_items.push_back({Kind::CheckUpdates, "Check for updates", ""});
     s_items.push_back({Kind::SyncApps, "Re-download apps", ""});
@@ -196,6 +211,29 @@ void scan() {
     s_items.push_back({Kind::About, "About", ""});
     s_items.push_back({Kind::Launcher, "Back to launcher", ""});
     s_sel = constrain(s_sel, 0, (int)s_items.size() - 1);
+}
+
+void scan() {
+    scanApps();
+    buildItems();
+}
+
+void draw();
+
+void enterSettings() {
+    s_homeSel    = s_sel;
+    s_inSettings = true;
+    s_sel        = 0;
+    s_scroll     = 0;
+    buildItems();
+    draw();
+}
+
+void leaveSettings() {
+    s_inSettings = false;
+    s_sel        = s_homeSel;
+    buildItems();
+    draw();
 }
 
 void drawAbout() {
@@ -223,8 +261,7 @@ void openAbout() {
     s_aboutRows.push_back({"Firmware", FW_VERSION_NAME});
     String bundle = app_sync::installedName();
     s_aboutRows.push_back({"App bundle", bundle.length() ? bundle : String("-")});
-    for (auto &it : s_items) {
-        if (it.kind != Kind::App) continue;
+    for (auto &it : s_apps) {
         String v = app_sync::appVersion(it.folder);
         s_aboutRows.push_back({it.title, v.length() ? v : String("-")});
     }
@@ -236,8 +273,11 @@ void openAbout() {
 void draw() {
     auto &D = M5Cardputer.Display;
     String apps = app_sync::installedName();
-    ui::screen("Apps  fw " + version_name::shortName(FW_VERSION_NAME) +
-               (apps.length() ? "  apps " + version_name::shortName(apps) : String("")));
+    if (s_inSettings)
+        ui::screen("Settings");
+    else
+        ui::screen("Apps  fw " + version_name::shortName(FW_VERSION_NAME) +
+                   (apps.length() ? "  apps " + version_name::shortName(apps) : String("")));
     drawBattery();
     if (s_sel < s_scroll) s_scroll = s_sel;
     if (s_sel >= s_scroll + kRows) s_scroll = s_sel - kRows + 1;
@@ -254,7 +294,7 @@ void draw() {
         D.setTextColor(fg, bg);
         D.drawString((system ? "* " : "> ") + s_items[i].title, 6, y + 2);
     }
-    ui::footer(";/. move   Enter open");
+    ui::footer(s_inSettings ? ";/. move   Enter open   Del back" : ";/. move   Enter open");
 }
 
 void open(const Item &item) {
@@ -265,6 +305,7 @@ void open(const Item &item) {
             lua_host::run(item.folder);
             ui::begin();  // apps may change fonts and colors
             break;
+        case Kind::Settings: enterSettings(); return;
         case Kind::CheckUpdates:
             battery::setActivity("update");
             updater::checkNow(true);
@@ -343,6 +384,8 @@ void app_loop() {
         draw();
     } else if (ks.enter) {
         open(s_items[s_sel]);
+    } else if (s_inSettings && (ks.del || ui::isEscape(ks) || kb.isKeyPressed('`'))) {
+        leaveSettings();
     } else if (kb.isKeyPressed('u')) {
         battery::setActivity("update");
         updater::checkNow(true);
