@@ -21,6 +21,28 @@ required; CI fails without it or with a name not on this list
 The packer writes it to `category.txt` in the app's folder on the SD card. The
 home screen does not group by it yet.
 
+An optional line among the first ones says what the app needs from the network
+(ADR 0017). Without it the app needs none:
+
+```
+-- network: wifi     (or: https)
+```
+
+| Line | Wi-Fi while the app runs | Memory kept back for the system | For |
+|---|---|---|---|
+| (none) | **off** | 24 KB | Everything that does not use `net.*` |
+| `-- network: wifi` | on | 32 KB | `net.connected()`, plain `http://` (devices on the local network) |
+| `-- network: https` | on | 70 KB | `https://` (most internet APIs) |
+
+An app with no network line gets more memory, because Wi-Fi is turned off
+while it runs. If Wi-Fi was off when an app that needs it starts, the launcher
+shows "Connecting to Wi-Fi..." first (up to 12 s; Fn+` skips). If that fails
+the app starts anyway: `net.connected()` is false and `net.get` returns
+`nil, error`. `net.get("https://...")` from an app not declared `https`
+returns `nil, "https not declared"` at once. The packer writes the level to
+`network.txt`; any other value fails CI. The reserves are estimates until
+they are measured (issue #11).
+
 ## Versions
 
 Every version reads `MAJOR.MINOR.yymmddNNN`, e.g. `0.2.261129001`. You set
@@ -116,8 +138,8 @@ CYAN MAGENTA ORANGE GREY DARKGREY NAVY`, or `screen.rgb(r, g, b)` (0 to 255 each
 
 | Function | |
 |---|---|
-| `net.connected()` | Wi-Fi up? |
-| `net.get(url, [max_bytes])` | HTTP(S) GET. Returns `body, status` or `nil, error`. Default limit 32 KB, max 64 KB. HTTPS certificates are checked. Blocks until done (does not count toward the 3 s limit) |
+| `net.connected()` | Wi-Fi up? Always false without a `-- network:` line (Wi-Fi is off) |
+| `net.get(url, [max_bytes])` | HTTP(S) GET. Returns `body, status` or `nil, error`. Default limit 32 KB, max 64 KB. HTTPS certificates are checked. `https://` needs `-- network: https` (else `nil, "https not declared"`). Blocks until done (does not count toward the 3 s limit) |
 
 There is no JSON library built in. For small JSON replies, pick out values
 with Lua patterns, e.g. `body:match('"temp":%s*(-?[%d.]+)')`.
@@ -154,14 +176,14 @@ The standard `io` library also works with full paths like `sys.data_dir .. "/fil
 | `sys.exit()` | Close the app after the current call |
 | `sys.battery()` | Battery percent (rough: a straight-line guess from one voltage reading) |
 | `sys.battery_mv()` | Battery voltage in millivolts: the newest single reading from the firmware's battery monitor (taken every 10 ms). Measured on this device with Wi-Fi on: about 4120 just after a full charge, 3630 at half, 3420 at 15%, and it shuts off near 2920 (up to about 4200 while charging); jumps by tens of mV, so average several. Values of 0 or over 5000 are bad reads, which can mean the battery is switched off on USB. `nil` on firmware older than this function: check `if sys.battery_mv then` |
-| `sys.memory()` | `used, limit` in bytes for this app |
+| `sys.memory()` | `used, limit` in bytes for this app (the limit is higher without a `-- network:` line) |
 | `sys.version` | Firmware build code, a number like `261129001` (yymmddNNN); bigger is newer |
 | `sys.version_name` | Firmware version string, e.g. `"0.2.261129001"`. `nil` on older firmware |
 | `sys.app_version` | This app's version string, e.g. `"0.1.261129001"` (`"0.0.0"` if unknown). `nil` on older firmware |
 | `sys.app`, `sys.app_dir` | Folder name, and full path of its code `/sd/apps/<name>` |
 | `sys.data_dir` | Full path of its data folder, `/sd/files_sakura/apps/<name>` (what `storage` uses). `nil` on older firmware |
 | `sys.boot` | Boot number: goes up by one every time the firmware starts, and never goes back, even after a reflash. `nil` on older firmware |
-| `sys.utc()` | The time as `"2026-11-29T01:01:00Z"` (UTC), or `nil` if the clock was not set. There is no clock chip: it is set from the internet once Wi-Fi connects. `nil` on older firmware |
+| `sys.utc()` | The time as `"2026-11-29T01:01:00Z"` (UTC), or `nil` if the clock was not set. There is no clock chip: it is set from the internet once Wi-Fi connects (every boot tries, whatever the app declares). `nil` on older firmware |
 | `os.clock()`, `os.time()` | Seconds since boot; Unix time (only right if the clock was set) |
 | `print(...)` | Goes to the USB serial log |
 

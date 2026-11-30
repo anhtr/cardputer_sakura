@@ -34,9 +34,18 @@ Cardputer checks every 6 h, or "Check for updates" ◀──┘
      `launcher-full.bin`, and click **Program**.
    - Unplug, copy `firmware.bin` to the SD card, switch on.
    - In the launcher, open the SD card, pick `firmware.bin` and install it.
-5. **Pick your Wi-Fi** on the device: press the number next to your network
-   (or `0` to type the name), type the password, Enter. The apps download
-   to the SD card a moment later.
+5. **Add your Wi-Fi** on the device: press `w` (or Settings > Wi-Fi
+   settings), pick "+ Add a network", press the number next to your network
+   (or `0` to type the name), type the password, Enter. Hold Alt to see
+   what you typed, or double-click Alt to keep it shown. Then press `u` to
+   download the apps. Networks are saved on the SD card in
+   `/files_sakura/configs/wifi.json`, so they survive a reflash (you can also
+   write that file on a computer). Several networks can be saved; the device
+   joins the strongest one in range.
+6. **Set a device passphrase** (Settings > Device passphrase) so the
+   passwords on the card are encrypted. You type it once per device; after a
+   reflash, type it again to unlock them. Use a long one: anyone with a copy
+   of the card can try guesses.
 
 From then on you never need the cable again.
 

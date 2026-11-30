@@ -3,6 +3,10 @@
 //   /files_sakura/logs/boot_count.txt         the boot counter (below)
 //   /files_sakura/logs/battery/               battery logs, one file per boot
 //   /files_sakura/apps/<app>/                 each app's own files
+//   /files_sakura/configs/wifi.json           saved Wi-Fi networks (ADR 0018;
+//                                             rewritten in place)
+//   /files_sakura/configs/passphrase.json     device passphrase salt and check
+//                                             (ADR 0019; never the key)
 //
 // Goal: no two files with the same name are ever made, so the folder can be
 // synced elsewhere and merged without losing anything. Files that are made
@@ -23,6 +27,10 @@ constexpr const char *kLogs        = "/files_sakura/logs";
 constexpr const char *kBatteryLogs = "/files_sakura/logs/battery";
 constexpr const char *kApps        = "/files_sakura/apps";
 constexpr const char *kBootCount   = "/files_sakura/logs/boot_count.txt";
+// Settings kept on the card. Unlike everything else here, these files are
+// rewritten in place (ADR 0018). The Wi-Fi file itself is handled by
+// src/system/wifi_setup.cpp.
+constexpr const char *kConfigs     = "/files_sakura/configs";
 
 // Counts this boot. Call once, early, after the SD card is mounted.
 void countBoot();

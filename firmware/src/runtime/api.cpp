@@ -259,6 +259,15 @@ int l_connected(lua_State *L) {
 int l_get(lua_State *L) {
     String url = luaL_checkstring(L, 1);
     size_t max = constrain((int)luaL_optinteger(L, 2, 32 * 1024), 1, 64 * 1024);
+    bool https = url.startsWith("https://");
+    // Room for a TLS connection is only kept back for apps that declared
+    // "-- network: https" (memory_policy.h); without it the connection could
+    // run out of memory partway through. Fail the same way every time instead.
+    if (https && lua_host::network() != memory_policy::Network::Https) {
+        lua_pushnil(L);
+        lua_pushstring(L, "https not declared");
+        return 2;
+    }
     if (WiFi.status() != WL_CONNECTED) {
         lua_pushnil(L);
         lua_pushstring(L, "no wi-fi");
@@ -271,7 +280,6 @@ int l_get(lua_State *L) {
     http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
     http.setTimeout(10000);
     http.setUserAgent(String("cardputer-fw/") + FW_VERSION);
-    bool https = url.startsWith("https://");
     if (!(https ? http.begin(secure, url) : http.begin(plain, url))) {
         lua_host::touch();
         lua_pushnil(L);

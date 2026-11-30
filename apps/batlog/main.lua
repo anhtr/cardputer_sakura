@@ -1,6 +1,7 @@
 -- Battery Logger
 -- version: 0.2
 -- category: hardware
+-- network: wifi
 -- Records the battery voltage once a minute until the battery runs out, to
 -- measure this device's real discharge curve.
 --
@@ -16,6 +17,9 @@
 -- mV over that minute (60 readings), lowest and highest single reading in
 -- that minute, how many readings were invalid, wireless ("wifi" when
 -- connected, else "none"), boot number, firmware and app version.
+-- It declares "network: wifi" so Wi-Fi stays on while it logs, as it did
+-- before apps declared their network needs: the curve stays comparable with
+-- older logs and the UTC column keeps filling.
 --
 -- Also handy for checking what the reading looks like with the side switch
 -- off on USB (battery disconnected): watch "Spread" and "Bad reads".

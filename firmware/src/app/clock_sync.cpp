@@ -1,0 +1,28 @@
+#include "clock_sync.h"
+
+#include <Arduino.h>
+#include <esp_sntp.h>
+#include <time.h>
+
+namespace clock_sync {
+
+namespace {
+volatile uint32_t s_syncs = 0;
+
+void onSync(struct timeval *) { s_syncs = s_syncs + 1; }  // runs in the network task
+}  // namespace
+
+void begin() {
+    sntp_set_time_sync_notification_cb(onSync);
+    configTime(0, 0, "pool.ntp.org", "time.google.com");
+}
+
+bool syncedThisBoot() { return s_syncs > 0; }
+
+uint32_t syncCount() { return s_syncs; }
+
+void resync() {
+    if (esp_sntp_enabled()) esp_sntp_restart();
+}
+
+}  // namespace clock_sync

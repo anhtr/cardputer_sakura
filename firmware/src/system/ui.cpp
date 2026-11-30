@@ -68,35 +68,68 @@ bool waitForKey(uint32_t timeoutMs) {
 }
 
 bool prompt(const String &title, const String &label, String &value, bool mask) {
+    // Secret fields: shown in full while Alt is held, or after a double click
+    // on Alt until the next one (keysState() follows the keys on every update).
+    constexpr uint32_t kDoubleClickMs = 400;
+    bool altDown       = false;
+    bool sticky        = false;  // toggled by a double click
+    uint32_t lastAltMs = 0;      // last Alt press, 0 = none pending
+    bool reveal        = false;
     auto redraw = [&]() {
         screen(title);
         line(0, label, TFT_LIGHTGREY);
         String shown = value;
-        if (mask && shown.length()) {
+        if (mask && !reveal && shown.length()) {
             // Show only the last typed character so typos are catchable.
             shown = "";
             for (size_t i = 0; i + 1 < value.length(); i++) shown += '*';
             shown += value[value.length() - 1];
         }
         if (shown.length() > 26) shown = shown.substring(shown.length() - 26);
-        line(2, "> " + shown + "_", TFT_GREEN);
-        footer("Enter=OK  Fn+`=cancel");
+        line(2, "> " + shown + "_", reveal ? TFT_YELLOW : TFT_GREEN);
+        if (!mask) footer("Enter=OK  Fn+`=cancel");
+        else footer(sticky ? "Enter=OK  Alt x2=hide" : "Enter=OK  Alt=show  Alt x2=keep");
     };
     redraw();
     while (true) {
-        if (pollKey()) {
+        bool key     = pollKey();
+        bool changed = false;
+        if (mask) {
+            bool alt = sys_input::keysForApp() && M5Cardputer.Keyboard.keysState().alt;
+            if (alt && !altDown) {  // Alt went down
+                uint32_t now = millis();
+                if (lastAltMs && now - lastAltMs <= kDoubleClickMs) {
+                    sticky    = !sticky;
+                    lastAltMs = 0;
+                    changed   = true;  // footer changes too
+                } else {
+                    lastAltMs = now ? now : 1;
+                }
+            }
+            altDown     = alt;
+            bool show   = sticky || alt;
+            changed     = changed || show != reveal;
+            reveal      = show;
+        }
+        if (key) {
             auto ks = M5Cardputer.Keyboard.keysState();
             if (isEscape(ks)) return false;
             if (ks.enter) return true;
             if (ks.backspace || ks.del) {
                 if (value.length()) value.remove(value.length() - 1);
-            } else {
+                changed = true;
+            } else if (!(mask && ks.alt)) {  // Alt only shows a secret; it types nothing
                 for (char c : ks.word) value += c;
+                changed = changed || !ks.word.empty();
             }
-            redraw();
         }
+        if (changed) redraw();
         delay(10);
     }
+}
+
+bool promptSecret(const String &title, const String &label, String &value) {
+    return prompt(title, label, value, true);
 }
 
 }  // namespace ui

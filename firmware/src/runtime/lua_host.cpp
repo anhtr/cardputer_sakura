@@ -7,6 +7,7 @@
 #include "../system/boot_guard.h"
 #include "../system/storage.h"
 #include "../system/ui.h"
+#include "../system/wifi_setup.h"
 #include "api.h"
 #include "memory_policy.h"
 
@@ -28,6 +29,7 @@ size_t s_used          = 0;
 size_t s_limit         = 0;
 uint32_t s_callStart   = 0;
 bool s_exit            = false;
+memory_policy::Network s_network = memory_policy::Network::None;
 String s_folder, s_dir;
 
 void *allocator(void *, void *ptr, size_t osize, size_t nsize) {
@@ -198,13 +200,16 @@ size_t memoryLimit() { return s_limit; }
 const String &appFolder() { return s_folder; }
 const String &appDir() { return s_dir; }
 
-void run(const String &folder) {
-    s_folder = folder;
+memory_policy::Network network() { return s_network; }
+
+void run(const String &folder, memory_policy::Network network) {
+    s_folder  = folder;
+    s_network = network;
     s_dir    = String(storage::kAppsDir) + "/" + folder;
     s_used   = 0;
     s_exit   = false;
     size_t free = ESP.getFreeHeap();
-    s_limit     = memory_policy::appLimit(free);
+    s_limit     = memory_policy::appLimit(free, network);
     if (s_limit == 0) {
         showError("Not enough memory to start an app (" + String(free / 1024) + " KB free).");
         return;
@@ -238,6 +243,7 @@ void run(const String &folder) {
         M5Cardputer.update();
         sys_input::tick();
         boot_guard::tick();
+        wifi_setup::tick();  // an app that uses Wi-Fi may need a new scan
         auto &kb = M5Cardputer.Keyboard;
         if (sys_input::keysForApp() && kb.isChange() && kb.isPressed()) {
             Keyboard_Class::KeysState ks = kb.keysState();

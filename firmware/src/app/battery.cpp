@@ -165,8 +165,8 @@ void begin() {
     s_logging = p.getBool("log", false);
     p.end();
 
-    // Real time for the log once Wi-Fi is up (UTC). Harmless without Wi-Fi.
-    configTime(0, 0, "pool.ntp.org", "time.google.com");
+    // The log's UTC column comes from the clock, which clock_sync sets once
+    // Wi-Fi is up.
 
     // Core 0, low priority: it sleeps between readings and never blocks the
     // launcher or an app on core 1.
