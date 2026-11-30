@@ -1,0 +1,126 @@
+"""Tests for firmware/src/app/battery_detect.h (the home screen battery icon).
+
+Replays a real run, recorded on the device with the Battery Logger app
+(issue #18), through the detector: about 3.4 hours charging on USB, then a
+full discharge with Wi-Fi on until the device shut off. The log has one row
+a minute (average, lowest and highest reading); the test turns each row back
+into 6000 readings, one every 10 ms like the firmware, with noise as wide as
+the logged spread.
+
+Compiles a tiny host program with the system C++ compiler, so it runs without
+a device. Skipped if no compiler is installed.
+"""
+import csv
+import os
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+CXX = shutil.which("c++") or shutil.which("g++") or shutil.which("clang++")
+LOG = os.path.join(ROOT, "tests", "data", "battery_run_2026-11-29.csv")
+
+# The run: USB unplugged between minutes 205 and 206; the last row before the
+# device shut off is minute 1082.
+UNPLUG = 205.5
+END = 1082.5
+
+PROGRAM = r"""
+#include <stdio.h>
+#include "battery_detect.h"
+int main() {
+    battery::Detector d;
+    unsigned seed = 1;
+    unsigned now = 0;
+    int minute, avg, lo, hi, bad, wifi;
+    while (scanf("%d,%d,%d,%d,%d,%d", &minute, &avg, &lo, &hi, &bad, &wifi) == 6) {
+        int half = (hi - lo) / 2;
+        for (int i = 0; i < 6000; i++) {
+            // Triangular noise, mean 0, as wide as the logged spread.
+            seed = seed * 1103515245u + 12345u;
+            int a = (seed >> 16) % (half + 1);
+            seed = seed * 1103515245u + 12345u;
+            int b = (seed >> 16) % (half + 1);
+            d.read(now, avg + a - b);
+            now += 10;
+        }
+        printf("%d %d %d %d %d\n", minute, d.percent(), (int)d.phase, d.charging ? 1 : 0,
+               (int)d.mv);
+    }
+}
+"""
+
+HIGH, MID, LOW = 1, 2, 3
+
+
+@unittest.skipUnless(CXX, "no C++ compiler")
+class RecordedRun(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        src = os.path.join(cls.tmp.name, "t.cpp")
+        exe = os.path.join(cls.tmp.name, "t")
+        with open(src, "w") as f:
+            f.write(PROGRAM)
+        subprocess.run([CXX, "-std=c++11", "-O2", "-I",
+                        os.path.join(ROOT, "firmware", "src", "app"), src, "-o", exe],
+                       check=True)
+        with open(LOG) as f:
+            rows = list(csv.reader(f))[1:]
+        data = "".join(",".join(r) + "\n" for r in rows if r)
+        out = subprocess.run([exe], input=data, check=True, capture_output=True,
+                             text=True).stdout
+        cls.rows = {}
+        for line in out.splitlines():
+            m, pct, phase, charging, mv = map(int, line.split())
+            cls.rows[m] = (pct, phase, charging, mv)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def discharge(self, start=215):
+        return [(m, self.rows[m]) for m in sorted(self.rows) if m >= start]
+
+    def test_percent_matches_charge_left(self):
+        # On a steady load, the share of the run still to go is the charge left.
+        worst = 0
+        for m, (pct, _, _, _) in self.discharge():
+            truth = 100 * (END - m) / (END - UNPLUG)
+            worst = max(worst, abs(pct - truth))
+        self.assertLessEqual(worst, 4, "percent strays from the measured charge left")
+
+    def test_percent_never_goes_up_on_battery(self):
+        last = 101
+        for m, (pct, _, _, _) in self.discharge():
+            self.assertLessEqual(pct, last, "percent rose at minute %d" % m)
+            last = pct
+
+    def test_full_after_unplug_and_empty_at_shutoff(self):
+        self.assertGreaterEqual(self.rows[215][0], 95)
+        self.assertLessEqual(self.rows[1082][0], 1)
+
+    def test_phases_go_high_mid_low_once(self):
+        seq = []
+        for _, (_, phase, _, _) in self.discharge():
+            if not seq or seq[-1] != phase:
+                seq.append(phase)
+        self.assertEqual(seq, [HIGH, MID, LOW])
+
+    def test_low_leaves_about_two_hours(self):
+        first_low = next(m for m, (_, phase, _, _) in self.discharge() if phase == LOW)
+        hours_left = (END - first_low) / 60
+        self.assertGreater(hours_left, 1.5)
+        self.assertLess(hours_left, 2.5)
+
+    def test_charging_seen_then_unplug_seen(self):
+        self.assertEqual(self.rows[200][2], 1, "charging not detected before unplug")
+        unplug_seen = next(m for m, (_, _, charging, _) in self.discharge(206) if not charging)
+        self.assertLessEqual(unplug_seen, 220, "unplug detected too late")
+        for m, (_, _, charging, _) in self.discharge(unplug_seen):
+            self.assertEqual(charging, 0, "charging guessed at minute %d on battery" % m)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -43,10 +43,10 @@ std::vector<std::pair<String, String>> s_aboutRows;  // label, version
 
 // ---------------------------------------------------------------- battery ---
 // Battery icon at the right end of the title bar. The measuring happens in a
-// background task (battery.cpp); this only draws its state. The icon shows
-// which part of the discharge curve the battery is on, since a percentage
-// from voltage alone would only be a guess:
-//   H green: upper slope   M yellow: plateau   L red: the cliff, plug in soon
+// background task (battery.cpp); this only draws its state. The percentage
+// comes from this device's measured discharge curve (battery_detect.h); the
+// color says which part of the curve it is on:
+//   green: above 50%   yellow: 50% to 15%   red: below 15%, plug in soon
 //   yellow bolt: charging (guessed)   grey, crossed out, "USB": switched off
 // Press 'b' on the home screen to show the measured voltage instead.
 constexpr uint32_t kBattDrawMs = 10000;
@@ -78,9 +78,6 @@ void drawBattery() {
         uint16_t color = st.phase == battery::Phase::High ? TFT_GREEN
                        : st.phase == battery::Phase::Mid  ? TFT_YELLOW
                                                           : TFT_RED;
-        const char *letter = st.phase == battery::Phase::High ? "H"
-                           : st.phase == battery::Phase::Mid  ? "M"
-                                                              : "L";
         D.drawRect(bx, by, bw, bh, TFT_WHITE);
         D.fillRect(bx + bw, by + 3, 2, bh - 6, TFT_WHITE);
         if (st.charging) {
@@ -96,7 +93,8 @@ void drawBattery() {
         }
         char text[8];
         if (s_battShowVolts) snprintf(text, sizeof(text), "%.2fV", st.mv / 1000.0f);
-        else snprintf(text, sizeof(text), "%s", st.charging ? "" : letter);
+        else if (st.charging) text[0] = 0;  // the bolt says it all
+        else snprintf(text, sizeof(text), "%d%%", st.percent);
         D.setTextColor(s_battShowVolts ? TFT_WHITE : color, TFT_NAVY);
         D.drawString(text, bx - 4, kH / 2);
     }

@@ -122,7 +122,7 @@ The standard `io` library also works with full paths like `"/sd/apps/x/file"`.
 | `sys.sleep(ms)` | Pause up to 1000 ms (prefer `on_frame` timing) |
 | `sys.exit()` | Close the app after the current call |
 | `sys.battery()` | Battery percent (rough: a straight-line guess from one voltage reading) |
-| `sys.battery_mv()` | Battery voltage in millivolts: the newest single reading from the firmware's battery monitor (taken every 10 ms). About 3300 empty to 4200 full; jumps by tens of mV, so average several. Values of 0 or over 5000 are bad reads, which can mean the battery is switched off on USB. `nil` on firmware older than this function: check `if sys.battery_mv then` |
+| `sys.battery_mv()` | Battery voltage in millivolts: the newest single reading from the firmware's battery monitor (taken every 10 ms). Measured on this device with Wi-Fi on: about 4120 just after a full charge, 3630 at half, 3420 at 15%, and it shuts off near 2920 (up to about 4200 while charging); jumps by tens of mV, so average several. Values of 0 or over 5000 are bad reads, which can mean the battery is switched off on USB. `nil` on firmware older than this function: check `if sys.battery_mv then` |
 | `sys.memory()` | `used, limit` in bytes for this app |
 | `sys.version` | Firmware build code, a number like `261129001` (yymmddNNN); bigger is newer |
 | `sys.version_name` | Firmware version string, e.g. `"0.2.261129001"`. `nil` on older firmware |

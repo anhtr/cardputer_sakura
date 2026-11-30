@@ -18,6 +18,7 @@ add a new record and mark the old one "Superseded by ADR-NNNN".
 | [0010](0010-one-device-always-behind-the-launcher.md) | One device, always behind the launcher; no standalone mode | Accepted |
 | [0011](0011-launcher-partition-table-and-growing-slots.md) | Own partition table (1.75 MB launcher slot); Sakura's slot grows | Accepted |
 | [0012](0012-launcher-self-update-on-request.md) | The launcher updates itself on request, without Sakura | Accepted |
+| [0013](0013-battery-percent-from-a-measured-curve.md) | Battery percentage from this device's measured discharge curve | Accepted |
 
 ## Writing a new one
 

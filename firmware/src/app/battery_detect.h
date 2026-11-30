@@ -15,13 +15,20 @@ namespace battery {
 
 enum class Phase : uint8_t { Unknown, High, Mid, Low };
 
-// Voltage (mV) to state of charge (%) for a typical LiPo cell under a light
-// load like this device's. Only a guide: cells differ and age.
+// Voltage (mV) to state of charge (%), measured on this device (issue #18):
+// one full discharge from a full charge, Wi-Fi connected and the screen on,
+// running the Battery Logger app (about 14.6 hours). On a steady load equal
+// time means equal charge, so the percentage is the share of that run still
+// to go. 100% is the resting voltage just after unplugging (the reading is
+// higher while charging); 0% is about 4 minutes before the device shut off at
+// about 2.92 V. Fits that run to within about 1%. A heavier load than the
+// test's reads a little lower, a lighter one a little higher.
 inline int percentFromMv(float mv) {
     struct P { int mv, pct; };
     static constexpr P kCurve[] = {
-        {3300, 0},  {3500, 5},  {3610, 10}, {3690, 20}, {3730, 30}, {3770, 40},
-        {3800, 50}, {3850, 60}, {3910, 70}, {3980, 80}, {4060, 90}, {4150, 100},
+        {3005, 0},  {3160, 2},  {3260, 4},  {3320, 7},  {3365, 10}, {3425, 15},
+        {3465, 20}, {3505, 25}, {3530, 30}, {3575, 40}, {3635, 50}, {3675, 55},
+        {3730, 60}, {3825, 70}, {3900, 80}, {3985, 90}, {4035, 95}, {4115, 100},
     };
     constexpr int n = sizeof(kCurve) / sizeof(kCurve[0]);
     if (mv <= kCurve[0].mv) return 0;
@@ -46,14 +53,18 @@ public:
 
     // ---- tuning ----
     static constexpr uint32_t kSecondMs = 1000;
-    // Phases. Each boundary has 20 mV of hysteresis so the phase does not
-    // flicker when the voltage sits right on it.
-    //   High: upper slope, 100% to 50%   (above 3.80 V)
-    //   Mid:  flat plateau, 50% to ~15%  (3.65 V to 3.80 V)
-    //   Low:  start of the cliff         (below 3.65 V): plug in soon
-    static constexpr int kPlateauMv = 3800;
-    static constexpr int kCliffMv   = 3650;
+    // Phases, from the measured curve above. Each boundary has 20 mV of
+    // hysteresis so the phase does not flicker when the voltage sits on it.
+    //   High: 100% to 50%  (above 3.635 V)
+    //   Mid:  50% to 15%   (3.425 V to 3.635 V), the flattest part
+    //   Low:  below 15%    (below 3.425 V): about 2 hours left on the test's
+    //         load, and the voltage falls faster and faster from here
+    static constexpr int kPlateauMv = 3635;
+    static constexpr int kCliffMv   = 3425;
     static constexpr int kHystMv    = 20;
+    // The percentage shown only moves once it is 2 points away from the one
+    // shown, so it does not flick between two numbers.
+    static constexpr int kPctHyst   = 2;
     // Charging guess.
     //   Plug in:  the load moves to USB and current flows in, so the voltage
     //             steps up: one-second means well above both the short and
@@ -104,10 +115,12 @@ public:
         sum_  = 0;
     }
 
-    int percent() const { return percentFromMv(mv); }
+    // The percentage to show, 0 to 100 (0 also when there is no reading yet).
+    int percent() const { return shownPct_ < 0 ? 0 : shownPct_; }
 
 private:
     float slow_ = 0;  // much slower average (~8 min), for the plug-in test
+    int shownPct_ = -1;
     uint32_t secEnd_ = 0;
     int good_ = 0, bad_ = 0, lo_ = 0, hi_ = 0;
     float sum_ = 0;
@@ -137,6 +150,12 @@ private:
             case Phase::Unknown: break;
         }
         if (p != phase) { phase = p; version++; }
+
+        int pct = percentFromMv(mv);
+        if (shownPct_ < 0 || pct >= shownPct_ + kPctHyst || pct <= shownPct_ - kPctHyst ||
+            (pct != shownPct_ && (pct == 0 || pct == 100))) {
+            if (pct != shownPct_) { shownPct_ = pct; version++; }
+        }
     }
 
     void restart() {
@@ -144,6 +163,7 @@ private:
         stepUp_ = stepDown_ = 0;
         trendLen_ = 0;
         phase = Phase::Unknown;
+        shownPct_ = -1;
         version++;
     }
 
