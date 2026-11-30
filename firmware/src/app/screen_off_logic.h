@@ -43,6 +43,7 @@ public:
         off_   = true;
         since_ = now;
         prev_  = keysHeld;
+        prevAllowedOnly_ = false;
     }
     // Back on, from code. The embargo after waking applies here too.
     void leave(uint32_t now) {
@@ -53,8 +54,11 @@ public:
 
     Output tick(const Input &in) {
         Output o;
-        bool newKey = in.keys > prev_;
-        prev_       = in.keys;
+        // A new press: more keys held, or the same number but an allowed key
+        // was swapped for another between two loops.
+        bool newKey = in.keys > prev_ || (in.keys > 0 && prevAllowedOnly_ && !in.allowedOnly);
+        prev_            = in.keys;
+        prevAllowedOnly_ = in.allowedOnly;
         if (off_) {
             bool ready = in.now - since_ >= kEmbargoMs;
             if (ready && in.g0Pressed) {
@@ -96,6 +100,7 @@ private:
     bool off_       = false;
     uint32_t since_ = 0;
     int prev_       = 0;
+    bool prevAllowedOnly_ = false;
     bool holdKeys_  = false;
     bool absorbG0_  = false;
     bool waking_    = false;

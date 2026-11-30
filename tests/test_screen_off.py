@@ -133,6 +133,14 @@ class ScreenOffTest(unittest.TestCase):
         ])
         self.assertEqual(r, [(0, 1, 0, 1), (0, 1, 0, 1), (1, 0, 0, 0)])
 
+    def test_allowed_key_swapped_for_another_wakes(self):
+        r = self.run_script([
+            "enter 0 0",
+            "tick 1500 1 1 0 1",  # allowed key held
+            "tick 1510 1 0 0 1",  # swapped for an unallowed one between loops
+        ])
+        self.assertEqual(r, [(0, 1, 0, 1), (1, 0, 0, 0)])
+
     def test_leave_from_code(self):
         r = self.run_script(["enter 0 0", "leave 5", "tick 10 1 0 0 1", "tick 1100 0 0 0 1"])
         self.assertEqual(r, [(0, 0, 0, 0), self.ON])
