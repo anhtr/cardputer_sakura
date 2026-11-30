@@ -3,6 +3,7 @@
 #include <M5Cardputer.h>
 #include <SD.h>
 
+#include "../app/sys_input.h"
 #include "../system/boot_guard.h"
 #include "../system/storage.h"
 #include "../system/ui.h"
@@ -235,9 +236,10 @@ void run(const String &folder) {
     uint32_t lastMs = millis();
     while (ok && !s_exit) {
         M5Cardputer.update();
+        sys_input::tick();
         boot_guard::tick();
         auto &kb = M5Cardputer.Keyboard;
-        if (kb.isChange() && kb.isPressed()) {
+        if (sys_input::keysForApp() && kb.isChange() && kb.isPressed()) {
             Keyboard_Class::KeysState ks = kb.keysState();
             if (ks.esc) break;  // Fn+` always leaves the app
             if (lua_getglobal(L, "on_key") == LUA_TFUNCTION) {

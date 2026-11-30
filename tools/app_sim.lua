@@ -79,6 +79,15 @@ function screen.brightness(v) int(v, "level", "screen.brightness") end
 local keys = {}
 local KEY_NAMES = { up = 1, down = 1, left = 1, right = 1, enter = 1, space = 1, backspace = 1,
   tab = 1, shift = 1, ctrl = 1, fn = 1, alt = 1, opt = 1 }
+function screen.off_keys(list)
+  if list == nil then return end
+  if type(list) ~= "table" then fail(2, "bad argument #1 to 'off_keys' (table expected)") end
+  for _, name in ipairs(list) do
+    if type(name) ~= "string" or (#name ~= 1 and not KEY_NAMES[name]) then
+      fail(2, "bad argument #1 to 'off_keys' (unknown key name)")
+    end
+  end
+end
 function keys.down(name)
   str(name, "name", "keys.down")
   if #name ~= 1 and not KEY_NAMES[name] then fail(2, "bad argument #1 to 'keys.down' (unknown key name)") end

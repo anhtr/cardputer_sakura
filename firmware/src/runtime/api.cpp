@@ -10,6 +10,9 @@
 
 #include "../app/battery.h"
 #include "../app/sakura_files.h"
+#include "../app/screen_off.h"
+#include "../app/screen_off_logic.h"
+#include "../app/sys_input.h"
 #include "../system/app_sync.h"
 #include "../system/boot_guard.h"
 #include "../system/config.h"
@@ -141,8 +144,33 @@ int l_show(lua_State *L) {
     return 0;
 }
 
+// screen.off_keys({names}): keys that reach the app while the screen is off,
+// without waking it. Replaces the earlier list; nil or {} clears it.
+int l_offKeys(lua_State *L) {
+    if (lua_isnoneornil(L, 1)) {
+        screen_off::clearAllowedKeys();
+        return 0;
+    }
+    luaL_checktype(L, 1, LUA_TTABLE);
+    lua_Integer n = luaL_len(L, 1);
+    uint8_t code;
+    for (lua_Integer i = 1; i <= n; i++) {
+        lua_geti(L, 1, i);
+        const char *name = lua_tostring(L, -1);
+        if (!name || !screen_off::keyCodeFor(name, code)) return luaL_argerror(L, 1, "unknown key name");
+        lua_pop(L, 1);
+    }
+    screen_off::clearAllowedKeys();
+    for (lua_Integer i = 1; i <= n; i++) {
+        lua_geti(L, 1, i);
+        screen_off::allowKey(lua_tostring(L, -1));
+        lua_pop(L, 1);
+    }
+    return 0;
+}
+
 int l_brightness(lua_State *L) {
-    M5Cardputer.Display.setBrightness(constrain((int)luaL_checkinteger(L, 1), 0, 255));
+    screen_off::setBrightness(constrain((int)luaL_checkinteger(L, 1), 0, 255));
     return 0;
 }
 
@@ -172,7 +200,8 @@ int l_keyDown(lua_State *L) {
         else if (name == "opt") down = ks.opt;
         else return luaL_argerror(L, 1, "unknown key name");
     }
-    lua_pushboolean(L, down);
+    // While the screen is off (G0), only keys the app allowed are seen.
+    lua_pushboolean(L, down && sys_input::keysForApp());
     return 1;
 }
 
@@ -434,13 +463,13 @@ void setStrField(lua_State *L, const char *table, const char *key, const char *v
 }  // namespace
 
 void registerAll(lua_State *L) {
-    s_brightness = M5Cardputer.Display.getBrightness();
+    s_brightness = screen_off::brightness();
     static const luaL_Reg screen[] = {
         {"clear", l_clear},   {"text", l_text},     {"text_width", l_textWidth},
         {"rect", l_rect},     {"circle", l_circle}, {"line", l_line},
         {"pixel", l_pixel},   {"rgb", l_rgb},       {"width", l_width},
         {"height", l_height}, {"buffered", l_buffered}, {"show", l_show},
-        {"brightness", l_brightness}, {nullptr, nullptr},
+        {"brightness", l_brightness}, {"off_keys", l_offKeys}, {nullptr, nullptr},
     };
     newLib(L, "screen", screen);
     struct { const char *n; uint16_t c; } colors[] = {
@@ -493,7 +522,8 @@ void cleanup() {
         s_canvas = nullptr;
     }
     M5Cardputer.Speaker.stop();
-    M5Cardputer.Display.setBrightness(s_brightness);
+    screen_off::setBrightness(s_brightness);
+    screen_off::clearAllowedKeys();
 }
 
 }  // namespace api

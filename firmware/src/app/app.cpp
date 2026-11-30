@@ -10,6 +10,7 @@
 
 #include "../runtime/lua_host.h"
 #include "battery.h"
+#include "sys_input.h"
 #include "../system/app_sync.h"
 #include "../system/config.h"
 #include "../system/launcher_link.h"
@@ -314,7 +315,7 @@ void app_loop() {
         drawBattery();
     }
     auto &kb = M5Cardputer.Keyboard;
-    if (!(kb.isChange() && kb.isPressed())) {
+    if (!(sys_input::keysForApp() && kb.isChange() && kb.isPressed())) {
         delay(5);
         return;
     }

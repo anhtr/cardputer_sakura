@@ -1,5 +1,7 @@
 #include "ui.h"
 
+#include "../app/sys_input.h"
+
 namespace ui {
 
 namespace {
@@ -49,11 +51,17 @@ void progress(int percent) {
 
 bool isEscape(const Keyboard_Class::KeysState &ks) { return ks.esc; }
 
+bool pollKey() {
+    M5Cardputer.update();
+    sys_input::tick();
+    auto &kb = M5Cardputer.Keyboard;
+    return sys_input::keysForApp() && kb.isChange() && kb.isPressed();
+}
+
 bool waitForKey(uint32_t timeoutMs) {
     uint32_t start = millis();
     while (millis() - start < timeoutMs) {
-        M5Cardputer.update();
-        if (M5Cardputer.Keyboard.isChange() && M5Cardputer.Keyboard.isPressed()) return true;
+        if (pollKey()) return true;
         delay(10);
     }
     return false;
@@ -76,8 +84,7 @@ bool prompt(const String &title, const String &label, String &value, bool mask) 
     };
     redraw();
     while (true) {
-        M5Cardputer.update();
-        if (M5Cardputer.Keyboard.isChange() && M5Cardputer.Keyboard.isPressed()) {
+        if (pollKey()) {
             auto ks = M5Cardputer.Keyboard.keysState();
             if (isEscape(ks)) return false;
             if (ks.enter) return true;

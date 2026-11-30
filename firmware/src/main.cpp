@@ -11,6 +11,7 @@
 #include <M5Cardputer.h>
 
 #include "app/app.h"
+#include "app/sys_input.h"
 #include "system/boot_guard.h"
 #include "system/config.h"
 #include "system/launcher_link.h"
@@ -86,6 +87,7 @@ void setup() {
 
 void loop() {
     M5Cardputer.update();  // the app must NOT call this again
+    sys_input::tick();     // screen-off mode, G0; may hold back the keys
     boot_guard::tick();
     if (updater::tick()) app_redraw();
     app_loop();

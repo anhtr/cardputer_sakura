@@ -55,8 +55,7 @@ bool pickNetwork(String &ssidOut) {
         ui::footer("1-5 pick  0 type  r rescan");
 
         while (true) {
-            M5Cardputer.update();
-            if (M5Cardputer.Keyboard.isChange() && M5Cardputer.Keyboard.isPressed()) {
+            if (ui::pollKey()) {
                 auto ks = M5Cardputer.Keyboard.keysState();
                 if (ui::isEscape(ks)) return false;
                 if (ks.word.empty()) continue;

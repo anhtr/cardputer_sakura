@@ -23,6 +23,13 @@ void progress(int percent);
 // Fn + ` on the Cardputer keyboard.
 bool isEscape(const Keyboard_Class::KeysState &ks);
 
+// One loop of a system screen: M5Cardputer.update(), then the system input
+// hook (screen-off mode, G0; app/sys_input.h). Returns true when a key was
+// just pressed and the system isn't holding the keyboard (screen off, or the
+// wake-up wait). Use this instead of calling M5Cardputer.update() and
+// Keyboard.isChange() yourself, so every screen behaves the same.
+bool pollKey();
+
 // Blocks until any key is pressed or timeoutMs passes. Returns true on a key.
 bool waitForKey(uint32_t timeoutMs);
 
