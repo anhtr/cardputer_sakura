@@ -47,7 +47,7 @@ From then on you never need the cable again.
 | `;` and `.` | Move up and down in the launcher |
 | Enter | Open the app or menu item |
 | **Fn + `** | Leave the running app |
-| **G0** (one click) | Screen off; the app keeps running but gets no keys. Any key or G0 turns it back on (after 1 s) |
+| **G0** (one click) | Screen off; the app keeps running but gets no keys. Any key or G0 turns it back on (after 1 s); presses in the first second after that are ignored |
 | `u` / `w` | Check for updates / Wi-Fi settings |
 | Any key during the countdown | Postpone a firmware update |
 | Switch off and on | Start the launcher (Enter there opens its menu) |

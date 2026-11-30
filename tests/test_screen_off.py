@@ -13,7 +13,7 @@ import unittest
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 CXX = shutil.which("c++") or shutil.which("g++") or shutil.which("clang++")
 
-# Input lines: "enter <now> <keys>", "leave", or
+# Input lines: "enter <now> <keys>", "leave <now>", or
 # "tick <now> <keys> <allowedOnly> <g0Pressed> <g0Settled>".
 # Each tick prints "<wake> <keysForApp> <g0Free> <isOff>".
 # "code <name>" prints the key code or -1.
@@ -30,7 +30,9 @@ int main() {
             scanf("%u %d", &now, &keys);
             l.enter(now, keys);
         } else if (!strcmp(cmd, "leave")) {
-            l.leave();
+            unsigned now;
+            scanf("%u", &now);
+            l.leave(now);
         } else if (!strcmp(cmd, "code")) {
             scanf("%31s", name);
             uint8_t c;
@@ -93,18 +95,34 @@ class ScreenOffTest(unittest.TestCase):
             "tick 1000 1 0 0 1",  # new press: wake
             "tick 1010 1 0 0 1",  # still held: hidden
             "tick 1020 0 0 0 1",  # released
-            "tick 1030 1 0 0 1",  # next press reaches the app
+            "tick 1030 1 0 0 1",  # impatient press within 1 s of waking: swallowed
+            "tick 2030 1 0 0 1",  # still held after the wait: still hidden
+            "tick 2040 0 0 0 1",  # released
+            "tick 2050 1 0 0 1",  # next press reaches the app
         ])
-        self.assertEqual(r, [(1, 0, 0, 0), (0, 0, 1, 0), (0, 1, 1, 0), self.ON])
+        self.assertEqual(r, [(1, 0, 0, 0), (0, 0, 0, 0), (0, 1, 0, 0), (0, 0, 0, 0),
+                             (0, 0, 1, 0), self.ON, self.ON])
 
     def test_g0_wakes_and_its_click_is_absorbed(self):
         r = self.run_script([
             "enter 0 0",
             "tick 2000 0 0 1 0",  # G0 down: wake
             "tick 2100 0 0 0 0",  # released, click not decided yet: G0 bindings held
-            "tick 2700 0 0 0 1",  # settled
+            "tick 2700 0 0 0 1",  # settled, but within 1 s of waking
+            "tick 3000 0 0 0 1",  # past the wait
         ])
-        self.assertEqual(r, [(1, 0, 0, 0), (0, 1, 0, 0), self.ON])
+        self.assertEqual(r, [(1, 0, 0, 0), (0, 1, 0, 0), (0, 1, 0, 0), self.ON])
+
+    def test_g0_click_after_waking_is_ignored(self):
+        r = self.run_script([
+            "enter 0 0",
+            "tick 1000 1 0 0 1",  # key wakes
+            "tick 1100 0 0 0 1",
+            "tick 1500 0 0 1 0",  # impatient G0 press
+            "tick 2100 0 0 0 0",  # past the wait, its click not decided yet: held
+            "tick 2200 0 0 0 1",  # settled
+        ])
+        self.assertEqual([x[2] for x in r], [0, 0, 0, 0, 1])
 
     def test_allowed_keys_pass_without_waking(self):
         r = self.run_script([
@@ -116,8 +134,8 @@ class ScreenOffTest(unittest.TestCase):
         self.assertEqual(r, [(0, 1, 0, 1), (0, 1, 0, 1), (1, 0, 0, 0)])
 
     def test_leave_from_code(self):
-        r = self.run_script(["enter 0 0", "leave", "tick 10 1 0 0 1"])
-        self.assertEqual(r, [self.ON])
+        r = self.run_script(["enter 0 0", "leave 5", "tick 10 1 0 0 1", "tick 1100 0 0 0 1"])
+        self.assertEqual(r, [(0, 0, 0, 0), self.ON])
 
     def test_millis_wrap(self):
         r = self.run_script(["enter 4294967000 0", "tick 100 1 0 0 1"])  # 396 ms later

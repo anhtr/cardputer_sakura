@@ -9,6 +9,8 @@
 //   - The press that wakes the screen is swallowed: keys stay hidden until
 //     every key is released, and G0 is ignored until its click is over, so
 //     the wake-up press can't also turn the screen off again.
+//   - For kEmbargoMs after waking, presses are swallowed the same way: look
+//     at the screen first, so impatient extra presses don't count.
 //   - Keys an app allowed (allowedOnly: every pressed key is on its list) go
 //     through to the app and don't wake the screen.
 #pragma once
@@ -42,8 +44,12 @@ public:
         since_ = now;
         prev_  = keysHeld;
     }
-    // Back on, from wake-up or from code.
-    void leave() { off_ = false; }
+    // Back on, from code. The embargo after waking applies here too.
+    void leave(uint32_t now) {
+        off_     = false;
+        wokeAt_  = now;
+        waking_  = true;
+    }
 
     Output tick(const Input &in) {
         Output o;
@@ -58,7 +64,7 @@ public:
                 o.wake = true;
             }
             if (o.wake) {
-                off_      = false;
+                leave(in.now);
                 holdKeys_ = in.keys > 0;
                 o.keysForApp = false;
                 o.g0Free     = false;
@@ -67,6 +73,15 @@ public:
             // With no key held the app may look (it sees nothing), which keeps
             // the keyboard's own change tracking in step.
             o.keysForApp = in.keys == 0 || in.allowedOnly;
+            o.g0Free     = false;
+            return o;
+        }
+        if (waking_ && in.now - wokeAt_ >= kEmbargoMs) waking_ = false;
+        if (waking_) {
+            // Anything pressed now is swallowed until it is let go.
+            if (in.keys > 0) holdKeys_ = true;
+            if (in.g0Pressed || !in.g0Settled) absorbG0_ = true;
+            o.keysForApp = in.keys == 0;  // see above: keeps change tracking in step
             o.g0Free     = false;
             return o;
         }
@@ -83,6 +98,8 @@ private:
     int prev_       = 0;
     bool holdKeys_  = false;
     bool absorbG0_  = false;
+    bool waking_    = false;
+    uint32_t wokeAt_ = 0;
 };
 
 // Key codes, the same as the first value in M5Cardputer's key map

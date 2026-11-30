@@ -12,7 +12,8 @@ its own that other code can call, with G0 only one way to invoke it.
 
 While the screen is off the keyboard must not drive the app (pocket presses),
 any key or G0 must wake it, presses in the first second after turning it off
-must do nothing, and an app must be able to keep some keys working with the
+must do nothing, presses in the first second after it wakes must do nothing
+too (impatient repeat clicks), and an app must be able to keep some keys working with the
 screen off.
 
 M5Unified reads G0 as `M5.BtnA` inside `M5Cardputer.update()`, which is called
@@ -38,7 +39,9 @@ and the short system screens. The first two are protected.
   called, `keys.down()` false). After a 1 s embargo, a new key press or a G0
   press wakes the screen. The waking press is swallowed: keys stay hidden until
   all are released, and G0 bindings wait until its click is decided, so the
-  wake press can't turn the screen off again.
+  wake press can't turn the screen off again. For 1 s after waking, every
+  press is swallowed the same way: the user should look at the screen before
+  the next press counts.
 - **Allowed keys:** `screen.off_keys({...})` (C++: `screen_off::allowKey()`)
   lists keys that reach the app with the screen off and don't wake it.
   Cleared when the app exits. No app uses it yet.

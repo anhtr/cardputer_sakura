@@ -44,7 +44,7 @@ void enter() {
 
 void leave() {
     if (!s_logic.isOff()) return;
-    s_logic.leave();
+    s_logic.leave(millis());
     wake();
 }
 

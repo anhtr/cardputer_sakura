@@ -43,7 +43,7 @@ function on_exit() end          -- when the app is closing
   shows when the screen comes back on), but it gets **no keys**: `on_key` is
   not called and `keys.down()` returns false. Any key or G0 turns the screen
   back on, once it has been off for 1 second; that press is not passed on
-  either. To keep some keys working with the screen off (a music player's
+  either, nor is anything pressed in the first second after it comes back on. To keep some keys working with the screen off (a music player's
   volume, say), list them with `screen.off_keys()`.
 - One call may not run longer than **3 seconds**, or the app is stopped with
   "app froze". Do long work in small pieces across `on_frame` calls.

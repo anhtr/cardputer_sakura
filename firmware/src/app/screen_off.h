@@ -4,7 +4,8 @@
 // Off = panel asleep and backlight off. The app keeps running and drawing
 // still reaches the panel's memory, so the latest frame shows on wake-up.
 // While off, keys don't reach the app or the home screen; a key or G0 wakes
-// the screen after a 1 s embargo, and that press is swallowed. The rules are
+// the screen after a 1 s embargo, and that press, and any in the first second
+// after waking, is swallowed. The rules are
 // in screen_off_logic.h.
 //
 // Set the backlight through setBrightness() here, not M5.Display directly:
