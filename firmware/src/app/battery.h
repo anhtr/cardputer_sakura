@@ -3,7 +3,9 @@
 // the battery state (see battery_detect.h), and, when turned on, logs one row
 // a minute to the SD card: one file per boot,
 // /files_sakura/logs/battery/log_fwbattery_<boot>[-<UTC date>].csv
-// (see sakura_files.h).
+// (see sakura_files.h). Each row also has the internal heap: free now,
+// lowest this minute (sampled every 10 ms), lowest since boot and largest
+// free block (issue #12).
 //
 // This task is the only code that reads the battery ADC. Everything else
 // (the launcher icon, sys.battery(), sys.battery_mv()) uses its results, so

@@ -6,9 +6,11 @@
 #include <WiFi.h>
 #include <driver/usb_serial_jtag.h>
 #include <esp_bt.h>
+#include <esp_heap_caps.h>
 #include <time.h>
 
 #include "../system/storage.h"
+#include "memreport.h"
 #include "sakura_files.h"
 
 namespace battery {
@@ -34,6 +36,7 @@ struct Minute {
     float sum = 0;
     int good = 0, bad = 0, lo = 0, hi = 0;
     bool usbHost = false;  // a USB host (a computer) was seen this minute
+    uint32_t heapLow = UINT32_MAX;  // lowest free internal heap seen this minute
 } s_min;
 
 void lock() { xSemaphoreTake(s_lock, portMAX_DELAY); }
@@ -88,7 +91,7 @@ void writeRow(const char *line) {
         }
         f.print("boot,uptime_s,utc,avg_mv,min_mv,max_mv,bad_reads,pct,phase,drain_pct_h,"
                 "drain_level,charging,batt_off,usb_host,wireless,fw_version,activity,"
-                "app_version\n");
+                "app_version,heap_free,heap_min_minute,heap_min_boot,heap_largest\n");
         f.close();
     }
     File f = SD.open(s_logPath, FILE_APPEND);
@@ -105,8 +108,11 @@ void task(void *) {
         int raw      = M5Cardputer.Power.getBatteryVoltage();
         uint32_t now = millis();
         s_lastRaw    = raw;
+        // Free heap every 10 ms, for the minute's low point (issue #12). A
+        // sum over the heap regions: a few microseconds.
+        uint32_t heap = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
 
-        char line[256];
+        char line[320];
         bool haveRow = false;
         // The boot number can need the SD card the first time: get it
         // before taking the lock.
@@ -114,6 +120,7 @@ void task(void *) {
         unsigned boot = rowDue && s_logging ? sakura_files::bootNumber() : 0;
         lock();
         s_det.read(now, raw);
+        if (heap < s_min.heapLow) s_min.heapLow = heap;
         if ((int32_t)(now - usbNext) >= 0) {
             usbNext = now + kUsbMs;
             if (usb_serial_jtag_is_connected()) s_min.usbHost = true;  // host sends frames
@@ -133,14 +140,16 @@ void task(void *) {
                 utcNow(utc, sizeof(utc));
                 if (s_det.drainPctH >= 0) snprintf(rate, sizeof(rate), "%.2f", s_det.drainPctH);
                 else rate[0] = 0;
+                memreport::Quick q = memreport::quick();
                 snprintf(line, sizeof(line),
-                         "%u,%u,%s,%d,%d,%d,%d,%d,%s,%s,%d,%d,%d,%d,%s,%s,%s,%s\n",
+                         "%u,%u,%s,%d,%d,%d,%d,%d,%s,%s,%d,%d,%d,%d,%s,%s,%s,%s,%u,%u,%u,%u\n",
                          boot, (unsigned)(now / 1000), utc,
                          s_min.good ? (int)(s_min.sum / s_min.good) : 0, s_min.lo, s_min.hi,
                          s_min.bad, s_det.mv > 0 ? s_det.percent() : 0, phaseName(s_det.phase),
                          rate, s_det.drainLevel, s_det.charging ? 1 : 0, s_det.noBatt ? 1 : 0,
                          s_min.usbHost ? 1 : 0, wireless(), FW_VERSION_NAME, s_activity,
-                         s_appVersion);
+                         s_appVersion, (unsigned)q.free, (unsigned)s_min.heapLow,
+                         (unsigned)q.minBoot, (unsigned)q.largest);
                 haveRow = true;
             }
             s_min = Minute();

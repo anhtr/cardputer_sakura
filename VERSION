@@ -1,6 +1,6 @@
 # MAJOR.MINOR of the firmware and of the app bundle. Read by tools/versions.py.
 # Bump MINOR (fw=0.2 -> fw=0.3) in the same commit as a new firmware feature.
 # Only the repo owner bumps MAJOR. CI adds the .yymmddNNN build part itself.
-fw=0.8
+fw=0.9
 apps=0.1
 launcher=0.1

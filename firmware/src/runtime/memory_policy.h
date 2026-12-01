@@ -1,8 +1,9 @@
 // How much RAM a Lua app gets. NOT protected: these are tuning numbers, so
 // they live apart from the sandbox in lua_host.cpp (which is protected).
 // Lowering a reserve too far can let firmware code run out of memory while
-// an app runs and reset the device, so measure before changing it (see the
-// "Memory report" issue).
+// an app runs and reset the device, so measure before changing it:
+// Settings > Memory report (app/memreport.h, issue #11) runs apps/memtest at
+// each network level and logs the lowest free heap during each run.
 #pragma once
 #include <stddef.h>
 
