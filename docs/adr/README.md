@@ -30,6 +30,7 @@ add a new record and mark the old one "Superseded by ADR-NNNN".
 | [0022](0022-device-log-and-app-low-point.md) | Battery log renamed to the device log (own module, `logs/device/`); heap low point per app as an `app_exit` event | Accepted |
 | [0023](0023-rgb-led-app-api.md) | RGB LED for apps (`led.set`, `led.brightness`): borrowed while the app runs, off on exit; backlight held at full while in use (shared power pin) | Accepted, partly superseded by 0024 |
 | [0024](0024-app-may-dim-backlight-with-led.md) | Apps may dim the backlight with `screen.brightness()` while using the LED (it then flickers) | Accepted |
+| [0025](0025-sync-files-to-a-github-repo.md) | Sync `/files_sakura` to a GitHub repo set on the device (per-device folder, encrypted secrets only, growing files re-uploaded whole) | Proposed |
 
 ## Writing a new one
 
