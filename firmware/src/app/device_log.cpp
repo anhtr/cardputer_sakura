@@ -36,8 +36,11 @@ struct Minute {
     uint32_t heapLow = UINT32_MAX;  // lowest free internal heap
 } s_min;
 
-// The running app's low point (only while an app runs).
-bool s_inApp            = false;
+// The running app's low point (only while an app runs and the event log is
+// on). s_appSampling: whether the last sample() tracked it, so the low point
+// restarts when the event log comes back on mid-app.
+bool s_inApp             = false;
+bool s_appSampling       = false;
 uint32_t s_appHeapLow    = UINT32_MAX;
 uint32_t s_appLargestLow = UINT32_MAX;
 
@@ -107,6 +110,12 @@ void begin() {
 bool logging() { return s_logging; }
 
 void setLogging(bool on) {
+    if (s_lock && on && !s_logging) {
+        // Numbers start now, not with samples from before it was turned off.
+        lock();
+        s_min = Minute();
+        unlock();
+    }
     s_logging = on;
     Preferences p;
     p.begin(kPrefs, false);
@@ -146,11 +155,22 @@ void sample(uint32_t now) {
     // on part way covers only the time since.
     bool devOn = s_logging;
     bool evOn  = events::logging();
-    bool app   = s_inApp && evOn;  // read without the lock: a stale value costs one sample
     if (!devOn && !evOn) {
         s_usbWas = -1;  // a change while both were off is not an event
+        lock();
+        s_appSampling = false;
+        unlock();
         return;
     }
+    lock();
+    bool app = s_inApp && evOn;
+    if (app && !s_appSampling) {
+        // The event log just came on mid-app: start the low point now.
+        s_appHeapLow    = UINT32_MAX;
+        s_appLargestLow = UINT32_MAX;
+    }
+    s_appSampling = app;
+    unlock();
     // A sum over the heap regions: a few microseconds.
     uint32_t heap    = devOn || app ? heap_caps_get_free_size(MALLOC_CAP_INTERNAL) : 0;
     // Walks each region's free lists: only for an app's low point.
@@ -159,7 +179,7 @@ void sample(uint32_t now) {
     bool usb         = checkUsb && usb_serial_jtag_is_connected();  // a host is sending frames
     lock();
     if (devOn && heap < s_min.heapLow) s_min.heapLow = heap;
-    if (app && s_inApp) {
+    if (app && s_inApp) {  // the app may have exited meanwhile
         if (heap < s_appHeapLow) s_appHeapLow = heap;
         if (largest < s_appLargestLow) s_appLargestLow = largest;
     }
