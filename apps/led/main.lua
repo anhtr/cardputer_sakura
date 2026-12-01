@@ -19,7 +19,7 @@ local PATTERNS = { "solid", "blink", "breathe", "rainbow" }
 local SAFE_MAX = 64 -- per chip while the limit breaker is off
 local BAR_X, BAR_W = 50, 106 -- inside of each bar
 local STATE_FILE = "state.txt"
-local SAVE_DELAY_MS = 500 -- save this long after the last change
+local SAVE_DELAY_MS = 500 -- while a held arrow repeats, save this long after it stops
 
 local rgb = { 32, 32, 32 }    -- exactly what is sent to the LED
 local hsv = { 0, 0, 32 }      -- the HSV picker's values: hue 0..359, saturation
@@ -75,6 +75,23 @@ local function vivid(r, g, b)
   return r * 255 // mx, g * 255 // mx, b * 255 // mx
 end
 
+-- Limit back on: bring the color under the cap without changing its hue. In
+-- HSV the HSV values lead (V is clamped, RGB follows), so the next HSV edit
+-- does not jump; in RGB all chips are scaled down together.
+local function applyCap()
+  if mode == "hsv" then
+    if hsv[3] > SAFE_MAX then
+      hsv[3] = SAFE_MAX
+      rgb[1], rgb[2], rgb[3] = hsvToRgb(hsv[1], hsv[2], hsv[3])
+    end
+    return
+  end
+  local mx = math.max(rgb[1], rgb[2], rgb[3])
+  if mx > SAFE_MAX then
+    for i = 1, 3 do rgb[i] = (rgb[i] * SAFE_MAX + mx // 2) // mx end
+  end
+end
+
 -- saved state ----------------------------------------------------------------------
 
 local function save()
@@ -93,7 +110,12 @@ local function save()
   }, "\n") .. "\n")
 end
 
-local function changed() saveIn = SAVE_DELAY_MS end
+-- Saved at once, so a crash right after a change loses nothing (the runtime
+-- skips on_exit when the app errors). Only hold-repeat waits, to avoid an SD
+-- write every 60 ms; it is saved as soon as the key is let go.
+local function changed(repeating)
+  if repeating then saveIn = SAVE_DELAY_MS else save() end
+end
 
 -- Anything missing or out of range keeps its default.
 local function load()
@@ -112,14 +134,21 @@ local function load()
   end
   unlimited = f.unlimited == "1"
   if f.mode == "rgb" or f.mode == "hsv" then mode = f.mode end
+  -- The color as one unit. RGB is what the LED shows, so it wins; HSV is
+  -- kept as saved only when both are there (they were saved together), else
+  -- worked out from the one that is.
   local r, g, b = triple(f.rgb, { 255, 255, 255 })
-  if r then rgb[1], rgb[2], rgb[3] = r, g, b end
   local h, s, v = triple(f.hsv, { 359, 100, 255 })
-  if h then hsv[1], hsv[2], hsv[3] = h, s, v end
-  if not unlimited then -- never come back above the cap
-    for i = 1, 3 do rgb[i] = math.min(rgb[i], SAFE_MAX) end
-    hsv[3] = math.min(hsv[3], SAFE_MAX)
+  if r and h then
+    rgb[1], rgb[2], rgb[3], hsv[1], hsv[2], hsv[3] = r, g, b, h, s, v
+  elseif r then
+    rgb[1], rgb[2], rgb[3] = r, g, b
+    hsv[1], hsv[2], hsv[3] = rgbToHsv(r, g, b)
+  elseif h then
+    hsv[1], hsv[2], hsv[3] = h, s, v
+    rgb[1], rgb[2], rgb[3] = hsvToRgb(h, s, v)
   end
+  if not unlimited then applyCap() end -- never come back above the cap
   pattern = int(f.pattern, 1, #PATTERNS) or pattern
   on = f.on ~= "0"
   scrOn = f.scron == "1"
@@ -148,7 +177,7 @@ local function get(i)
   return (mode == "hsv" and hsv or rgb)[i]
 end
 
-local function step(dir, fine)
+local function step(dir, fine, repeating)
   local r = rows()[row]
   local v = get(row) + dir * (fine and 1 or r[4])
   if mode == "hsv" and row == 1 then v = v % 360 -- hue wraps around
@@ -162,7 +191,7 @@ local function step(dir, fine)
   else
     rgb[row] = v
   end
-  changed()
+  changed(repeating)
 end
 
 local function toggleMode()
@@ -183,15 +212,6 @@ local function toggleScreenSlider()
     screen.brightness(255) -- back to full: the LED gets its power all the time
     if row == 4 then row = 3 end
   end
-end
-
--- Limit back on: scale every chip down together so the color keeps its hue.
-local function applyCap()
-  local mx = math.max(rgb[1], rgb[2], rgb[3])
-  if mx > SAFE_MAX then
-    for i = 1, 3 do rgb[i] = (rgb[i] * SAFE_MAX + mx // 2) // mx end
-  end
-  hsv[3] = math.min(hsv[3], SAFE_MAX)
 end
 
 -- LED -----------------------------------------------------------------------------
@@ -337,9 +357,11 @@ function on_key(k)
   elseif k.down or c == "." then
     row = row % n + 1
   elseif k.left or c == "," or c == "<" then
-    step(-1, k.shift)
+    step(-1, k.shift, false)
+    return
   elseif k.right or c == "/" or c == "?" then
-    step(1, k.shift)
+    step(1, k.shift, false)
+    return
   elseif k.enter then
     pattern = pattern % #PATTERNS + 1
     t = 0
@@ -370,11 +392,12 @@ function on_frame(dt)
     if keys.down("left") then dir = -1 elseif keys.down("right") then dir = 1 end
   end
   if dir ~= held then
+    if saveIn then save() end -- the repeat stopped
     held, holdMs = dir, 0
   elseif dir ~= 0 then
     holdMs = holdMs + dt
     if holdMs >= 460 then
-      step(dir, keys.down("shift"))
+      step(dir, keys.down("shift"), true)
       holdMs = 400
     end
   end
