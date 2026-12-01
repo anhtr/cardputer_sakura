@@ -99,6 +99,10 @@ function sound.tone(f, ms) int(f, "freq", "sound.tone"); int(ms, "ms", "sound.to
 function sound.volume(v) int(v, "level", "sound.volume") end
 function sound.stop() end
 
+local led = {}
+function led.set(r, g, b) int(r, "r", "led.set"); int(g, "g", "led.set"); int(b, "b", "led.set") end
+function led.brightness(v) int(v, "level", "led.brightness") end
+
 -- What the app declared: its "-- network: wifi|https" header line (ADR 0017).
 local network = "none"
 do
@@ -163,7 +167,7 @@ local fake_os = { clock = function() return now_ms / 1000 end, time = function()
 
 -- sandbox ---------------------------------------------------------------------
 local env = setmetatable({
-  screen = screen, keys = keys, sound = sound, net = net, storage = storage, sys = sys, os = fake_os,
+  screen = screen, keys = keys, sound = sound, led = led, net = net, storage = storage, sys = sys, os = fake_os,
   print = function() end,
 }, { __index = _G })
 env._G = env

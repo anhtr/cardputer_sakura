@@ -134,6 +134,20 @@ CYAN MAGENTA ORANGE GREY DARKGREY NAVY`, or `screen.rgb(r, g, b)` (0 to 255 each
 | `sound.volume(0..255)` | Speaker volume |
 | `sound.stop()` | Silence |
 
+## LED
+
+The RGB LED next to the screen (one WS2812). Nothing changes on it until the
+app calls `led.*`; when the app exits it is turned off and the brightness goes
+back to the default. `led` is `nil` on firmware older than 0.12: check `if led then`.
+
+| Function | |
+|---|---|
+| `led.set(r, g, b)` | Color, 0 to 255 each; `led.set(0, 0, 0)` is off. Shows at once |
+| `led.brightness(0..255)` | Scales the color. Starts at 64 for every app. The curve is squared (output = color x ((level + 1) / 256)^2), so 64 is about 1/16 of full, 128 about 1/4; low levels lose color detail |
+
+Each call updates the LED right away and is cheap enough for every `on_frame`,
+so patterns (blink, breathe, rainbow) are done in Lua. See `apps/led`.
+
 ## Network
 
 | Function | |

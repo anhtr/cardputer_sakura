@@ -225,6 +225,37 @@ int l_stop(lua_State *L) {
     return 0;
 }
 
+// ------------------------------------------------------------------- led ---
+// The RGB LED (one WS2812 on GPIO21, driven by M5Unified as M5.Led). Nothing
+// is sent to it until an app calls led.*; then cleanup() turns it off again.
+
+constexpr uint8_t kLedBrightness = 64;  // each app starts here (M5Unified's default is 63)
+bool s_ledUsed = false;                 // set once this app touched the LED
+
+void ledTouch() {
+    if (s_ledUsed) return;
+    s_ledUsed = true;
+    M5.Led.setBrightness(kLedBrightness);
+}
+
+// led.set(r, g, b): 0..255 each; led.set(0, 0, 0) is off.
+int l_ledSet(lua_State *L) {
+    int r = constrain((int)luaL_checkinteger(L, 1), 0, 255);
+    int g = constrain((int)luaL_checkinteger(L, 2), 0, 255);
+    int b = constrain((int)luaL_checkinteger(L, 3), 0, 255);
+    ledTouch();
+    M5.Led.setAllColor((uint8_t)r, (uint8_t)g, (uint8_t)b);
+    return 0;
+}
+
+// led.brightness(0..255): scales the color set with led.set().
+int l_ledBrightness(lua_State *L) {
+    int level = constrain((int)luaL_checkinteger(L, 1), 0, 255);
+    ledTouch();
+    M5.Led.setBrightness((uint8_t)level);
+    return 0;
+}
+
 // ------------------------------------------------------------------- net ---
 
 // Collects a response body, refusing to grow past `max` bytes.
@@ -519,6 +550,11 @@ void registerAll(lua_State *L) {
         {"tone", l_tone}, {"volume", l_volume}, {"stop", l_stop}, {nullptr, nullptr}};
     newLib(L, "sound", sound);
 
+    s_ledUsed = false;
+    static const luaL_Reg led[] = {
+        {"set", l_ledSet}, {"brightness", l_ledBrightness}, {nullptr, nullptr}};
+    newLib(L, "led", led);
+
     static const luaL_Reg net[] = {{"connected", l_connected}, {"get", l_get}, {nullptr, nullptr}};
     newLib(L, "net", net);
 
@@ -555,6 +591,11 @@ void cleanup() {
         s_canvas = nullptr;
     }
     M5Cardputer.Speaker.stop();
+    if (s_ledUsed) {  // off, and back to the default for the next app
+        M5.Led.setAllColor(0, 0, 0);
+        M5.Led.setBrightness(kLedBrightness);
+        s_ledUsed = false;
+    }
     screen_off::setBrightness(s_brightness);
     screen_off::clearAllowedKeys();
 }

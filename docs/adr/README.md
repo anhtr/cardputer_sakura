@@ -28,6 +28,7 @@ add a new record and mark the old one "Superseded by ADR-NNNN".
 | [0020](0020-memory-report-and-heap-log.md) | Memory report on request (steps, memtest at each network level); heap columns in the battery log | Accepted |
 | [0021](0021-hardware-event-log.md) | Hardware event log: real events only (screen, Wi-Fi, USB host, clock, app start/exit), its own file and switch | Accepted |
 | [0022](0022-device-log-and-app-low-point.md) | Battery log renamed to the device log (own module, `logs/device/`); heap low point per app as an `app_exit` event | Accepted |
+| [0023](0023-rgb-led-app-api.md) | RGB LED for apps (`led.set`, `led.brightness`): borrowed while the app runs, off on exit | Accepted |
 
 ## Writing a new one
 
