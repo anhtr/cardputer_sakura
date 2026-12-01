@@ -10,7 +10,7 @@
 
 namespace memreport {
 
-// The three numbers the battery log records each minute (issue #12).
+// The three numbers the device log records each minute (issue #12).
 struct Quick {
     uint32_t free;     // free right now
     uint32_t minBoot;  // lowest since boot (lowest since the report's step

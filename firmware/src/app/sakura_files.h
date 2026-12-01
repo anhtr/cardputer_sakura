@@ -1,7 +1,7 @@
 // Where Sakura keeps the files it makes on the SD card (ADR 0014).
 //
 //   /files_sakura/logs/boot_count.txt         the boot counter (below)
-//   /files_sakura/logs/battery/               battery logs, one file per boot
+//   /files_sakura/logs/device/                device logs, one file per boot
 //   /files_sakura/logs/memory/                memory reports, one file per run
 //   /files_sakura/logs/events/                event logs, one file per boot
 //   /files_sakura/apps/<app>/                 each app's own files
@@ -26,7 +26,7 @@ namespace sakura_files {
 // Arduino SD paths.
 constexpr const char *kRoot        = "/files_sakura";
 constexpr const char *kLogs        = "/files_sakura/logs";
-constexpr const char *kBatteryLogs = "/files_sakura/logs/battery";
+constexpr const char *kDeviceLogs  = "/files_sakura/logs/device";
 constexpr const char *kMemoryLogs  = "/files_sakura/logs/memory";
 constexpr const char *kEventLogs   = "/files_sakura/logs/events";
 constexpr const char *kApps        = "/files_sakura/apps";
