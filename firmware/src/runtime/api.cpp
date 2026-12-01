@@ -33,6 +33,7 @@ namespace {
 
 M5Canvas *s_canvas = nullptr;  // set while the app uses screen.buffered(true)
 uint8_t s_brightness = 128;     // restored when the app exits
+bool s_ledUsed = false;         // this app touched the LED (see the led section)
 
 lgfx::LGFXBase &target() {
     if (s_canvas) return *s_canvas;
@@ -171,7 +172,10 @@ int l_offKeys(lua_State *L) {
 }
 
 int l_brightness(lua_State *L) {
-    screen_off::setBrightness(constrain((int)luaL_checkinteger(L, 1), 0, 255));
+    int level = constrain((int)luaL_checkinteger(L, 1), 0, 255);
+    // Ignored while the app uses the LED: the backlight stays at full, since
+    // GPIO38 also switches the LED's power (see the led section).
+    if (!s_ledUsed) screen_off::setBrightness(level);
     return 0;
 }
 
@@ -228,13 +232,20 @@ int l_stop(lua_State *L) {
 // ------------------------------------------------------------------- led ---
 // The RGB LED (one WS2812 on GPIO21, driven by M5Unified as M5.Led). Nothing
 // is sent to it until an app calls led.*; then cleanup() turns it off again.
+//
+// On the ADV, GPIO38 is both the backlight PWM (256 Hz) and the switch for
+// the LED's power. Below full backlight the LED is powered only part of each
+// 4 ms cycle and loses its color, so from the first led.* call until the app
+// exits the backlight is held at 255 (ADR 0023). With the screen off (G0) the
+// LED has no power at all.
 
 constexpr uint8_t kLedBrightness = 64;  // each app starts here (M5Unified's default is 63)
-bool s_ledUsed = false;                 // set once this app touched the LED
 
 void ledTouch() {
     if (s_ledUsed) return;
     s_ledUsed = true;
+    screen_off::setBrightness(255);  // while off, kept for when it comes back on
+    delay(5);                        // the new duty starts with the next PWM period
     M5.Led.setBrightness(kLedBrightness);
 }
 

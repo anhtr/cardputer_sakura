@@ -123,7 +123,7 @@ CYAN MAGENTA ORANGE GREY DARKGREY NAVY`, or `screen.rgb(r, g, b)` (0 to 255 each
 | `screen.width()`, `screen.height()` | 240, 135 |
 | `screen.buffered(on)` | `true`: draw off-screen, then `screen.show()` puts the frame up at once (no flicker, good for games; uses 32 KB, colors slightly reduced). Returns false if there was no memory |
 | `screen.show()` | Push the off-screen frame (only when buffered) |
-| `screen.brightness(0..255)` | Backlight; restored when the app exits. While the screen is off (G0), the level is kept for when it comes back on |
+| `screen.brightness(0..255)` | Backlight; restored when the app exits. While the screen is off (G0), the level is kept for when it comes back on. Ignored once the app has used `led.*` (see LED) |
 | `screen.off_keys({names})` | Keys that still reach the app while the screen is off (G0), without turning it on. Names as in `keys.down()`, e.g. `{"up", "down", "enter"}`; `"up"` means the `;` key it is printed on. Replaces the earlier list; `nil` or `{}` clears it; cleared when the app exits. `nil` on firmware older than this function |
 
 ## Sound
@@ -139,6 +139,15 @@ CYAN MAGENTA ORANGE GREY DARKGREY NAVY`, or `screen.rgb(r, g, b)` (0 to 255 each
 The RGB LED next to the screen (one WS2812). Nothing changes on it until the
 app calls `led.*`; when the app exits it is turned off and the brightness goes
 back to the default. `led` is `nil` on firmware older than 0.12: check `if led then`.
+
+The LED gets its power through the same pin as the screen backlight. So:
+
+- From the first `led.*` call until the app exits, the **backlight is held at
+  full** (`screen.brightness()` is ignored until then), and goes back to its
+  earlier level on exit. Below full, the LED would lose power many times a
+  second and show the wrong color or flicker.
+- While the **screen is off** (G0), the LED has no power and forgets its color.
+  Call `led.set()` every frame (it is cheap), or again once the screen is back.
 
 | Function | |
 |---|---|

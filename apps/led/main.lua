@@ -23,7 +23,7 @@ local unlimited = false              -- limit breaker: brightness may go to 255
 local help = false                   -- help screen showing
 local t = 0                          -- ms since the pattern started
 local held, holdMs = 0, 0            -- arrow held: -1/0/1, and for how long
-local sent = {}                      -- last values sent to the LED
+local sent = {}                      -- last brightness sent to the LED
 
 -- color math -------------------------------------------------------------------
 
@@ -136,12 +136,12 @@ local function output()
   return r, g, b, br
 end
 
+-- The color is sent every frame, not only when it changes: the LED loses it
+-- whenever its power is cut (screen off with G0), and one update is cheap.
 local function send(r, g, b, br)
   if not led then return end
   if br ~= sent.br then led.brightness(br); sent.br = br end
-  if r ~= sent.r or g ~= sent.g or b ~= sent.b then
-    led.set(r, g, b); sent.r, sent.g, sent.b = r, g, b
-  end
+  led.set(r, g, b)
 end
 
 -- drawing ------------------------------------------------------------------------
