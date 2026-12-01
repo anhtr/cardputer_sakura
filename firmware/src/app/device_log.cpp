@@ -142,19 +142,28 @@ void setActivity(const char *what, const char *appVersion) {
 
 void sample(uint32_t now) {
     if (!s_lock) return;
+    // Measure only what a log that is on will write (ADR 0022). A log turned
+    // on part way covers only the time since.
+    bool devOn = s_logging;
+    bool evOn  = events::logging();
+    bool app   = s_inApp && evOn;  // read without the lock: a stale value costs one sample
+    if (!devOn && !evOn) {
+        s_usbWas = -1;  // a change while both were off is not an event
+        return;
+    }
     // A sum over the heap regions: a few microseconds.
-    uint32_t heap = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
-    bool checkUsb = (int32_t)(now - s_usbNext) >= 0;
-    bool usb      = checkUsb && usb_serial_jtag_is_connected();  // a host is sending frames
+    uint32_t heap    = devOn || app ? heap_caps_get_free_size(MALLOC_CAP_INTERNAL) : 0;
+    // Walks each region's free lists: only for an app's low point.
+    uint32_t largest = app ? heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) : 0;
+    bool checkUsb    = (int32_t)(now - s_usbNext) >= 0;
+    bool usb         = checkUsb && usb_serial_jtag_is_connected();  // a host is sending frames
     lock();
-    if (heap < s_min.heapLow) s_min.heapLow = heap;
-    if (s_inApp) {
+    if (devOn && heap < s_min.heapLow) s_min.heapLow = heap;
+    if (app && s_inApp) {
         if (heap < s_appHeapLow) s_appHeapLow = heap;
-        // Only while an app runs: this walks each region's free lists.
-        uint32_t largest = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
         if (largest < s_appLargestLow) s_appLargestLow = largest;
     }
-    if (checkUsb && usb) s_min.usbHost = true;
+    if (devOn && usb) s_min.usbHost = true;
     unlock();
     if (checkUsb) {
         s_usbNext = now + kUsbMs;
@@ -180,6 +189,8 @@ void writeMinute(const Battery &b) {
     if (b.drainPctH >= 0) snprintf(rate, sizeof(rate), "%.2f", b.drainPctH);
     else rate[0] = 0;
     memreport::Quick q = memreport::quick();
+    // Turned on in the minute's last 10 ms: no sample yet.
+    if (m.heapLow == UINT32_MAX) m.heapLow = q.free;
     char line[320];
     snprintf(line, sizeof(line),
              "%u,%u,%s,%d,%d,%d,%d,%d,%s,%s,%d,%d,%d,%d,%s,%s,%s,%s,%u,%u,%u,%u\n",

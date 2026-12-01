@@ -9,7 +9,8 @@
 //
 // Also tracks each app's low point: while an app runs, the lowest free
 // internal heap and the smallest largest-free-block seen (sampled every
-// 10 ms). When the app exits, the event log gets an "app_exit" row with both.
+// 10 ms, only while the event log is on). When the app exits, the event log
+// gets an "app_exit" row with both.
 //
 // The battery task (battery.cpp) drives it: it calls sample() every 10 ms and
 // writeMinute() once a minute. Nothing here reads the battery ADC.
@@ -32,7 +33,8 @@ void setLogging(bool on);
 void setActivity(const char *what, const char *appVersion = "");
 
 // Called every 10 ms by the battery task: samples the heap, and the USB host
-// once a second.
+// once a second. Only what a log that is on will write: nothing with both
+// logs off, the app low point only with the event log on.
 void sample(uint32_t now);
 
 // One minute of battery readings, from battery.cpp.
