@@ -4,23 +4,19 @@
 -- Control the RGB LED by hand: color, brightness and a pattern.
 -- Up/down (; .) pick a row, left/right (, /) change it (hold to repeat,
 -- Shift for steps of 1). Enter cycles the pattern, Space turns the LED off/on.
--- M switches the picker between RGB and HSL (hue, saturation, lightness).
--- Brightness stops at 128 (about 1/4 of full output) until L turns on the
--- limit breaker, which allows the whole 0..255 range. H shows the help screen.
+-- M switches the picker between RGB and HSV (hue, saturation, and V, which is
+-- the LED's brightness). Brightness stops at 128 (about 1/4 of full output)
+-- until L turns on the limit breaker, which allows the whole 0..255 range.
+-- H shows the help screen.
 
 local PATTERNS = { "solid", "blink", "breathe", "rainbow" }
 local SAFE_MAX = 128 -- brightness cap while the limit breaker is off
 local BAR_X, BAR_W = 50, 106 -- inside of each bar
 
--- Rows of each picker: label, max, step (Shift: 1).
-local PICKERS = {
-  rgb = { { "R", 255, 5 }, { "G", 255, 5 }, { "B", 255, 5 } },
-  hsl = { { "H", 359, 5 }, { "S", 100, 2 }, { "L", 100, 2 } },
-}
-
-local rgb = { 255, 80, 160 }  -- the color sent to the LED
-local hsl = { 0, 100, 50 }    -- the HSL picker's own values (kept, not derived, so they do not drift)
-local bright = 64
+local rgb = { 255, 80, 160 }  -- the color sent to the LED (before brightness)
+local hs = { 0, 100 }         -- the HSV picker's hue 0..359 and saturation 0..100,
+                              -- kept as set so they do not drift through conversions
+local bright = 64             -- LED brightness; V in the HSV picker
 local mode = "rgb"
 local row, pattern, on = 1, 1, true
 local unlimited = false              -- limit breaker: brightness may go to 255
@@ -31,12 +27,11 @@ local sent = {}                      -- last values sent to the LED
 
 -- color math -------------------------------------------------------------------
 
--- h 0..359, s and l 0..100 -> r, g, b 0..255
-local function hslToRgb(h, s, l)
-  s, l = s / 100, l / 100
-  local c = (1 - math.abs(2 * l - 1)) * s
+-- h 0..359, s 0..100 at full value -> r, g, b 0..255
+local function hsToRgb(h, s)
+  local c = s / 100                        -- chroma (value is 1)
   local x = c * (1 - math.abs((h / 60) % 2 - 1))
-  local m = l - c / 2
+  local m = 1 - c
   local r, g, b
   if h < 60 then r, g, b = c, x, 0
   elseif h < 120 then r, g, b = x, c, 0
@@ -48,61 +43,80 @@ local function hslToRgb(h, s, l)
   return byte(r), byte(g), byte(b)
 end
 
--- r, g, b 0..255 -> h 0..359, s and l 0..100
-local function rgbToHsl(r, g, b)
-  r, g, b = r / 255, g / 255, b / 255
+-- r, g, b 0..255 -> h 0..359, s 0..100, v 0..1
+local function rgbToHsv(r, g, b)
   local mx, mn = math.max(r, g, b), math.min(r, g, b)
-  local l = (mx + mn) / 2
   local d = mx - mn
-  local h, s = 0, 0
+  local h = 0
   if d > 0 then
-    s = d / (1 - math.abs(2 * l - 1))
     if mx == r then h = 60 * (((g - b) / d) % 6)
     elseif mx == g then h = 60 * ((b - r) / d + 2)
     else h = 60 * ((r - g) / d + 4) end
   end
-  return math.floor(h + 0.5) % 360, math.floor(s * 100 + 0.5), math.floor(l * 100 + 0.5)
+  local s = mx > 0 and d / mx or 0
+  return math.floor(h + 0.5) % 360, math.floor(s * 100 + 0.5), mx / 255
 end
 
 -- state --------------------------------------------------------------------------
 
+local function brightMax() return unlimited and 255 or SAFE_MAX end
+
+-- Rows of the current picker: { key, label, max, step } (Shift: steps of 1).
 local function rows()
-  local list = {}
-  for i, r in ipairs(PICKERS[mode]) do list[i] = r end
-  list[4] = { "Bright", unlimited and 255 or SAFE_MAX, 5 }
-  return list
+  if mode == "hsv" then
+    return { { "h", "H", 359, 5 }, { "s", "S", 100, 2 }, { "br", "V", brightMax(), 5 } }
+  end
+  return { { "r", "R", 255, 5 }, { "g", "G", 255, 5 }, { "b", "B", 255, 5 },
+    { "br", "Bright", brightMax(), 5 } }
 end
 
-local function get(i)
-  if i == 4 then return bright end
-  return (mode == "rgb" and rgb or hsl)[i]
+local function get(key)
+  if key == "br" then return bright
+  elseif key == "h" then return hs[1]
+  elseif key == "s" then return hs[2]
+  elseif key == "r" then return rgb[1]
+  elseif key == "g" then return rgb[2]
+  else return rgb[3] end
 end
 
-local function set(i, v)
-  if i == 4 then bright = v return end
-  if mode == "rgb" then
-    rgb[i] = v
+local function set(key, v)
+  if key == "br" then bright = v
+  elseif key == "r" then rgb[1] = v
+  elseif key == "g" then rgb[2] = v
+  elseif key == "b" then rgb[3] = v
   else
-    hsl[i] = v
-    rgb[1], rgb[2], rgb[3] = hslToRgb(hsl[1], hsl[2], hsl[3])
+    if key == "h" then hs[1] = v else hs[2] = v end
+    rgb[1], rgb[2], rgb[3] = hsToRgb(hs[1], hs[2])
   end
 end
 
 local function step(dir, fine)
   local r = rows()[row]
-  local v = get(row) + dir * (fine and 1 or r[3])
-  if row == 1 and mode == "hsl" then v = v % 360 -- hue wraps around
-  else v = math.max(0, math.min(r[2], v)) end
-  set(row, v)
+  local v = get(r[1]) + dir * (fine and 1 or r[4])
+  if r[1] == "h" then v = v % 360 -- hue wraps around
+  else v = math.max(0, math.min(r[3], v)) end
+  set(r[1], v)
 end
 
 local function toggleMode()
+  local onBright = rows()[row][1] == "br"
   if mode == "rgb" then
-    mode = "hsl"
-    hsl[1], hsl[2], hsl[3] = rgbToHsl(rgb[1], rgb[2], rgb[3])
+    -- HSV keeps the color at full value and lets brightness be V. A color
+    -- below full value (e.g. 100,50,0) is scaled up to full, and brightness
+    -- is lowered to match, so the LED looks the same. The LED's curve is
+    -- squared: output = color * ((bright + 1) / 256)^2.
+    local h, s, v = rgbToHsv(rgb[1], rgb[2], rgb[3])
+    mode = "hsv"
+    hs[1], hs[2] = h, s
+    rgb[1], rgb[2], rgb[3] = hsToRgb(h, s)
+    if v < 1 then
+      bright = math.max(0, math.floor((bright + 1) * math.sqrt(v) + 0.5) - 1)
+    end
   else
     mode = "rgb"
   end
+  local list = rows()
+  if onBright or row > #list then row = #list end
 end
 
 -- What the LED shows right now: r, g, b, brightness.
@@ -117,7 +131,7 @@ local function output()
     local phase = (1 - math.cos((t % 3000) / 3000 * 2 * math.pi)) / 2
     br = math.floor(br * phase + 0.5)
   elseif p == "rainbow" then
-    r, g, b = hslToRgb((t // 10) % 360, 100, 50) -- one turn every 3.6 s
+    r, g, b = hsToRgb((t // 10) % 360, 100) -- one turn every 3.6 s
   end
   return r, g, b, br
 end
@@ -137,7 +151,7 @@ local HELP = {
   { "left / right", "change it  (, /)" },
   { "  + hold", "repeat" },
   { "  + Shift", "steps of 1" },
-  { "M", "RGB / HSL picker" },
+  { "M", "RGB / HSV picker" },
   { "Enter", "next pattern" },
   { "Space", "LED off / on" },
   { "L", "limit breaker: 0..255" },
@@ -157,29 +171,29 @@ local function drawHelp()
   screen.show()
 end
 
--- Color of the bar for HSL row i at position f (0..1) along it, with the
--- other two values as they are now.
-local function hslBarColor(i, f)
-  local h, s, l = hsl[1], hsl[2], hsl[3]
-  if i == 1 then h = math.floor(f * 359)
-  elseif i == 2 then s = math.floor(f * 100)
-  else l = math.floor(f * 100) end
-  return screen.rgb(hslToRgb(h, s, l))
-end
+local BAR_COLORS = { r = screen.RED, g = screen.GREEN, b = screen.BLUE, br = screen.WHITE }
 
-local function drawBar(i, y, sel, max, v)
+local function drawBar(key, y, sel, v)
   screen.rect(BAR_X - 2, y, BAR_W + 4, 14, sel and screen.WHITE or screen.DARKGREY)
+  local max = key == "h" and 359 or key == "s" and 100 or 255
   local fill = v * BAR_W // max
-  if mode == "hsl" and i <= 3 then
-    for x = 0, BAR_W - 1, 2 do -- gradient, 2 px per step
-      screen.rect(BAR_X + x, y + 2, 2, 10, hslBarColor(i, x / (BAR_W - 1)), true)
+  if key == "h" or key == "s" then
+    -- gradient of what this row can reach with the other value as it is now
+    for x = 0, BAR_W - 1, 2 do
+      local f = x / (BAR_W - 1)
+      local h, s = hs[1], hs[2]
+      if key == "h" then h = math.floor(f * 359) else s = math.floor(f * 100) end
+      screen.rect(BAR_X + x, y + 2, 2, 10, screen.rgb(hsToRgb(h, s)), true)
     end
     local mx = BAR_X + math.min(fill, BAR_W - 1) -- marker at the value
     screen.rect(mx - 1, y, 3, 14, screen.BLACK, true)
     screen.line(mx, y + 1, mx, y + 12, screen.WHITE)
   else
-    local colors = { screen.RED, screen.GREEN, screen.BLUE, screen.WHITE }
-    screen.rect(BAR_X, y + 2, fill, 10, colors[i], true)
+    screen.rect(BAR_X, y + 2, fill, 10, BAR_COLORS[key], true)
+  end
+  if key == "br" and not unlimited then -- where the cap is
+    local x = BAR_X + SAFE_MAX * BAR_W // 255
+    screen.line(x, y - 2, x, y + 15, screen.ORANGE)
   end
 end
 
@@ -196,23 +210,19 @@ local function draw(r, g, b, br)
     return
   end
 
-  for i, r in ipairs(rows()) do
+  for i, rw in ipairs(rows()) do
     local y = 26 + (i - 1) * 20
     local sel = i == row
-    local v = get(i)
-    screen.text(4, y + 3, (sel and ">" or " ") .. r[1], sel and screen.WHITE or screen.GREY, 1)
-    drawBar(i, y, sel, i == 4 and 255 or r[2], v)
-    if i == 4 and not unlimited then -- where the cap is
-      local x = BAR_X + SAFE_MAX * BAR_W // 255
-      screen.line(x, y - 2, x, y + 15, screen.ORANGE)
-    end
-    local unit = (mode == "hsl" and (i == 2 or i == 3)) and "%" or ""
-    screen.text(164, y + 3, v .. unit, sel and screen.WHITE or screen.GREY, 1)
+    local v = get(rw[1])
+    screen.text(4, y + 3, (sel and ">" or " ") .. rw[2], sel and screen.WHITE or screen.GREY, 1)
+    drawBar(rw[1], y, sel, v)
+    screen.text(164, y + 3, v .. (rw[1] == "s" and "%" or ""), sel and screen.WHITE or screen.GREY, 1)
   end
   if unlimited then
     screen.text(4, 107, "LIMIT BREAKER ON: up to 255", screen.RED, 1)
   else
-    screen.text(4, 107, "Bright max " .. SAFE_MAX .. "  (L: limit breaker)", screen.ORANGE, 1)
+    local name = mode == "hsv" and "V" or "Bright"
+    screen.text(4, 107, name .. " max " .. SAFE_MAX .. "  (L: limit breaker)", screen.ORANGE, 1)
   end
 
   -- Preview swatch: the color the LED is showing now (brightness not applied,
@@ -221,7 +231,7 @@ local function draw(r, g, b, br)
   screen.rect(192, 28, 42, 60, screen.rgb(r, g, b), true)
   screen.text(190, 94, on and ("br " .. br) or "off", screen.GREY, 1)
 
-  screen.text(4, 124, "H help  M " .. (mode == "rgb" and "HSL" or "RGB") .. "  Enter pattern", screen.DARKGREY, 1)
+  screen.text(4, 124, "H help  M " .. (mode == "rgb" and "HSV" or "RGB") .. "  Enter pattern", screen.DARKGREY, 1)
   screen.show()
 end
 
@@ -234,10 +244,11 @@ end
 function on_key(k)
   local c = k.char
   if help then help = false return end -- any key closes the help
+  local n = #rows()
   if k.up or c == ";" then
-    row = (row - 2) % 4 + 1
+    row = (row - 2) % n + 1
   elseif k.down or c == "." then
-    row = row % 4 + 1
+    row = row % n + 1
   elseif k.left or c == "," or c == "<" then
     step(-1, k.shift)
   elseif k.right or c == "/" or c == "?" then
@@ -251,7 +262,7 @@ function on_key(k)
     toggleMode()
   elseif c == "l" or c == "L" then
     unlimited = not unlimited
-    bright = math.min(bright, rows()[4][2]) -- back under the cap when it returns
+    bright = math.min(bright, brightMax()) -- back under the cap when it returns
   elseif c == "h" or c == "H" then
     help = true
   end
