@@ -162,8 +162,10 @@ String kb(int32_t bytes) {
 }
 
 // One GET through the same code as net.get. Returns a note for the file.
-// `peak` is how far free memory fell below `before` during the GET.
-void httpStep(const char *step, const char *asset, size_t max, int32_t &peak, uint32_t before) {
+// `peak` is how far free memory fell during the GET, below what was free
+// just before it (so what an earlier step left allocated is not counted).
+void httpStep(const char *step, const char *asset, size_t max, int32_t &peak) {
+    uint32_t before = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
     beginStep();
     String note;
     {
@@ -295,9 +297,9 @@ void run() {
     int32_t httpsSmall = -1, httpsLarge = -1;
     if (go && haveWifi) {
         status(2, "3/6 HTTPS GETs...");
-        httpStep("https_small", cfg::kVersionAsset, 4096, httpsSmall, s1.free);
+        httpStep("https_small", cfg::kVersionAsset, 4096, httpsSmall);
         // firmware.bin is far bigger: the body stops at 32 KB ("capped").
-        httpStep("https_large", cfg::kFirmwareAsset, 32 * 1024, httpsLarge, s1.free);
+        httpStep("https_large", cfg::kFirmwareAsset, 32 * 1024, httpsLarge);
         go = settle(2000);
         beginStep();
         endStep("after_https");
