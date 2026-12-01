@@ -172,10 +172,9 @@ int l_offKeys(lua_State *L) {
 }
 
 int l_brightness(lua_State *L) {
-    int level = constrain((int)luaL_checkinteger(L, 1), 0, 255);
-    // Ignored while the app uses the LED: the backlight stays at full, since
-    // GPIO38 also switches the LED's power (see the led section).
-    if (!s_ledUsed) screen_off::setBrightness(level);
+    // Below 255 this also starves the LED once the app uses it (GPIO38 powers
+    // both; see the led section). Allowed on purpose: the app asked (ADR 0024).
+    screen_off::setBrightness(constrain((int)luaL_checkinteger(L, 1), 0, 255));
     return 0;
 }
 
@@ -235,9 +234,10 @@ int l_stop(lua_State *L) {
 //
 // On the ADV, GPIO38 is both the backlight PWM (256 Hz) and the switch for
 // the LED's power. Below full backlight the LED is powered only part of each
-// 4 ms cycle and loses its color, so from the first led.* call until the app
-// exits the backlight is held at 255 (ADR 0023). With the screen off (G0) the
-// LED has no power at all.
+// 4 ms cycle and loses its color, so the first led.* call raises the
+// backlight to 255 (ADR 0023). An app may lower it again with
+// screen.brightness() and see what that does to the LED (ADR 0024). With the
+// screen off (G0) the LED has no power at all.
 
 constexpr uint8_t kLedBrightness = 64;  // each app starts here (M5Unified's default is 63)
 

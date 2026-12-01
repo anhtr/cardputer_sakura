@@ -1,6 +1,6 @@
 # 0023. RGB LED for apps: borrowed while the app runs, off on exit
 
-- **Status:** Accepted
+- **Status:** Accepted; the rule that `screen.brightness()` is ignored while the LED is in use is superseded by ADR-0024
 - **Date:** 2026-12-01
 
 ## Context
