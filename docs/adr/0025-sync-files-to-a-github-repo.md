@@ -34,6 +34,11 @@ The device has no PSRAM and room for one HTTPS connection at a time (ADR
   made from the chip (`cp-` and the last 3 bytes of the Wi-Fi MAC in hex, for
   example `cp-a1b2c3`) and shown in Settings. Two devices can share a repo and
   folder without writing the same paths.
+- **The device name never changes.** It is read with
+  `esp_efuse_mac_get_default()`, the address burned into the chip's eFuse at
+  the factory, not the address Wi-Fi is using (software can change that one).
+  A reflash, an erased flash or a new card keeps the name; only a new
+  ESP32-S3 chip gets a new one, and its files start in a new folder.
 - `<folder>/<device>/` mirrors `/files_sakura`, except `configs/`, which is
   uploaded as snapshots (below).
 
