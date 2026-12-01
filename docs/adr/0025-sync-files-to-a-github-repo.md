@@ -24,9 +24,12 @@ The device has no PSRAM and room for one HTTPS connection at a time (ADR
 ### Where it goes
 
 - **A GitHub repo set on the device, never built in.** `configs/sync.json`
-  holds `repo` (`owner/name`), `branch`, `folder` (a path inside the repo, may
-  be empty), `mode` (`off`, `manual`, `auto`), `interval_min` (default 60) and
-  the token.
+  holds the repo (`owner/name`), `branch`, `folder` (a path inside the repo,
+  may be empty), `auto` (true or false), `interval_min` (default 60) and the
+  token.
+- **The repo name is a secret**, like the token (below): `"repo"` when plain,
+  `"repo_enc"` once encrypted. It is not written anywhere else: not in logs,
+  file names or commit messages. Settings shows it on the screen only.
 - **Each device has its own folder**: `<folder>/<device>/`, where `<device>` is
   made from the chip (`cp-` and the last 3 bytes of the Wi-Fi MAC in hex, for
   example `cp-a1b2c3`) and shown in Settings. Two devices can share a repo and
@@ -34,20 +37,20 @@ The device has no PSRAM and room for one HTTPS connection at a time (ADR
 - `<folder>/<device>/` mirrors `/files_sakura`, except `configs/`, which is
   uploaded as snapshots (below).
 
-### The token
+### The token and the repo name
 
 - **A fine-grained GitHub token**, limited to the one repo, with Contents
-  read and write. It is a secret like a Wi-Fi password (ADR 0019): a new owner
-  in `kOwners` in `src/system/secrets.cpp`.
+  read and write. The token and the repo name are secrets like a Wi-Fi
+  password (ADR 0019): one new owner in `kOwners` in
+  `src/system/secrets.cpp` holds both.
 - **Entered on a computer**, since a token is too long to type on the
-  keyboard: put `"token": "..."` in `sync.json` on the card. Like a plain
-  `"password"` in `wifi.json`, it is replaced by `"token_enc"` once a
-  passphrase is set. Unlike Wi-Fi, the file is rewritten as soon as the device
-  reads a plain token and has the key, so the plain copy stays on the card as
-  briefly as possible. With no passphrase it stays plain, as Wi-Fi passwords
-  do.
-- Settings can also take the token typed (`ui::promptSecret`), for a short
-  one.
+  keyboard: put `"token": "..."` and `"repo": "..."` in `sync.json` on the
+  card. Like a plain `"password"` in `wifi.json`, they are replaced by
+  `"token_enc"` and `"repo_enc"` once a passphrase is set. Unlike Wi-Fi, the
+  file is rewritten as soon as the device reads a plain one and has the key,
+  so the plain copy stays on the card as briefly as possible. With no
+  passphrase they stay plain, as Wi-Fi passwords do.
+- Settings can also take them typed (`ui::promptSecret`).
 
 ### Configs: snapshots, encrypted secrets only
 
@@ -55,7 +58,8 @@ The device has no PSRAM and room for one HTTPS connection at a time (ADR
   through a function that makes the copy to upload. Today: `wifi.json` and
   `sync.json`. A new config file is not uploaded until it is added there.
 - **Encrypted secrets are kept, plain ones are left out.** The copy keeps
-  `password_enc` and `token_enc` and drops `password` and `token`.
+  `password_enc`, `token_enc` and `repo_enc` and drops `password`, `token`
+  and `repo`.
 - **Never uploaded**: `passphrase*.json` (its salt and check value let anyone
   guess the passphrase offline; without them the encrypted values cannot be
   attacked), `*_unreadable*.json` (cannot be parsed, so cannot be cleaned) and
@@ -66,10 +70,12 @@ The device has no PSRAM and room for one HTTPS connection at a time (ADR
 
 ### What is uploaded, and growing files
 
-- **A record per target.** `configs/sync_state/<target>.txt`, where the
-  target is repo + branch + folder, lists each uploaded file with its size,
-  modified time and git blob ID. Changing the repo or folder starts a new
-  record, so nothing is skipped because it went somewhere else.
+- **A record per target.** `configs/sync_state/<id>.txt` lists each
+  uploaded file with its size, modified time and git blob ID. The target is
+  repo + branch + folder; `<id>` is a random ID saved in `sync.json` next to
+  them and made again whenever one of them changes, so the file name tells
+  nothing about the repo. Changing the repo or folder starts a new record, so
+  nothing is skipped because it went somewhere else.
 - **The record is only a shortcut.** The device computes git blob IDs itself
   (SHA-1 of `blob <size>\0` + the bytes), so a lost record costs a comparison
   with the repo, not duplicate uploads.
@@ -107,15 +113,15 @@ The device has no PSRAM and room for one HTTPS connection at a time (ADR
 
 ### When it runs
 
-- **Separate from updates.** Modes: off, manual ("Sync now" in Settings),
-  automatic (every `interval_min` minutes, default 60). Manual works in every
-  mode except off.
+- **Separate from updates.** "Sync now" in Settings works at any time,
+  whatever the battery. Automatic sync (`auto`, off by default) runs every
+  `interval_min` minutes (default 60).
 - **Automatic sync turns Wi-Fi on by itself** if it is off; with "Wi-Fi: only
   when needed" the home screen turns it off afterwards, as after an update
   check (ADR 0017).
-- **Automatic sync skips Mid and Low battery** (ADR 0013): it runs only when
-  the phase is High, or on USB power (charging, or the battery switched off).
-  "Sync now" always runs.
+- **Automatic sync needs the battery above 50% or USB power**: the High
+  phase (ADR 0013), charging, or the battery switched off. It skips Mid and
+  Low.
 - **Only on the home screen or with the screen off**, never while an app
   runs (it may hold the memory HTTPS needs). An app starting mid-sync stops it
   cleanly.
@@ -137,7 +143,8 @@ The device has no PSRAM and room for one HTTPS connection at a time (ADR
     stays off GitHub and the passphrase is strong. A copy of the card holds
     both.
   - Network names (in `wifi.json` and the event log) go to the repo, which
-    should be private.
+    should be private. The device name (`cp-...`) and the folder are not
+    secret.
   - Someone holding the device can read the key from flash (ADR 0019) and so
     the token: it can write to the one data repo, nothing else.
 - One new owner in `src/system/secrets.cpp` (protected), so the change goes
