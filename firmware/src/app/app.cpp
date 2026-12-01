@@ -419,7 +419,6 @@ void open(const Item &item) {
 }  // namespace
 
 void app_setup() {
-    events::begin();  // first, so it hears Wi-Fi and the clock from here on
     clock_sync::begin();
     net_policy::begin();
     battery::begin();

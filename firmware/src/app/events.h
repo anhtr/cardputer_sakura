@@ -17,8 +17,9 @@
 
 namespace events {
 
-// Reads the switch and starts listening to Wi-Fi and the clock. Call once,
-// early in app_setup().
+// Reads the switch and starts listening to Wi-Fi. main.cpp calls it before
+// wifi_setup::start(), so the boot's wifi_on is logged. Events wait in the
+// queue until the battery task starts in app_setup().
 void begin();
 
 bool logging();

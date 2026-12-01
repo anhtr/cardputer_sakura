@@ -56,10 +56,10 @@ and never guesses.
 - About 1.4 KB more static RAM (the queue) and 1 KB more stack for the
   battery task, which now writes both logs. Nothing extra while the switch is
   off except that RAM.
-- Boot-time Wi-Fi start is missed: `main.cpp` (protected) starts Wi-Fi before
-  `app_setup()`, where the listener is registered. The connect and got-IP
-  events that follow a few seconds later are caught. Moving
-  `events::begin()` earlier needs a one-line change in `main.cpp`.
+- `main.cpp` (protected) calls `events::begin()` just before
+  `wifi_setup::start()`, so the boot's `wifi_on` is logged. Events from
+  before `app_setup()` wait in the queue until the battery task starts a
+  moment later. This is the only change to a protected file.
 - A handoff to the launcher restarts at once, so events queued in the last
   10 ms before it are lost.
 - Two tasks write the SD card (the main loop for apps, the battery task for

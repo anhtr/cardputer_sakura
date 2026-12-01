@@ -12,6 +12,7 @@
 #include <M5Cardputer.h>
 
 #include "app/app.h"
+#include "app/events.h"
 #include "app/sys_input.h"
 #include "system/boot_guard.h"
 #include "system/config.h"
@@ -84,6 +85,7 @@ void setup() {
     // Settings > Wi-Fi settings. Never block here, or the boot guard would
     // roll a fresh build back.
     secrets::resume();  // a passphrase change cut short finishes first
+    events::begin();    // the event log listens before Wi-Fi starts (ADR 0021)
     wifi_setup::start();
 
     app_setup();
