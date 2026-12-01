@@ -2,6 +2,7 @@
 
 #include <M5Cardputer.h>
 
+#include "events.h"
 #include "screen_off_logic.h"
 
 static_assert(screen_off::keycode::kBackspace == KEY_BACKSPACE && screen_off::keycode::kTab == KEY_TAB &&
@@ -21,6 +22,9 @@ bool s_g0Free   = true;
 void wake() {
     M5.Display.wakeup();                // panel on, backlight at the old level
     M5.Display.setBrightness(s_level);  // then any level set while off
+    char level[8];
+    snprintf(level, sizeof(level), "%u", (unsigned)s_level);
+    events::log("screen_on", level);  // with the backlight level it came back at
 }
 
 bool allowedOnly() {
@@ -40,6 +44,7 @@ void enter() {
     s_level = M5.Display.getBrightness();
     M5.Display.sleep();  // backlight 0, then panel sleep-in
     s_logic.enter(millis(), M5Cardputer.Keyboard.keyList().size());
+    events::log("screen_off");
 }
 
 void leave() {
@@ -77,10 +82,14 @@ bool allowKey(const char *name) {
 void clearAllowedKeys() { s_allowed.clear(); }
 
 void setBrightness(uint8_t level) {
-    if (s_logic.isOff())
-        s_level = level;
-    else
+    if (s_logic.isOff()) {
+        s_level = level;  // the backlight is off: no change to log until screen_on
+    } else if (level != M5.Display.getBrightness()) {
         M5.Display.setBrightness(level);
+        char d[8];
+        snprintf(d, sizeof(d), "%u", (unsigned)level);
+        events::log("brightness", d);
+    }
 }
 
 uint8_t brightness() { return s_logic.isOff() ? s_level : M5.Display.getBrightness(); }

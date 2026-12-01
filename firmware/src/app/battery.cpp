@@ -10,6 +10,7 @@
 #include <time.h>
 
 #include "../system/storage.h"
+#include "events.h"
 #include "memreport.h"
 #include "sakura_files.h"
 
@@ -103,6 +104,7 @@ void writeRow(const char *line) {
 void task(void *) {
     uint32_t rowNext = millis() + kRowMs;
     uint32_t usbNext = 0;
+    int usbWas       = -1;  // -1: not looked yet (being plugged in at boot is no event)
     TickType_t wake  = xTaskGetTickCount();
     for (;;) {
         int raw      = M5Cardputer.Power.getBatteryVoltage();
@@ -123,7 +125,10 @@ void task(void *) {
         if (heap < s_min.heapLow) s_min.heapLow = heap;
         if ((int32_t)(now - usbNext) >= 0) {
             usbNext = now + kUsbMs;
-            if (usb_serial_jtag_is_connected()) s_min.usbHost = true;  // host sends frames
+            bool usb = usb_serial_jtag_is_connected();  // a host is sending frames
+            if (usb) s_min.usbHost = true;
+            if (usbWas >= 0 && usb != (bool)usbWas) events::log(usb ? "usb_host_on" : "usb_host_off");
+            usbWas = usb;
         }
         if (raw < 2500 || raw > 5000) {
             s_min.bad++;
@@ -157,6 +162,7 @@ void task(void *) {
         unlock();
 
         if (haveRow) writeRow(line);  // outside the lock: SD can be slow
+        events::flush();               // the event log's queue, also SD
         vTaskDelayUntil(&wake, pdMS_TO_TICKS(kReadMs));
         if ((int32_t)(xTaskGetTickCount() - wake) > 0) wake = xTaskGetTickCount();
     }
@@ -179,9 +185,10 @@ void begin() {
 
     // Core 0, low priority: it sleeps between readings and never blocks the
     // launcher or an app on core 1.
-    // 6 KB of stack: writing a log row opens files on the SD card and, the
-    // first time, reads and writes the boot count.
-    xTaskCreatePinnedToCore(task, "battery", 6144, nullptr, 1, &s_task, 0);
+    // 7 KB of stack: writing a log row opens files on the SD card and, the
+    // first time, reads and writes the boot count; the event log's rows are
+    // written here too.
+    xTaskCreatePinnedToCore(task, "battery", 7168, nullptr, 1, &s_task, 0);
 }
 
 bool running() { return s_task != nullptr; }
@@ -232,6 +239,7 @@ void setActivity(const char *what, const char *appVersion) {
         if (*c == ',') *c = ' ';
     }
     unlock();
+    events::setActivity(what, appVersion);
 }
 
 }  // namespace battery
