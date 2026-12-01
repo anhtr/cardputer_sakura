@@ -1,5 +1,5 @@
 -- LED
--- version: 0.2
+-- version: 0.1
 -- category: hardware
 -- Control the RGB LED by hand: color, brightness and a pattern.
 -- Up/down (; .) pick a row, left/right (, /) change it (hold to repeat,
