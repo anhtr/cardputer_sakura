@@ -4,12 +4,18 @@
 #include <esp_sntp.h>
 #include <time.h>
 
+#include "events.h"
+
 namespace clock_sync {
 
 namespace {
 volatile uint32_t s_syncs = 0;
 
-void onSync(struct timeval *) { s_syncs = s_syncs + 1; }  // runs in the network task
+// Runs in the network task, after the clock is set.
+void onSync(struct timeval *) {
+    s_syncs = s_syncs + 1;
+    events::log("clock_set");
+}
 }  // namespace
 
 void begin() {

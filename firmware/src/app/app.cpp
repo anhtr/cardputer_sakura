@@ -12,6 +12,7 @@
 #include "../runtime/lua_host.h"
 #include "battery.h"
 #include "clock_sync.h"
+#include "events.h"
 #include "memreport.h"
 #include "net_policy.h"
 #include "sys_input.h"
@@ -27,7 +28,7 @@
 
 namespace {
 
-enum class Kind { App, Settings, CheckUpdates, SyncApps, WiFi, WifiMode, Passphrase, BattLog, MemReport, About, RetrySd, Launcher };
+enum class Kind { App, Settings, CheckUpdates, SyncApps, WiFi, WifiMode, Passphrase, BattLog, EventLog, MemReport, About, RetrySd, Launcher };
 
 struct Item {
     Kind kind;
@@ -271,6 +272,8 @@ void buildItems() {
     s_items.push_back({Kind::Passphrase, "Device passphrase", ""});
     s_items.push_back({Kind::BattLog,
                        String("Battery log: ") + (battery::logging() ? "on" : "off"), ""});
+    s_items.push_back({Kind::EventLog,
+                       String("Event log: ") + (events::logging() ? "on" : "off"), ""});
     s_items.push_back({Kind::MemReport, "Memory report", ""});
     s_items.push_back({Kind::About, "About", ""});
     s_items.push_back({Kind::Launcher, "Back to launcher", ""});
@@ -393,6 +396,7 @@ void open(const Item &item) {
             break;
         case Kind::WifiMode: net_policy::setOnDemand(!net_policy::onDemand()); break;
         case Kind::BattLog: battery::setLogging(!battery::logging()); break;
+        case Kind::EventLog: events::setLogging(!events::logging()); break;
         case Kind::MemReport: memreport::run(); break;
         case Kind::About: openAbout(); return;  // stays open until a key
         case Kind::RetrySd: storage::mount(); break;

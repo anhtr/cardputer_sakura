@@ -3,6 +3,7 @@
 //   /files_sakura/logs/boot_count.txt         the boot counter (below)
 //   /files_sakura/logs/battery/               battery logs, one file per boot
 //   /files_sakura/logs/memory/                memory reports, one file per run
+//   /files_sakura/logs/events/                event logs, one file per boot
 //   /files_sakura/apps/<app>/                 each app's own files
 //   /files_sakura/configs/wifi.json           saved Wi-Fi networks (ADR 0018;
 //                                             rewritten in place)
@@ -27,6 +28,7 @@ constexpr const char *kRoot        = "/files_sakura";
 constexpr const char *kLogs        = "/files_sakura/logs";
 constexpr const char *kBatteryLogs = "/files_sakura/logs/battery";
 constexpr const char *kMemoryLogs  = "/files_sakura/logs/memory";
+constexpr const char *kEventLogs   = "/files_sakura/logs/events";
 constexpr const char *kApps        = "/files_sakura/apps";
 constexpr const char *kBootCount   = "/files_sakura/logs/boot_count.txt";
 // Settings kept on the card. Unlike everything else here, these files are
