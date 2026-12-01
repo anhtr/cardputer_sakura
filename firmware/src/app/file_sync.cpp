@@ -10,6 +10,7 @@
 #include <time.h>
 
 #include <algorithm>
+#include <memory>
 #include <new>
 #include <vector>
 
@@ -41,6 +42,9 @@ constexpr const char *kApi      = "https://api.github.com";
 // backlog does not hold the radio (and the screen) for long.
 constexpr uint32_t kMaxBytes = 2UL * 1024 * 1024;
 constexpr size_t kMaxFiles   = 100;
+// Folders deeper than this under /files_sakura are left out (and the result
+// says so): each level is a recursive call on the loop task's small stack.
+constexpr int kMaxDepth = 12;
 
 // Automatic sync.
 constexpr uint32_t kFirstAutoMs = 5UL * 60 * 1000;   // after boot: let the update check go first
@@ -344,7 +348,7 @@ class BlobBody : public Stream {
    private:
     bool refill() {
         if (++chunks_ % 4 == 0 && cancelCheck()) return false;
-        uint8_t raw[kRaw];
+        static uint8_t raw[kRaw];  // static: the loop task's stack is small (one sync at a time)
         size_t want = std::min<size_t>(kRaw, len_ - done_);
         if (!want) return false;
         size_t got = f_.read(raw, want);
@@ -455,6 +459,7 @@ struct Run {
     std::vector<Pending> pending;  // record lines, written once the commit is in
     uint32_t bytes = 0;
     bool more      = false;        // stopped at the limit: carry on next time
+    bool tooDeep   = false;        // folders below kMaxDepth were left out
     String error;
     bool interactive = false;
 };
@@ -536,7 +541,13 @@ bool loadListing(Run &r, const std::string &remoteDir, Listing &out) {
 // Uploads `len` bytes of an open file as a blob. sha: its blob ID (hex).
 bool uploadBlob(Run &r, File &f, uint32_t len, std::string &sha) {
     f.seek(0);
-    BlobBody body(f, len);
+    // On the heap: the loop task's stack is small, and TLS needs it.
+    std::unique_ptr<BlobBody> holder(new (std::nothrow) BlobBody(f, len));
+    if (!holder) {
+        r.error = "Out of memory";
+        return false;
+    }
+    BlobBody &body = *holder;
     if (!r.api.begin(r.api.repoPath + "/git/blobs")) return false;
     r.api.http.addHeader("Content-Type", "application/json");
     int code    = r.api.http.sendRequest("POST", &body, body.total());
@@ -589,7 +600,7 @@ bool syncFile(Run &r, const std::string &relDir, const String &sdPath, const std
     // waits for the next sync).
     uint32_t len = size;
     if (appendOnly && size) {
-        char tail[512];
+        static char tail[512];  // static: the loop task's stack is small
         uint32_t n = std::min<uint32_t>(sizeof(tail), size);
         f.seek(size - n);
         if (f.read((uint8_t *)tail, n) != n) {
@@ -623,9 +634,13 @@ bool syncFile(Run &r, const std::string &relDir, const String &sdPath, const std
     L::blobStart(a, len);
     if (doPre) L::blobStart(b, pre);
     f.seek(0);
-    uint8_t buf[1024];
+    static uint8_t buf[1024];  // static: the loop task's stack is small
     uint32_t done = 0;
     while (done < len) {
+        if (done && done % (32 * 1024) == 0 && cancelCheck()) {  // a big file takes a while
+            f.close();
+            return false;
+        }
         int n = f.read(buf, std::min<uint32_t>(sizeof(buf), len - done));
         if (n <= 0) {
             f.close();
@@ -686,7 +701,10 @@ bool syncFile(Run &r, const std::string &relDir, const String &sdPath, const std
 
 // A folder and the folders in it. False stops the whole sync.
 bool syncDir(Run &r, const String &sdDir, const std::string &relDir, int depth) {
-    if (depth > 8) return true;
+    if (depth > kMaxDepth) {
+        r.tooDeep = true;  // said in the result, never skipped quietly
+        return true;
+    }
     status("Checking " + String(relDir.empty() ? "/files_sakura" : relDir.c_str()));
     Record rec;
     loadRecord(recordPath(r.target, relDir), rec);
@@ -779,6 +797,8 @@ bool commit(Run &r) {
             r.error = describe(code, "Commit");
             return false;
         }
+        // Last chance to stop: after this the commit is on the branch.
+        if (cancelCheck()) return false;
         code = r.api.send("PATCH", r.api.repoPath + "/git/refs/heads/" + L::urlEncodePath(s_cfg.branch).c_str(),
                           L::refBody(made), body);
         if (code == 200) return true;
@@ -848,6 +868,7 @@ Outcome runSync(bool interactive) {
     else if (!ok) o.message = r.error.length() ? r.error : String("Failed");
     else if (!o.files) o.message = "Up to date";
     else o.message = String(o.files) + " file" + (o.files == 1 ? "" : "s") + " sent" + (o.more ? ", more next time" : "");
+    if (ok && r.tooDeep) o.message += "; folders too deep skipped";
     delete rp;
     return o;
 }

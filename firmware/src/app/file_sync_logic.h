@@ -117,15 +117,22 @@ struct Config {
     int intervalMin = kDefaultIntervalMin;
 };
 
-inline bool parseInt(json_lite::Parser &p, int &out) {
+// A JSON number that is a whole number from 0 to 4294967295. False if the
+// value is anything else (a larger number, a fraction, a negative number).
+inline bool parseU32(json_lite::Parser &p, uint32_t &out) {
     p.ws();
-    size_t start = p.i;
-    if (!p.skip()) return false;
-    std::string num = p.s.substr(start, p.i - start);
-    if (num.empty() || num.size() > 6) return false;
-    for (char c : num)
-        if (c < '0' || c > '9') return false;
-    out = std::stoi(num);
+    const std::string &s = p.s;
+    size_t i = p.i;
+    if (i >= s.size() || s[i] < '0' || s[i] > '9') return false;
+    uint64_t v = 0;
+    while (i < s.size() && s[i] >= '0' && s[i] <= '9') {
+        v = v * 10 + (uint64_t)(s[i] - '0');
+        if (v > 0xFFFFFFFFULL) return false;
+        i++;
+    }
+    if (i < s.size() && (s[i] == '.' || s[i] == 'e' || s[i] == 'E')) return false;
+    p.i = i;
+    out = (uint32_t)v;
     return true;
 }
 
@@ -158,7 +165,9 @@ inline bool parseConfig(const std::string &text, Config &c) {
                 c.autoSync = p.word("true");
                 if (!c.autoSync && !p.word("false")) return false;
             } else if (k == "interval_min" && t >= '0' && t <= '9') {
-                if (!parseInt(p, c.intervalMin)) return false;
+                uint32_t v = 0;
+                if (!parseU32(p, v)) return false;
+                c.intervalMin = v > (uint32_t)kMaxIntervalMin ? kMaxIntervalMin : (int)v;
             } else if (!p.skip()) {
                 return false;
             }
@@ -599,12 +608,9 @@ struct TreeScanner {
                 } else if (k == "type") {
                     if (!p.str(type)) return;
                 } else if (k == "size") {
-                    int v = 0;
-                    if (!parseInt(p, v)) {
-                        if (!p.skip()) return;
-                    } else {
-                        it.size = (uint32_t)v;
-                    }
+                    p.ws();
+                    bool digit = p.i < p.s.size() && p.s[p.i] >= '0' && p.s[p.i] <= '9';
+                    if (digit ? !parseU32(p, it.size) : !p.skip()) return;
                 } else if (!p.skip()) {
                     return;
                 }

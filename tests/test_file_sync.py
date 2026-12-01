@@ -187,6 +187,8 @@ class FileSyncLogicTest(unittest.TestCase):
     def test_config_interval_is_clamped(self):
         self.assertEqual(self.ask("config", '{"interval_min": 1}').split("\t")[-1], "15")
         self.assertEqual(self.ask("config", '{"interval_min": 99999}').split("\t")[-1], "1440")
+        self.assertEqual(self.ask("config", '{"interval_min": 99999999999}').split("\t")[0], "bad")
+        self.assertEqual(self.ask("config", '{"interval_min": 30.5}').split("\t")[0], "bad")
 
     def test_config_rejects_bad_json(self):
         for bad in ["", "[]", "{", '{"repo": }', '{"auto": tru}', "{} x"]:
@@ -384,6 +386,14 @@ class FileSyncLogicTest(unittest.TestCase):
         items, truncated = self.ask("scan", listing.replace("\n", " ")).split("\t")
         self.assertEqual(items, f"log_{{1}}.csv=12:{sha1[:7]};we\"ird]=0:{sha2[:7]};")
         self.assertEqual(truncated, "0")
+        # Sizes of 1,000,000 bytes and more (up to 4 GB) are read too.
+        big = json.dumps({"tree": [
+            {"path": "big.csv", "type": "blob", "sha": sha1, "size": 1234567},
+            {"path": "huge.bin", "type": "blob", "sha": sha2, "size": 4294967295},
+            {"path": "next.csv", "type": "blob", "sha": sha1, "size": 3},
+        ]})
+        items, _ = self.ask("scan", big).split("\t")
+        self.assertEqual(items, f"big.csv=1234567:{sha1[:7]};huge.bin=4294967295:{sha2[:7]};next.csv=3:{sha1[:7]};")
         _, truncated = self.ask("scan", '{"tree":[],"truncated":true}').split("\t")
         self.assertEqual(truncated, "1")
 
