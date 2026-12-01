@@ -11,6 +11,7 @@
 
 #include <vector>
 
+#include "../app/file_sync.h"
 #include "../app/sakura_files.h"
 #include "secret_format.h"
 #include "storage.h"
@@ -46,6 +47,7 @@ struct Owner {
 };
 const Owner kOwners[] = {
     {wifi_setup::holdSecrets, wifi_setup::storeSecrets, wifi_setup::reloadSecrets},
+    {file_sync::holdSecrets, file_sync::storeSecrets, file_sync::reloadSecrets},  // ADR 0025
 };
 
 bool s_loaded     = false;

@@ -10,8 +10,9 @@
 //   - Setting "Wi-Fi: always on" (default): the home screen keeps it on.
 //     "Wi-Fi: only when needed": the home screen turns it off once the clock
 //     is set (or 30 s after connecting, or 15 s without connecting) and no
-//     update check is waiting for it. Update checks turn it back on
-//     themselves (updater::tick), and it goes off again after.
+//     update check or file sync is waiting for it. Update checks and
+//     automatic file sync turn it back on themselves (updater::tick,
+//     file_sync::tick), and it goes off again after.
 #pragma once
 #include "../runtime/memory_policy.h"
 
