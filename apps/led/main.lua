@@ -225,11 +225,16 @@ local function draw(r, g, b, br)
     screen.text(4, 107, name .. " max " .. SAFE_MAX .. "  (L: limit breaker)", screen.ORANGE, 1)
   end
 
+  -- The HSV picker's color in RGB, in the free row under V.
+  if mode == "hsv" then
+    screen.text(4, 89, ("= RGB %d,%d,%d  Br %d"):format(rgb[1], rgb[2], rgb[3], bright), screen.GREY, 1)
+  end
+
   -- Preview swatch: the color the LED is showing now (brightness not applied,
-  -- the screen would only show it as gray).
+  -- the screen would only show it as gray), and its hex code.
   screen.rect(190, 26, 46, 64, screen.GREY)
   screen.rect(192, 28, 42, 60, screen.rgb(r, g, b), true)
-  screen.text(190, 94, on and ("br " .. br) or "off", screen.GREY, 1)
+  screen.text(192, 94, on and ("#%02X%02X%02X"):format(r, g, b) or "off", screen.GREY, 1)
 
   screen.text(4, 124, "H help  M " .. (mode == "rgb" and "HSV" or "RGB") .. "  Enter pattern", screen.DARKGREY, 1)
   screen.show()
