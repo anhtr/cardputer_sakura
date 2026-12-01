@@ -14,6 +14,7 @@
 #include "device_log.h"
 #include "clock_sync.h"
 #include "events.h"
+#include "file_sync.h"
 #include "memreport.h"
 #include "net_policy.h"
 #include "sys_input.h"
@@ -29,7 +30,7 @@
 
 namespace {
 
-enum class Kind { App, Settings, CheckUpdates, SyncApps, WiFi, WifiMode, Passphrase, DeviceLog, EventLog, MemReport, About, RetrySd, Launcher };
+enum class Kind { App, Settings, CheckUpdates, SyncApps, WiFi, WifiMode, Passphrase, FileSync, DeviceLog, EventLog, MemReport, About, RetrySd, Launcher };
 
 struct Item {
     Kind kind;
@@ -271,6 +272,7 @@ void buildItems() {
                        String("Wi-Fi: ") + (net_policy::onDemand() ? "only when needed" : "always on"),
                        ""});
     s_items.push_back({Kind::Passphrase, "Device passphrase", ""});
+    s_items.push_back({Kind::FileSync, "File sync", ""});
     s_items.push_back({Kind::DeviceLog,
                        String("Device log: ") + (device_log::logging() ? "on" : "off"), ""});
     s_items.push_back({Kind::EventLog,
@@ -395,6 +397,10 @@ void open(const Item &item) {
             device_log::setActivity("passphrase");
             secrets::settings();
             break;
+        case Kind::FileSync:
+            device_log::setActivity("file sync");
+            file_sync::settings();
+            break;
         case Kind::WifiMode: net_policy::setOnDemand(!net_policy::onDemand()); break;
         case Kind::DeviceLog: device_log::setLogging(!device_log::logging()); break;
         case Kind::EventLog: events::setLogging(!events::logging()); break;
@@ -423,6 +429,7 @@ void app_setup() {
     clock_sync::begin();
     net_policy::begin();
     battery::begin();
+    file_sync::begin();
     scan();
     draw();
 }
@@ -438,6 +445,11 @@ void app_loop() {
         drawBattery();
     }
     if (net_policy::tick() || net_policy::state() != s_wifiDrawn) drawWifi();
+    if (file_sync::tick()) {  // an automatic sync ran (with its own screen)
+        s_about = false;
+        draw();
+        return;
+    }
     auto &kb = M5Cardputer.Keyboard;
     if (!(sys_input::keysForApp() && kb.isChange() && kb.isPressed())) {
         delay(5);

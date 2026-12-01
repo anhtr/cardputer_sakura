@@ -9,6 +9,8 @@
 //                                             rewritten in place)
 //   /files_sakura/configs/passphrase.json     device passphrase salt and check
 //                                             (ADR 0019; never the key)
+//   /files_sakura/configs/sync.json           file sync settings (ADR 0025)
+//   /files_sakura/configs/sync_state/         what file sync has uploaded
 //
 // Goal: no two files with the same name are ever made, so the folder can be
 // synced elsewhere and merged without losing anything. Files that are made

@@ -8,6 +8,7 @@
 #include "../system/updater.h"
 #include "../system/wifi_setup.h"
 #include "clock_sync.h"
+#include "file_sync.h"
 
 namespace net_policy {
 
@@ -84,7 +85,8 @@ State state() {
 
 bool tick() {
     bool changed = observe();
-    if (s_onDemand && s_last != State::Off && !updater::wantsWifi() && !holdForClock()) {
+    if (s_onDemand && s_last != State::Off && !updater::wantsWifi() && !file_sync::wantsWifi() &&
+        !holdForClock()) {
         wifi_setup::off();
         observe();
         changed = true;

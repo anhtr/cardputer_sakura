@@ -1,6 +1,6 @@
 # 0025. Sync /files_sakura to a GitHub repo set on the device
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-01
 
 ## Context
@@ -75,11 +75,14 @@ The device has no PSRAM and room for one HTTPS connection at a time (ADR
 
 ### What is uploaded, and growing files
 
-- **A record per target.** `configs/sync_state/<id>.txt` lists each
-  uploaded file with its size, modified time and git blob ID. The target is
-  repo + branch + folder; `<id>` is a random ID saved in `sync.json` next to
-  them and made again whenever one of them changes, so the file name tells
-  nothing about the repo. Changing the repo or folder starts a new record, so
+- **A record per target.** `configs/sync_state/<id>/` holds one file per
+  local folder, listing each uploaded file with its size, modified time,
+  uploaded length and git blob ID. Lines are only appended (a later line for
+  a name wins), and the file is rewritten with only the latest lines once it
+  is more than twice that long. Only one folder's record is in memory at a
+  time. The target is repo + branch + folder; `<id>` is an HMAC of the three
+  with a random salt kept in `sync_state/salt.txt`, so the folder name tells
+  nothing about the repo, and changing any of them starts a new record:
   nothing is skipped because it went somewhere else.
 - **The record is only a shortcut.** The device computes git blob IDs itself
   (SHA-1 of `blob <size>\0` + the bytes), so a lost record costs a comparison
@@ -112,9 +115,11 @@ The device has no PSRAM and room for one HTTPS connection at a time (ADR
   (never forced). If someone else pushed first, the device rebuilds the tree
   on the new commit (the blobs are already there) and tries again, up to 3
   times.
-- A sync stops after about 2 MB and carries on next time, so a backlog does
-  not hold the radio for long. Nothing is committed until the end, so a sync
-  cut short leaves the repo as it was.
+- A sync stops after about 2 MB or 100 files and carries on next time (2
+  minutes later when automatic), so a backlog does not hold the radio for
+  long. Nothing is committed until the end, so a sync cut short leaves the
+  repo as it was (the blobs already sent are unused), and the record is
+  written only once the commit is in.
 
 ### When it runs
 
@@ -127,11 +132,14 @@ The device has no PSRAM and room for one HTTPS connection at a time (ADR
 - **Automatic sync needs the battery above 50% or USB power**: the High
   phase (ADR 0013), charging, or the battery switched off. It skips Mid and
   Low.
-- **Only on the home screen or with the screen off**, never while an app
-  runs (it may hold the memory HTTPS needs). An app starting mid-sync stops it
-  cleanly.
-- **Never at the same time as the update check**: one HTTPS connection at a
-  time; whichever comes second waits.
+- **Only from the home screen** (`app_loop`), also with the screen off,
+  never while an app runs (it may hold the memory HTTPS needs). It runs in
+  the foreground with its own screen, so no app can start mid-sync; any key
+  stops it. The first one waits 5 minutes after boot, so the update check
+  goes first.
+- **Never at the same time as the update check**: both run from the same
+  loop, one after the other, so there is only one HTTPS connection at a
+  time.
 
 ## Consequences
 
