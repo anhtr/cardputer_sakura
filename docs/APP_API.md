@@ -154,6 +154,12 @@ The LED gets its power through the same pin as the screen backlight. So:
 | `led.set(r, g, b)` | Color, 0 to 255 each; `led.set(0, 0, 0)` is off. Shows at once |
 | `led.brightness(0..255)` | Scales the color. Starts at 64 for every app. The curve is squared (output = color x ((level + 1) / 256)^2), so 64 is about 1/16 of full, 128 about 1/4; low levels lose color detail |
 
+`led.brightness()` is not a hardware setting: the LED only takes a 0..255 value
+per chip (red, green, blue; there is no white chip), and brightness just scales
+those values down before they are sent, losing resolution (at 64, about 17
+levels per chip). For exact control, call `led.brightness(255)` once and dim
+with the `led.set()` values themselves, as `apps/led` does.
+
 Each call updates the LED right away and is cheap enough for every `on_frame`,
 so patterns (blink, breathe, rainbow) are done in Lua. See `apps/led`.
 
