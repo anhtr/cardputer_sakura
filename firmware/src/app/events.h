@@ -6,7 +6,7 @@
 // (battery_detect.h). ADR 0021.
 //
 // One file per boot, /files_sakura/logs/events/log_events_<boot>[-<UTC date>].csv
-// (sakura_files.h), columns in event_format.h. Line it up with the battery
+// (sakura_files.h), columns in event_format.h. Line it up with the device
 // log by boot and uptime. Its own switch in Settings, off by default.
 //
 // log() can be called from any task (not an interrupt). It only queues the
@@ -31,7 +31,7 @@ void log(const char *name, const char *detail = "");
 
 // What the device is doing ("launcher", "app:snake", ...) and the running
 // app's version ("" when no app runs). Logs an "activity" event when it
-// changes; every later row carries it. battery::setActivity() calls this.
+// changes; every later row carries it. device_log::setActivity() calls this.
 void setActivity(const char *what, const char *appVersion);
 
 // Writes queued events to the SD card. Called by the battery task.

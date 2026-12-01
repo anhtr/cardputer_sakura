@@ -16,7 +16,7 @@
 #include "../system/storage.h"
 #include "../system/ui.h"
 #include "../system/wifi_setup.h"
-#include "battery.h"
+#include "device_log.h"
 #include "net_policy.h"
 #include "sakura_files.h"
 
@@ -207,14 +207,14 @@ uint32_t appStep(Network level, const char *name, const char *step, bool haveWif
         f.close();
     }
 
-    battery::setActivity("app:memtest");
+    device_log::setActivity("app:memtest");
     beginStep();
     lua_host::run(kTestApp, level);
     Snap s = endStep(step, String("level=") + name + " limit=" + limit +
                                " reserve=" + memory_policy::reserve(level) +
                                " wifi=" + (wifi_setup::isConnected() ? 1 : 0));
     ui::begin();  // apps may change fonts and colors
-    battery::setActivity("memreport");
+    device_log::setActivity("memreport");
 
     if (File f = SD.open(path, FILE_READ)) {
         f.seek(from);
@@ -234,7 +234,7 @@ uint32_t appStep(Network level, const char *name, const char *step, bool haveWif
 
 void run() {
     s_cancel = false;
-    battery::setActivity("memreport");
+    device_log::setActivity("memreport");
     ui::screen("Memory report");
     ui::footer("Fn+` stop");
     if (!storage::mounted()) {

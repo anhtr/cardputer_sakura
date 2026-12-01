@@ -27,6 +27,7 @@ add a new record and mark the old one "Superseded by ADR-NNNN".
 | [0019](0019-device-passphrase.md) | A device passphrase encrypts secrets on the SD card; key kept in flash, salt and check on the card | Accepted |
 | [0020](0020-memory-report-and-heap-log.md) | Memory report on request (steps, memtest at each network level); heap columns in the battery log | Accepted |
 | [0021](0021-hardware-event-log.md) | Hardware event log: real events only (screen, Wi-Fi, USB host, clock, app start/exit), its own file and switch | Accepted |
+| [0022](0022-device-log-and-app-low-point.md) | Battery log renamed to the device log (own module, `logs/device/`); heap low point per app as an `app_exit` event | Accepted |
 
 ## Writing a new one
 

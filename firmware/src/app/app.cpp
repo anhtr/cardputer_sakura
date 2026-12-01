@@ -11,6 +11,7 @@
 
 #include "../runtime/lua_host.h"
 #include "battery.h"
+#include "device_log.h"
 #include "clock_sync.h"
 #include "events.h"
 #include "memreport.h"
@@ -28,7 +29,7 @@
 
 namespace {
 
-enum class Kind { App, Settings, CheckUpdates, SyncApps, WiFi, WifiMode, Passphrase, BattLog, EventLog, MemReport, About, RetrySd, Launcher };
+enum class Kind { App, Settings, CheckUpdates, SyncApps, WiFi, WifiMode, Passphrase, DeviceLog, EventLog, MemReport, About, RetrySd, Launcher };
 
 struct Item {
     Kind kind;
@@ -270,8 +271,8 @@ void buildItems() {
                        String("Wi-Fi: ") + (net_policy::onDemand() ? "only when needed" : "always on"),
                        ""});
     s_items.push_back({Kind::Passphrase, "Device passphrase", ""});
-    s_items.push_back({Kind::BattLog,
-                       String("Battery log: ") + (battery::logging() ? "on" : "off"), ""});
+    s_items.push_back({Kind::DeviceLog,
+                       String("Device log: ") + (device_log::logging() ? "on" : "off"), ""});
     s_items.push_back({Kind::EventLog,
                        String("Event log: ") + (events::logging() ? "on" : "off"), ""});
     s_items.push_back({Kind::MemReport, "Memory report", ""});
@@ -370,7 +371,7 @@ void open(const Item &item) {
         case Kind::App: {
             memory_policy::Network need = readNetwork(item.folder);
             net_policy::beforeApp(need);
-            battery::setActivity(("app:" + item.folder).c_str(),
+            device_log::setActivity(("app:" + item.folder).c_str(),
                                  app_sync::appVersion(item.folder).c_str());
             lua_host::run(item.folder, need);
             ui::begin();  // apps may change fonts and colors
@@ -379,23 +380,23 @@ void open(const Item &item) {
         }
         case Kind::Settings: enterSettings(); return;
         case Kind::CheckUpdates:
-            battery::setActivity("update");
+            device_log::setActivity("update");
             updater::checkNow(true);
             break;
         case Kind::SyncApps:
-            battery::setActivity("update");
+            device_log::setActivity("update");
             updater::syncAppsNow();
             break;
         case Kind::WiFi:
-            battery::setActivity("wifi setup");
+            device_log::setActivity("wifi setup");
             wifi_setup::settings();
             break;
         case Kind::Passphrase:
-            battery::setActivity("passphrase");
+            device_log::setActivity("passphrase");
             secrets::settings();
             break;
         case Kind::WifiMode: net_policy::setOnDemand(!net_policy::onDemand()); break;
-        case Kind::BattLog: battery::setLogging(!battery::logging()); break;
+        case Kind::DeviceLog: device_log::setLogging(!device_log::logging()); break;
         case Kind::EventLog: events::setLogging(!events::logging()); break;
         case Kind::MemReport: memreport::run(); break;
         case Kind::About: openAbout(); return;  // stays open until a key
@@ -411,7 +412,7 @@ void open(const Item &item) {
             break;
         }
     }
-    battery::setActivity("launcher");
+    device_log::setActivity("launcher");
     scan();
     draw();
 }
@@ -469,17 +470,17 @@ void app_loop() {
     } else if (s_inSettings && (ks.del || ui::isEscape(ks) || kb.isKeyPressed('`'))) {
         leaveSettings();
     } else if (kb.isKeyPressed('u')) {
-        battery::setActivity("update");
+        device_log::setActivity("update");
         updater::checkNow(true);
-        battery::setActivity("launcher");
+        device_log::setActivity("launcher");
         draw();
     } else if (kb.isKeyPressed('b')) {
         s_battShowVolts = !s_battShowVolts;
         drawBattery();
     } else if (kb.isKeyPressed('w')) {
-        battery::setActivity("wifi setup");
+        device_log::setActivity("wifi setup");
         wifi_setup::settings();
-        battery::setActivity("launcher");
+        device_log::setActivity("launcher");
         draw();
     }
 }
