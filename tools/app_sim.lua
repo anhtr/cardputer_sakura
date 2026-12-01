@@ -147,6 +147,12 @@ function sys.exit() exit_requested = true end
 function sys.battery() return 80 end
 function sys.battery_mv() return 3900 - now_ms // 60000 end
 function sys.memory() return math.floor(app_memory()), MEMORY_LIMIT end
+-- A made-up internal heap that shrinks as the app uses memory (plus the
+-- allocator's overhead): free, largest free block.
+function sys.heap()
+  local free = math.max(0, 180 * 1024 - math.floor(app_memory() * 1.15))
+  return free, free // 2
+end
 function sys.utc()  -- nil for the first minute, as before Wi-Fi sets the clock
   if now_ms < 60000 then return nil end
   local s = now_ms // 1000

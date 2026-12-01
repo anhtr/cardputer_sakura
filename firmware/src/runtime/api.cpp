@@ -7,6 +7,7 @@
 #include <M5Cardputer.h>
 #include <NetworkClientSecure.h>
 #include <WiFi.h>
+#include <esp_heap_caps.h>
 
 #include "../app/battery.h"
 #include "../app/sakura_files.h"
@@ -250,6 +251,10 @@ private:
     size_t _cap;
 };
 
+// httpGet's code when http.begin() refused the URL (HTTPClient's own error
+// codes are -1 to -11).
+constexpr int kBadUrl = -1000;
+
 int l_connected(lua_State *L) {
     lua_pushboolean(L, WiFi.status() == WL_CONNECTED);
     return 1;
@@ -273,36 +278,27 @@ int l_get(lua_State *L) {
         lua_pushstring(L, "no wi-fi");
         return 2;
     }
-    NetworkClientSecure secure;
-    NetworkClient plain;
-    HTTPClient http;
-    secure.useBuiltinCACertBundle();
-    http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
-    http.setTimeout(10000);
-    http.setUserAgent(String("cardputer-fw/") + FW_VERSION);
-    if (!(https ? http.begin(secure, url) : http.begin(plain, url))) {
-        lua_host::touch();
+    String body;
+    bool overflow = false;
+    int code      = httpGet(url, max, body, overflow);
+    lua_host::touch();
+    boot_guard::tick();
+    if (code == kBadUrl) {
         lua_pushnil(L);
         lua_pushstring(L, "bad url");
         return 2;
     }
-    int code = http.GET();
-    CappedString out(max);
-    if (code > 0) http.writeToStream(&out);
-    http.end();
-    lua_host::touch();
-    boot_guard::tick();
     if (code <= 0) {
         lua_pushnil(L);
         lua_pushstring(L, HTTPClient::errorToString(code).c_str());
         return 2;
     }
-    if (out.overflow) {
+    if (overflow) {
         lua_pushnil(L);
         lua_pushfstring(L, "response larger than %d bytes", (int)max);
         return 2;
     }
-    lua_pushlstring(L, out.body.c_str(), out.body.length());
+    lua_pushlstring(L, body.c_str(), body.length());
     lua_pushinteger(L, code);
     return 2;
 }
@@ -428,6 +424,15 @@ int l_utc(lua_State *L) {
     return 1;
 }
 
+// sys.heap() -> free, largest: the internal heap the firmware and Lua share
+// (not just this app's part). Compared with sys.memory() it shows what Lua's
+// allocations really cost (block headers, alignment). For apps/memtest.
+int l_heap(lua_State *L) {
+    lua_pushinteger(L, (lua_Integer)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+    lua_pushinteger(L, (lua_Integer)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
+    return 2;
+}
+
 int l_memory(lua_State *L) {
     lua_pushinteger(L, (lua_Integer)lua_host::memoryUsed());
     lua_pushinteger(L, (lua_Integer)lua_host::memoryLimit());
@@ -470,6 +475,25 @@ void setStrField(lua_State *L, const char *table, const char *key, const char *v
 
 }  // namespace
 
+int httpGet(const String &url, size_t max, String &body, bool &overflow) {
+    bool https = url.startsWith("https://");
+    NetworkClientSecure secure;
+    NetworkClient plain;
+    HTTPClient http;
+    secure.useBuiltinCACertBundle();
+    http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+    http.setTimeout(10000);
+    http.setUserAgent(String("cardputer-fw/") + FW_VERSION);
+    if (!(https ? http.begin(secure, url) : http.begin(plain, url))) return kBadUrl;
+    int code = http.GET();
+    CappedString out(max);
+    if (code > 0) http.writeToStream(&out);
+    http.end();
+    overflow = out.overflow;
+    body     = std::move(out.body);
+    return code;
+}
+
 void registerAll(lua_State *L) {
     s_brightness = screen_off::brightness();
     static const luaL_Reg screen[] = {
@@ -506,6 +530,7 @@ void registerAll(lua_State *L) {
     static const luaL_Reg sys[] = {
         {"millis", l_millis}, {"sleep", l_sleep},   {"exit", l_exit},
         {"battery", l_battery}, {"battery_mv", l_batteryMv}, {"memory", l_memory},
+        {"heap", l_heap},
         {"utc", l_utc}, {nullptr, nullptr}};
     newLib(L, "sys", sys);
     setIntField(L, "sys", "version", FW_VERSION);

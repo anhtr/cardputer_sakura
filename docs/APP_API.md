@@ -41,7 +41,7 @@ the app starts anyway: `net.connected()` is false and `net.get` returns
 `nil, error`. `net.get("https://...")` from an app not declared `https`
 returns `nil, "https not declared"` at once. The packer writes the level to
 `network.txt`; any other value fails CI. The reserves are estimates until
-they are measured (issue #11).
+they are measured (issue #11; Settings > Memory report measures them).
 
 ## Versions
 
@@ -177,6 +177,7 @@ The standard `io` library also works with full paths like `sys.data_dir .. "/fil
 | `sys.battery()` | Battery percent (rough: a straight-line guess from one voltage reading) |
 | `sys.battery_mv()` | Battery voltage in millivolts: the newest single reading from the firmware's battery monitor (taken every 10 ms). Measured on this device with Wi-Fi on: about 4120 just after a full charge, 3630 at half, 3420 at 15%, and it shuts off near 2920 (up to about 4200 while charging); jumps by tens of mV, so average several. Values of 0 or over 5000 are bad reads, which can mean the battery is switched off on USB. `nil` on firmware older than this function: check `if sys.battery_mv then` |
 | `sys.memory()` | `used, limit` in bytes for this app (the limit is higher without a `-- network:` line) |
+| `sys.heap()` | `free, largest` in bytes: the internal heap the firmware and all of Lua share (not just this app's part), and its largest free block. Compare with `sys.memory()` to see what allocations really cost. `nil` on older firmware: check `if sys.heap then` |
 | `sys.version` | Firmware build code, a number like `261129001` (yymmddNNN); bigger is newer |
 | `sys.version_name` | Firmware version string, e.g. `"0.2.261129001"`. `nil` on older firmware |
 | `sys.app_version` | This app's version string, e.g. `"0.1.261129001"` (`"0.0.0"` if unknown). `nil` on older firmware |
