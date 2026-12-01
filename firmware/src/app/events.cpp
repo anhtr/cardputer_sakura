@@ -144,9 +144,9 @@ void setLogging(bool on) {
 }
 
 void log(const char *name, const char *detail) {
-    if (!s_lock || !s_logging) return;
+    if (!s_lock || !s_logging) return;  // cheap way out while the switch is off
     lock();
-    push(name, detail);
+    if (s_logging) push(name, detail);  // again under the lock: never after log_off
     unlock();
 }
 
@@ -164,64 +164,79 @@ void setActivity(const char *what, const char *appVersion) {
     unlock();
 }
 
+// Opens this boot's file for appending, making it (with the header) the
+// first time. Returns a closed File on failure.
+static File openLog(unsigned boot) {
+    if (!s_path.length()) {
+        // A new file, never one that exists.
+        char date[16] = "";
+        time_t t      = time(nullptr);
+        if (t >= 1700000000) {
+            struct tm tm;
+            gmtime_r(&t, &tm);
+            strftime(date, sizeof(date), "-%Y-%m-%d", &tm);
+        }
+        char base[96];
+        snprintf(base, sizeof(base), "%s/log_events_%05u%s", sakura_files::kEventLogs, boot, date);
+        if (!SD.exists(sakura_files::kEventLogs)) storage::makeDirs(sakura_files::kEventLogs);
+        String path = sakura_files::freshName(base, ".csv");
+        File h      = SD.open(path, FILE_WRITE);
+        if (!h) return File();
+        size_t n = strlen(kHeader);
+        bool ok  = h.print(kHeader) == n;
+        h.close();
+        if (!ok) return File();
+        s_path = path;
+    }
+    return SD.open(s_path, FILE_APPEND);
+}
+
 void flush() {
-    if (!s_lock || (s_count == 0 && s_dropped == 0)) return;  // a plain read: cheap
-    if (!storage::mounted()) return;                        // kept until there is a card
-    unsigned boot = sakura_files::bootNumber();             // can read the card: no lock held
-    File f;
+    if (!s_lock) return;
+    lock();
+    bool any = s_count > 0 || s_dropped > 0;
+    unlock();
+    if (!any || !storage::mounted()) return;  // kept until there is a card
+    unsigned boot = sakura_files::bootNumber();  // can read the card: no lock held
+    File f        = openLog(boot);
+    if (!f) return;  // the queue keeps the events; the next call tries again
+
+    // An event leaves the queue only once its row is written. If the card
+    // fails, it stays, and new events past the queue's size are counted in
+    // s_dropped, which is written (and cleared) the same way.
     for (;;) {
         Event e;
-        uint32_t dropped;
         lock();
-        dropped   = s_dropped;
-        s_dropped = 0;
-        bool have = s_count > 0;
-        if (have) {
-            e      = s_queue[s_head];
-            s_head = (s_head + 1) % kQueue;
-            s_count--;
-        }
+        uint32_t dropped = s_dropped;
+        bool have        = s_count > 0;
+        if (have) e = s_queue[s_head];
         unlock();
         if (!have && !dropped) break;
 
-        if (!s_path.length()) {
-            // First row of this boot: a new file, never one that exists.
-            char date[16] = "";
-            time_t t      = time(nullptr);
-            if (t >= 1700000000) {
-                struct tm tm;
-                gmtime_r(&t, &tm);
-                strftime(date, sizeof(date), "-%Y-%m-%d", &tm);
-            }
-            char base[96];
-            snprintf(base, sizeof(base), "%s/log_events_%05u%s", sakura_files::kEventLogs, boot, date);
-            if (!SD.exists(sakura_files::kEventLogs)) storage::makeDirs(sakura_files::kEventLogs);
-            s_path = sakura_files::freshName(base, ".csv");
-            File h = SD.open(s_path, FILE_WRITE);
-            if (!h) {
-                s_path = "";
-                return;  // this event is lost; the next ones try again
-            }
-            h.print(kHeader);
-            h.close();
-        }
-        if (!f) f = SD.open(s_path, FILE_APPEND);
-        if (!f) return;
-
         char line[200];
         if (dropped) {
-            // Said before the next event, so the gap shows where it was.
+            // Before the next event, so the gap shows where it was.
             char n[16];
             snprintf(n, sizeof(n), "%u", (unsigned)dropped);
             Row r{boot, (uint32_t)millis(), utcNow(), "events_dropped", n, FW_VERSION_NAME, "", ""};
-            if (formatRow(line, sizeof(line), r)) f.print(line);
+            int len = formatRow(line, sizeof(line), r);
+            if (len && f.print(line) != (size_t)len) break;
+            lock();
+            s_dropped -= dropped;  // more may have been dropped meanwhile
+            unlock();
         }
         if (have) {
             Row r{boot, e.ms, e.utc, e.name, e.detail, FW_VERSION_NAME, e.activity, e.appVersion};
-            if (formatRow(line, sizeof(line), r)) f.print(line);
+            int len = formatRow(line, sizeof(line), r);
+            if (len && f.print(line) != (size_t)len) break;
+            // Only flush() takes entries out, so the head is still `e`.
+            lock();
+            s_head = (s_head + 1) % kQueue;
+            s_count--;
+            unlock();
         }
     }
-    if (f) f.close();
+    f.close();
 }
 
 }  // namespace events
