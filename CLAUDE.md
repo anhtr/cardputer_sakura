@@ -59,6 +59,13 @@ hours, or right away when the user picks "Check for updates" (or presses `u`).
   PRs run all checks but are not released. Merging ships.
 - To push to `main` without shipping, put `[no release]` in the commit message.
 
+## Branches
+
+- Each session (new, after `/clear`, or after a PR merges) starts a new
+  branch from the latest `main`.
+- One branch per PR: keep it until that PR merges, never reuse it for another.
+- After a merge, delete stale local branches.
+
 ## Git author
 
 Commit as the repo owner, never as Claude or another agent name:
