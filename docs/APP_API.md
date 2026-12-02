@@ -168,6 +168,57 @@ with the `led.set()` values themselves, as `apps/led` does.
 Each call updates the LED right away and is cheap enough for every `on_frame`,
 so patterns (blink, breathe, rainbow) are done in Lua. See `apps/led`.
 
+## Backlight and panel, low level
+
+For testing the hardware itself (`apps/screenlab`, ADR 0032). Most apps want
+`screen.brightness()` instead. `backlight` and `lcd` are `nil` on firmware
+older than 0.16: check `if backlight then`.
+
+Everything here is undone when the app exits: the backlight pin goes back to
+the firmware's own PWM, and the panel gets a hardware reset if anything was
+changed. A bad setting may leave the screen dark or garbled while the app
+runs, so give every setting a key and some sound, and a reset key.
+
+### Backlight (`backlight`)
+
+The backlight is a PWM on GPIO38 from the ESP32's LEDC, and the same pin
+switches the RGB LED's power (see LED). The firmware runs it at 256 Hz with 9
+bits. The first call below takes the pin over until the app exits, calls
+`backlight.default()`, or calls `screen.brightness()` (which hands it back
+first). While the screen is off (G0) it is dark, and the app's setting comes
+back with the screen.
+
+| Function | |
+|---|---|
+| `backlight.pwm(freq_hz, bits, duty, [hpoint])` | PWM at `freq_hz` with `bits` of resolution (1 to 14), `duty` out of `2^bits` (`2^bits` = always on), the on-time starting `hpoint` counts into each cycle (default 0). `freq_hz` x `2^bits` must stay within 80 MHz. Returns the frequency the timer really runs at (it rounds), or `nil, error` if the LEDC refuses; the backlight is then unchanged |
+| `backlight.fade(target_duty, ms)` | Hardware fade from the current duty to `target_duty` over `ms` (up to 30000), with no work for the app. Needs PWM mode. `true`, or `nil, error` |
+| `backlight.gpio(high)` | PWM off, the pin held steady: `true` = full on, `false` = off |
+| `backlight.info()` | `{mode, freq, bits, duty, hpoint, fading}` as the hardware has them now. `mode` is `"default"` (the firmware's PWM), `"pwm"`, `"high"` or `"low"`. `duty` moves during a fade |
+| `backlight.default()` | Back to the firmware's PWM at the normal level |
+
+### Panel (`lcd`)
+
+The ST7789 panel's own settings. Each takes effect at once.
+
+| Function | |
+|---|---|
+| `lcd.sleep(on)` | Panel sleep in (`true`) or out. The firmware keeps the panel's 120 ms gap between the two, so a fast toggle waits |
+| `lcd.display(on)` | Display on or off (the panel keeps its memory) |
+| `lcd.idle(on)` | Idle mode: 8 colors, less power |
+| `lcd.invert(on)` | Inverted colors |
+| `lcd.color_depth(bits)` | `16` or `18` bits per pixel; drawing keeps working |
+| `lcd.gamma(curve)` | The panel's built-in gamma curve, 1 to 4 (default 1) |
+| `lcd.partial(on)` | Partial mode: only the middle half of the screen (a band of columns) is driven |
+| `lcd.frame_rate(rtna)` | Refresh rate setting, 0 (119 Hz) to 31 (39 Hz); 15 = 60 Hz, the default. Rates are for the default porch |
+| `lcd.porch(back, [front])` | Porch lines, 1 to 127 each (front defaults to back); 12 is the default. Changes the real refresh rate too |
+| `lcd.spi_clock(hz)` | SPI write clock, up to 80 MHz (default 40 MHz). It is 80 MHz divided by a whole number, so it rounds down; returns the clock used. The panel's spec ends near 62 MHz |
+| `lcd.status()` | The panel's display status (RDDST, 09h) as a 32-bit number, D31 in the top bit (so it is negative when D31 is set; use `>>` and `&`). D17 sleep out, D10 display on, D19 idle, D18 partial, D13 inversion (the board's panel is inverted by default), D22..20 pixel format (5 = 16 bit, 6 = 18 bit), D8..6 gamma curve - 1 |
+| `lcd.refresh_hz()` | Measured refresh rate, timed from the panel's scanline over about 0.1 s (the call takes that long), or `nil` if the scanline doesn't move (asleep, display off) |
+| `lcd.reset()` | Hardware reset of the panel (its reset pin) and the firmware's setup again: undoes every `lcd` setting and `backlight` too. About 0.2 s. The screen's contents are lost: draw again |
+
+Changes show in the event log (if it is on) as `backlight_lab`, `panel` and
+`panel_timing` rows, a slider's run of changes as one row once it settles.
+
 ## Network
 
 | Function | |
@@ -210,6 +261,7 @@ The standard `io` library also works with full paths like `sys.data_dir .. "/fil
 | `sys.exit()` | Close the app after the current call |
 | `sys.battery()` | Battery percent (rough: a straight-line guess from one voltage reading) |
 | `sys.battery_mv()` | Battery voltage in millivolts: the newest single reading from the firmware's battery monitor (taken every 10 ms). Measured on this device with Wi-Fi on: about 4120 just after a full charge, 3630 at half, 3420 at 15%, and it shuts off near 2920 (up to about 4200 while charging); jumps by tens of mV, so average several. Values of 0 or over 5000 are bad reads, which can mean the battery is switched off on USB. `nil` on firmware older than this function: check `if sys.battery_mv then` |
+| `sys.temp()` | The chip's temperature in degrees C from the ESP32-S3's own sensor (rough; it reads the chip, not the room). `nil` on older firmware: check `if sys.temp then` |
 | `sys.memory()` | `used, limit` in bytes for this app (the limit is higher without a `-- network:` line) |
 | `sys.heap()` | `free, largest` in bytes: the internal heap the firmware and all of Lua share (not just this app's part), and its largest free block. Compare with `sys.memory()` to see what allocations really cost. `nil` on older firmware: check `if sys.heap then` |
 | `sys.version` | Firmware build code, a number like `261129001` (yymmddNNN); bigger is newer |

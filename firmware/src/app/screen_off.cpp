@@ -4,6 +4,7 @@
 
 #include <atomic>
 
+#include "backlight_lab.h"
 #include "brightness_log.h"
 #include "events.h"
 #include "screen_off_logic.h"
@@ -35,7 +36,8 @@ void logBrightness(uint8_t level) {
 void wake() {
     M5.Display.wakeup();                // panel on, backlight at the old level
     M5.Display.setBrightness(s_level);  // then any level set while off
-    s_lit = s_level;
+    backlight_lab::resume();            // an app's own PWM (ADR 0032), if it has one
+    s_lit = backlight_lab::active() ? backlight_lab::litLevel() : s_level;
     char level[8];
     snprintf(level, sizeof(level), "%u", (unsigned)s_level);
     events::log("screen_on", level);  // with the backlight level it came back at
@@ -58,6 +60,9 @@ void enter() {
     uint8_t pending;
     if (s_brightnessLog.flush(pending)) logBrightness(pending);  // before screen_off
     s_level = M5.Display.getBrightness();
+    // An app's own PWM or steady level goes dark too. First: it stops a
+    // running hardware fade, which M5GFX's duty write would wait for.
+    backlight_lab::suspend();
     M5.Display.sleep();  // backlight 0, then panel sleep-in
     s_lit = 0;
     s_logic.enter(millis(), M5Cardputer.Keyboard.keyList().size());
@@ -90,7 +95,9 @@ bool tick() {
     Output o = s_logic.tick(in);
     if (o.wake) wake();
     // Also catches a level set before this module saw it (M5.begin at boot).
-    s_lit = s_logic.isOff() ? 0 : M5.Display.getBrightness();
+    s_lit = s_logic.isOff()          ? 0
+            : backlight_lab::active() ? backlight_lab::litLevel()
+                                      : M5.Display.getBrightness();
     s_g0Free = o.g0Free;
     uint8_t level;
     if (s_brightnessLog.due(in.now, level)) logBrightness(level);
@@ -109,6 +116,7 @@ bool allowKey(const char *name) {
 void clearAllowedKeys() { s_allowed.clear(); }
 
 void setBrightness(uint8_t level) {
+    backlight_lab::restore();  // an app's own PWM gives the pin back to M5GFX first
     if (s_logic.isOff()) {
         s_level = level;  // the backlight is off: no change to log until screen_on
     } else {
