@@ -1,12 +1,16 @@
-// Home screen: lists the Lua apps on the SD card, then one "Settings" entry
-// that opens the system items (updates, Wi-Fi, About, ...). Agents may restyle
-// or extend this, but keep the system items reachable.
+// Home screen (ADR 0029): a grid of tiles, 3 columns, one more row for every
+// 3 tiles. Favorites, All apps and Settings come first, then one tile per app
+// category. Enter opens a tile's list; typing a letter or digit searches the
+// apps; Alt + a tile's letter opens it. Settings holds the system items
+// (updates, Wi-Fi, About, ...). Agents may restyle or extend this, but keep
+// the system items reachable.
 #include "app.h"
 
 #include <M5Cardputer.h>
 #include <SD.h>
 
 #include <algorithm>
+#include <string>
 #include <vector>
 
 #include "../runtime/lua_host.h"
@@ -15,9 +19,11 @@
 #include "clock_sync.h"
 #include "events.h"
 #include "file_sync.h"
+#include "home_logic.h"
 #include "low_battery.h"
 #include "memreport.h"
 #include "net_policy.h"
+#include "sakura_files.h"
 #include "sys_input.h"
 #include "../system/app_sync.h"
 #include "../system/config.h"
@@ -26,10 +32,38 @@
 #include "../system/storage.h"
 #include "../system/ui.h"
 #include "../system/updater.h"
-#include "../system/version_name.h"
 #include "../system/wifi_setup.h"
 
 namespace {
+
+// ------------------------------------------------------------------ theme ---
+// Black and yellow, the selected tile or row filled in yellow with black
+// text. One table so a theme setting can swap it later (see the issue linked
+// from ADR 0029).
+struct Theme {
+    uint16_t bg, bar, barLine, text, dim, accent, accentText, line, footer, altHint, icon,
+        iconOff;
+};
+constexpr Theme kTheme = {
+    TFT_BLACK,  // bg
+    TFT_BLACK,  // bar
+    0x3186,     // barLine: (48,48,48)
+    TFT_WHITE,  // text
+    0x6B6D,     // dim: (110,110,110), empty categories
+    0xFEA0,     // accent: (255,212,0) yellow
+    TFT_BLACK,  // accentText
+    0x3186,     // line: grid lines
+    0x8410,     // footer: (130,130,130)
+    TFT_LIGHTGREY,  // altHint: the color of the Alt key's legend
+    TFT_WHITE,  // icon: title bar icons when on
+    0x8410,     // iconOff: mid grey
+};
+
+constexpr int kTitleH = 20;
+constexpr int kFootH  = 18;
+constexpr int kRows   = 5;   // rows in a list
+constexpr int kRowH   = 19;
+constexpr int kListY  = kTitleH + 1;
 
 enum class Kind { App, Settings, CheckUpdates, SyncApps, WiFi, WifiMode, Passphrase, FileSync, DeviceLog, EventLog, MemReport, About, RetrySd, Launcher };
 
@@ -39,20 +73,55 @@ struct Item {
     String folder;  // for apps
 };
 
-std::vector<Item> s_apps;   // apps found on the SD card, sorted by title
+struct AppInfo {
+    String title, folder, category;
+};
+
+// What a tile opens.
+enum class TileKind { Favorites, All, Settings, Category, RetrySd };
+
+struct Tile {
+    TileKind kind;
+    String title;
+    String category;  // for Category
+    char key;         // Alt + this opens it (0: none)
+    bool empty;       // a category with no apps: drawn dim
+};
+
+// The categories in tools/app_categories.txt, in tile order.
+struct CategoryName {
+    const char *id, *title;
+};
+constexpr CategoryName kCategories[] = {
+    {"games", "Games"}, {"tools", "Tools"}, {"media", "Media"},
+    {"hardware", "Hardware"}, {"dev", "Dev"}, {"other", "Other"},
+};
+
+enum class Screen { Grid, List, Search, About };
+
+std::vector<AppInfo> s_apps;  // apps found on the SD card, sorted by title
 bool s_sdOk = false;
-std::vector<Item> s_items;  // what the current list shows (home or Settings)
-int s_sel    = 0;
-int s_scroll = 0;
-bool s_inSettings = false;
-int s_homeSel     = 0;  // home row to return to when leaving Settings
-constexpr int kRows = 5;
-constexpr int kRowH = 20;
+std::vector<Tile> s_tiles;
+Screen s_screen = Screen::Grid;
+int s_tileSel   = 0;
+bool s_altShown = false;  // grid drawn with the Alt letters
+
+// The open list (a tile's apps, Settings, or search results).
+std::vector<Item> s_items;
+String s_listTitle;
+int s_listTile    = -1;  // tile the list belongs to, -1 for search
+int s_sel         = 0;
+int s_scroll      = 0;
+int s_recentCount = 0;   // Favorites list: this many recent rows come first
+String s_query;          // search text
+
+// Saved on the card (sakura_files.h), one app folder per line.
+const char *kFavoritesFile = "/files_sakura/configs/favorites.txt";
+const char *kRecentFile    = "/files_sakura/configs/recent.txt";
+std::vector<std::string> s_favorites, s_recent;
 
 // About screen: full versions of the firmware, the app bundle and each app.
-// Drawn by the launcher loop (no blocking loop), closed with any other key.
-bool s_about        = false;
-int s_aboutScroll   = 0;
+int s_aboutScroll = 0;
 std::vector<std::pair<String, String>> s_aboutRows;  // label, version
 
 // ---------------------------------------------------------------- battery ---
@@ -66,11 +135,10 @@ std::vector<std::pair<String, String>> s_aboutRows;  // label, version
 //   White outline with a yellow bolt: charging (guessed; no phase, since the
 //   voltage reads high while charging). Grey with a red X: battery switched
 //   off, running on USB. Grey with "?": no reading yet.
-// Press 'b' on the home screen to also show the voltage and the drain rate.
 constexpr uint32_t kBattDrawMs = 10000;
+constexpr int kBattX           = 240 - 20 - 4;  // the 20x20 square
 uint32_t s_battDrawn   = 0;
 uint32_t s_battVersion = 0;
-bool s_battShowVolts   = false;
 
 // The battery outline or fill: a 5x2 cap on a 11x16 body, corners cut, all
 // inside the square with a 1 px margin top and bottom.
@@ -79,10 +147,10 @@ void drawBatteryShape(int x, int y, uint16_t color, bool filled) {
     D.fillRect(x + 3, y + 1, 5, 2, color);
     if (filled) D.fillRect(x, y + 3, 11, 16, color);
     else D.drawRect(x, y + 3, 11, 16, color);
-    D.drawPixel(x, y + 3, TFT_NAVY);
-    D.drawPixel(x + 10, y + 3, TFT_NAVY);
-    D.drawPixel(x, y + 18, TFT_NAVY);
-    D.drawPixel(x + 10, y + 18, TFT_NAVY);
+    D.drawPixel(x, y + 3, kTheme.bar);
+    D.drawPixel(x + 10, y + 3, kTheme.bar);
+    D.drawPixel(x, y + 18, kTheme.bar);
+    D.drawPixel(x + 10, y + 18, kTheme.bar);
 }
 
 void drawBatteryLetter(int x, int y, const char *letter, uint16_t color, uint16_t bg) {
@@ -101,27 +169,26 @@ void drawDrain(int x, int y, int level, uint16_t dotColor) {
         if (level == 0) {
             D.fillCircle(x + 16, ty + 2, 2, dotColor);
         } else if (i < level) {
-            D.fillTriangle(x + 13, ty, x + 19, ty, x + 16, ty + 3, TFT_WHITE);
+            D.fillTriangle(x + 13, ty, x + 19, ty, x + 16, ty + 3, kTheme.icon);
         }
     }
 }
 
 void drawBattery() {
     auto &D = M5Cardputer.Display;
-    constexpr int kW = 64, kH = 20;  // title bar height, see ui::screen
-    D.fillRect(D.width() - kW, 0, kW, kH, TFT_NAVY);
-    s_battDrawn = millis();
+    D.fillRect(kBattX, 0, D.width() - kBattX, kTitleH - 1, kTheme.bar);
+    s_battDrawn       = millis();
     battery::State st = battery::state();
     s_battVersion     = st.version;
 
-    const int x = D.width() - 20 - 4, y = 0;  // the 20x20 square
+    const int x = kBattX, y = 0;
     if (st.noBatt) {
         drawBatteryShape(x, y, TFT_DARKGREY, false);
         D.drawLine(x + 2, y + 7, x + 8, y + 13, TFT_RED);
         D.drawLine(x + 8, y + 7, x + 2, y + 13, TFT_RED);
     } else if (st.mv <= 0) {
         drawBatteryShape(x, y, TFT_DARKGREY, false);
-        drawBatteryLetter(x, y, "?", TFT_LIGHTGREY, TFT_NAVY);
+        drawBatteryLetter(x, y, "?", TFT_LIGHTGREY, kTheme.bar);
         drawDrain(x, y, 0, TFT_DARKGREY);
     } else if (st.charging) {
         drawBatteryShape(x, y, TFT_WHITE, false);
@@ -139,57 +206,71 @@ void drawBattery() {
                           color);
         drawDrain(x, y, st.drainLevel, TFT_LIGHTGREY);
     }
-
-    if (s_battShowVolts && st.mv > 0) {
-        // Two small lines left of the square: voltage, then drain rate.
-        char volts[8], rate[10];
-        snprintf(volts, sizeof(volts), "%.2fV", st.mv / 1000.0f);
-        if (st.drainPctH >= 0) snprintf(rate, sizeof(rate), "%.1f%%/h", st.drainPctH);
-        else snprintf(rate, sizeof(rate), "--%%/h");
-        D.setFont(&fonts::Font0);
-        D.setTextDatum(top_right);
-        D.setTextColor(TFT_WHITE, TFT_NAVY);
-        D.drawString(volts, x - 3, 2);
-        D.drawString(rate, x - 3, 11);
-    }
     D.setFont(&fonts::Font2);  // what the rest of the home screen uses
     D.setTextDatum(top_left);
 }
 
 // ------------------------------------------------------------------ wi-fi ---
-// Wi-Fi state left of the battery in the title bar, three signal bars:
-//   white: connected   yellow: connecting   dark grey: off
+// The usual Wi-Fi fan, right next to the battery: a dot and three arcs
+// opening upward.
+//   white: connected   white dot, grey arcs: connecting   grey: off
 // (net_policy.h decides when Wi-Fi is on.)
+constexpr int kWifiW = 17;
+constexpr int kWifiX = kBattX - 3 - kWifiW;
 net_policy::State s_wifiDrawn = net_policy::State::Off;
 
 void drawWifi() {
     auto &D = M5Cardputer.Display;
-    const int x = D.width() - 82, y = 0;  // 11x20, clear of the title text and battery
-    D.fillRect(x, y, 11, 20, TFT_NAVY);
+    D.fillRect(kWifiX, 0, kWifiW, kTitleH - 1, kTheme.bar);
     s_wifiDrawn = net_policy::state();
-    uint16_t c  = s_wifiDrawn == net_policy::State::Connected    ? TFT_WHITE
-                : s_wifiDrawn == net_policy::State::Connecting ? TFT_YELLOW
-                                                                : TFT_DARKGREY;
+    bool on     = s_wifiDrawn == net_policy::State::Connected;
+    bool trying = s_wifiDrawn == net_policy::State::Connecting;
+    uint16_t arcs = on ? kTheme.icon : kTheme.iconOff;
+    uint16_t dot  = on || trying ? kTheme.icon : kTheme.iconOff;
+    const int cx = kWifiX + kWifiW / 2, cy = 16;
+    D.fillCircle(cx, cy, 1, dot);
     for (int i = 0; i < 3; i++) {
-        int h = 4 + i * 4;
-        D.fillRect(x + i * 4, y + 16 - h, 3, h, c);
+        int r = 4 + i * 4;  // 4-5, 8-9, 12-13 px
+        D.fillArc(cx, cy, r + 1, r, 225, 315, arcs);
     }
 }
 
-// What the app declared it needs from the network: network.txt (written by
-// tools/pack_apps.py from its "-- network:" line), or for a plain-source app
-// copied by hand, that line in main.lua itself. None if neither says.
-memory_policy::Network readNetwork(const String &folder) {
-    String base = String(storage::kAppsRel) + "/" + folder;
-    File f      = SD.open(base + "/network.txt", FILE_READ);
-    if (f) {
-        String t = f.readStringUntil('\n');
-        f.close();
-        return memory_policy::parseNetwork(t.c_str());
+// ----------------------------------------------------------------- frame ---
+// Title bar (text at the left, Wi-Fi and battery at the right) and footer.
+void drawFrame(const String &title) {
+    auto &D = M5Cardputer.Display;
+    D.fillScreen(kTheme.bg);
+    D.fillRect(0, 0, D.width(), kTitleH - 1, kTheme.bar);
+    D.drawFastHLine(0, kTitleH - 1, D.width(), kTheme.barLine);
+    D.setFont(&fonts::Font2);
+    D.setTextDatum(top_left);
+    if (title.length()) {
+        D.setTextColor(kTheme.text, kTheme.bar);
+        D.drawString(title, 4, 2);
     }
-    f = SD.open(base + "/main.lua", FILE_READ);
-    if (!f) return memory_policy::Network::None;
-    memory_policy::Network n = memory_policy::Network::None;
+    drawWifi();
+    drawBattery();
+}
+
+void drawFooter(const String &text, uint16_t color = kTheme.footer) {
+    auto &D = M5Cardputer.Display;
+    int y   = D.height() - kFootH;
+    D.fillRect(0, y, D.width(), kFootH, kTheme.bg);
+    D.setFont(&fonts::Font2);
+    D.setTextDatum(top_left);
+    D.setTextColor(color, kTheme.bg);
+    D.drawString(text, 4, y + 1);
+}
+
+// ------------------------------------------------------------- app files ---
+// The first comment lines of a plain-source app copied by hand
+// ("-- Title", "-- version: 0.1", "-- category: games", "-- network: ..."):
+// the value after "<field>:", lowercased, or "" if there is none.
+String headerField(const String &folder, const char *field) {
+    File f = SD.open(String(storage::kAppsRel) + "/" + folder + "/main.lua", FILE_READ);
+    if (!f) return "";
+    String out;
+    size_t n = strlen(field);
     for (int i = 0; i < 10 && f.available(); i++) {
         String t = f.readStringUntil('\n');
         t.trim();
@@ -198,31 +279,47 @@ memory_policy::Network readNetwork(const String &folder) {
         t.trim();
         String low = t;
         low.toLowerCase();
-        if (low.startsWith("network")) {
-            low.remove(0, 7);
+        if (low.startsWith(field)) {
+            low.remove(0, n);
             low.trim();
             if (low.startsWith(":")) low.remove(0, 1);
             low.trim();
-            n = memory_policy::parseNetwork(low.c_str());
+            out = low;
             break;
         }
     }
     f.close();
-    return n;
+    return out;
+}
+
+// One line of a file the packer writes next to the app (tools/pack_apps.py),
+// trimmed, or "".
+String packedField(const String &folder, const char *file) {
+    File f = SD.open(String(storage::kAppsRel) + "/" + folder + "/" + file, FILE_READ);
+    if (!f) return "";
+    String t = f.readStringUntil('\n');
+    f.close();
+    t.trim();
+    return t;
+}
+
+// What the app declared it needs from the network: network.txt (written by
+// tools/pack_apps.py from its "-- network:" line), or for a plain-source app
+// copied by hand, that line in main.lua itself. None if neither says.
+memory_policy::Network readNetwork(const String &folder) {
+    String t = packedField(folder, "network.txt");
+    if (!t.length()) t = headerField(folder, "network");
+    if (!t.length()) return memory_policy::Network::None;
+    return memory_policy::parseNetwork(t.c_str());
 }
 
 String readTitle(const String &folder) {
-    File f = SD.open(String(storage::kAppsRel) + "/" + folder + "/title.txt", FILE_READ);
-    if (f) {
-        String t = f.readStringUntil('\n');
-        f.close();
-        t.trim();
-        if (t.length()) return t;
-    }
+    String t = packedField(folder, "title.txt");
+    if (t.length()) return t;
     // Plain-source app copied onto the card by hand: use its first comment line.
-    f = SD.open(String(storage::kAppsRel) + "/" + folder + "/main.lua", FILE_READ);
+    File f = SD.open(String(storage::kAppsRel) + "/" + folder + "/main.lua", FILE_READ);
     if (f) {
-        String t = f.readStringUntil('\n');
+        t = f.readStringUntil('\n');
         f.close();
         t.trim();
         if (t.startsWith("--")) {
@@ -234,6 +331,53 @@ String readTitle(const String &folder) {
     return folder;
 }
 
+// category.txt (ADR 0016), or the header line of a hand-copied app. Anything
+// unknown goes under "other".
+String readCategory(const String &folder) {
+    String c = packedField(folder, "category.txt");
+    if (!c.length()) c = headerField(folder, "category");
+    c.toLowerCase();
+    for (auto &k : kCategories)
+        if (c == k.id) return c;
+    return "other";
+}
+
+// ----------------------------------------------------- favorites, recent ---
+std::vector<std::string> loadList(const char *path) {
+    std::vector<std::string> out;
+    if (!s_sdOk) return out;
+    File f = SD.open(path, FILE_READ);
+    if (!f) return out;
+    while (f.available()) {
+        String t = f.readStringUntil('\n');
+        t.trim();
+        if (t.length()) out.push_back(t.c_str());
+    }
+    f.close();
+    return out;
+}
+
+void saveList(const char *path, const std::vector<std::string> &list) {
+    if (!s_sdOk) return;
+    SD.mkdir(sakura_files::kRoot);
+    SD.mkdir(sakura_files::kConfigs);
+    File f = SD.open(path, FILE_WRITE);
+    if (!f) return;
+    for (auto &s : list) f.println(s.c_str());
+    f.close();
+}
+
+bool isFavorite(const String &folder) {
+    return std::find(s_favorites.begin(), s_favorites.end(), folder.c_str()) != s_favorites.end();
+}
+
+const AppInfo *findApp(const std::string &folder) {
+    for (auto &a : s_apps)
+        if (folder == a.folder.c_str()) return &a;
+    return nullptr;
+}
+
+// ------------------------------------------------------------------- scan ---
 void scanApps() {
     s_apps.clear();
     s_sdOk = storage::mount();
@@ -247,25 +391,129 @@ void scanApps() {
                 if (!isDir || name.startsWith(".")) continue;
                 String base = String(storage::kAppsRel) + "/" + name;
                 if (SD.exists(base + "/main.luac") || SD.exists(base + "/main.lua")) {
-                    s_apps.push_back({Kind::App, readTitle(name), name});
+                    s_apps.push_back({readTitle(name), name, readCategory(name)});
                 }
             }
             dir.close();
         }
         std::sort(s_apps.begin(), s_apps.end(),
-                  [](const Item &a, const Item &b) { return a.title.compareTo(b.title) < 0; });
+                  [](const AppInfo &a, const AppInfo &b) { return a.title.compareTo(b.title) < 0; });
     }
+    s_favorites = loadList(kFavoritesFile);
+    s_recent    = loadList(kRecentFile);
 }
 
-void buildItems() {
-    s_items.clear();
-    if (!s_inSettings) {
-        s_items = s_apps;
-        if (!s_sdOk) s_items.push_back({Kind::RetrySd, "No SD card: retry", ""});
-        s_items.push_back({Kind::Settings, "Settings", ""});
-        s_sel = constrain(s_sel, 0, (int)s_items.size() - 1);
-        return;
+void buildTiles() {
+    s_tiles.clear();
+    s_tiles.push_back({TileKind::Favorites, "Favorites", "", 0, false});
+    s_tiles.push_back({TileKind::All, "All apps", "", 0, s_apps.empty()});
+    s_tiles.push_back({TileKind::Settings, "Settings", "", 0, false});
+    for (auto &c : kCategories) {
+        bool empty = std::none_of(s_apps.begin(), s_apps.end(),
+                                  [&](const AppInfo &a) { return a.category == c.id; });
+        s_tiles.push_back({TileKind::Category, c.title, c.id, 0, empty});
     }
+    if (!s_sdOk) s_tiles.push_back({TileKind::RetrySd, "Retry SD", "", 0, false});
+    std::vector<std::string> titles;
+    for (auto &t : s_tiles) titles.push_back(t.title.c_str());
+    std::vector<char> keys = home::hotkeys(titles);
+    for (size_t i = 0; i < s_tiles.size(); i++) s_tiles[i].key = keys[i];
+    s_tileSel = constrain(s_tileSel, 0, (int)s_tiles.size() - 1);
+}
+
+void scan() {
+    scanApps();
+    buildTiles();
+}
+
+// ------------------------------------------------------------------- grid ---
+void drawGrid() {
+    auto &D = M5Cardputer.Display;
+    drawFrame("");
+    const int n = s_tiles.size(), rows = home::rowsFor(n);
+    const int top = kTitleH, bot = D.height() - kFootH, W = D.width();
+    auto cellX = [&](int c) { return c * W / home::kCols; };
+    auto cellY = [&](int r) { return top + r * (bot - top) / rows; };
+    D.setFont(&fonts::Font2);
+    D.setTextDatum(middle_center);
+    for (int i = 0; i < n; i++) {
+        const Tile &t = s_tiles[i];
+        int r = i / home::kCols, c = i % home::kCols;
+        int x0 = cellX(c), x1 = cellX(c + 1) - 1, y0 = cellY(r), y1 = cellY(r + 1) - 1;
+        bool sel = i == s_tileSel;
+        // Lines sit on the right and bottom edge of each cell; the fill stays inside them.
+        int fx1 = c < home::kCols - 1 ? x1 - 1 : x1;
+        uint16_t bg = sel ? kTheme.accent : kTheme.bg;
+        if (sel) D.fillRect(x0, y0, fx1 - x0 + 1, y1 - y0, bg);
+        uint16_t fg = sel ? kTheme.accentText : t.empty ? kTheme.dim : kTheme.text;
+        D.setTextColor(fg, bg);
+        D.drawString(t.title, (x0 + fx1 + 1) / 2, (y0 + y1) / 2 + 1);
+        if (s_altShown && t.key) {
+            char k[2] = {(char)toupper(t.key), 0};
+            D.setFont(&fonts::Font0);
+            D.setTextDatum(top_right);
+            D.setTextColor(sel ? kTheme.accentText : kTheme.altHint, bg);
+            D.drawString(k, fx1 - 2, y0 + 3);
+            D.setFont(&fonts::Font2);
+            D.setTextDatum(middle_center);
+        }
+    }
+    // The whole grid, including around the empty cells of a short last row.
+    for (int c = 1; c < home::kCols; c++) D.drawFastVLine(cellX(c) - 1, top, bot - top, kTheme.line);
+    for (int r = 1; r <= rows; r++) D.drawFastHLine(0, cellY(r) - 1, W, kTheme.line);
+    D.setTextDatum(top_left);
+    if (s_altShown) drawFooter("Alt + letter: open", kTheme.altHint);
+    else drawFooter("type to search     Enter open");
+}
+
+// ------------------------------------------------------------------- list ---
+void drawList() {
+    auto &D = M5Cardputer.Display;
+    drawFrame(s_screen == Screen::Search ? "Search: " + s_query + "_" : s_listTitle);
+    if (s_sel < s_scroll) s_scroll = s_sel;
+    if (s_sel >= s_scroll + kRows) s_scroll = s_sel - kRows + 1;
+    D.setFont(&fonts::Font2);
+    D.setTextDatum(top_left);
+    if (s_items.empty()) {
+        D.setTextColor(kTheme.dim, kTheme.bg);
+        const char *msg = s_screen == Screen::Search          ? "No app matches"
+                        : s_listTile >= 0 &&
+                                  s_tiles[s_listTile].kind == TileKind::Favorites
+                            ? "Tab in any app list adds one"
+                            : "No apps here yet";
+        D.drawString(msg, 8, kListY + 2);
+    }
+    for (int r = 0; r < kRows; r++) {
+        int i = s_scroll + r;
+        if (i >= (int)s_items.size()) break;
+        int y         = kListY + r * kRowH;
+        bool selected = i == s_sel;
+        uint16_t bg   = selected ? kTheme.accent : kTheme.bg;
+        D.fillRect(0, y, D.width(), kRowH, bg);
+        D.setTextColor(selected ? kTheme.accentText : kTheme.text, bg);
+        D.drawString(s_items[i].title, 8, y + 2);
+        if (s_items[i].kind == Kind::App && isFavorite(s_items[i].folder)) {
+            // A small star at the right end marks a favorite.
+            uint16_t sc = selected ? kTheme.accentText : kTheme.accent;
+            int cx = D.width() - 12, cy = y + kRowH / 2;
+            D.fillTriangle(cx - 5, cy - 1, cx + 5, cy - 1, cx, cy + 2, sc);
+            D.fillTriangle(cx, cy - 5, cx - 3, cy + 4, cx + 1, cy + 1, sc);
+            D.fillTriangle(cx, cy - 5, cx + 3, cy + 4, cx - 1, cy + 1, sc);
+        }
+        // Favorites list: a line between the recent apps and the favorites.
+        if (s_recentCount > 0 && i == s_recentCount && !selected)
+            D.drawFastHLine(8, y, D.width() - 16, kTheme.line);
+    }
+    bool apps = std::any_of(s_items.begin(), s_items.end(),
+                            [](const Item &it) { return it.kind == Kind::App; });
+    if (s_screen == Screen::Search) drawFooter("Enter open   Tab fav   Del erase");
+    else if (apps) drawFooter("Enter open   Tab fav   Del back");
+    else drawFooter(";/. move   Enter open   Del back");
+}
+
+void addApp(const AppInfo &a) { s_items.push_back({Kind::App, a.title, a.folder}); }
+
+void buildSettings() {
     s_items.push_back({Kind::CheckUpdates, "Check for updates", ""});
     s_items.push_back({Kind::SyncApps, "Re-download apps", ""});
     s_items.push_back({Kind::WiFi, "Wi-Fi settings", ""});
@@ -281,50 +529,60 @@ void buildItems() {
     s_items.push_back({Kind::MemReport, "Memory report", ""});
     s_items.push_back({Kind::About, "About", ""});
     s_items.push_back({Kind::Launcher, "Back to launcher", ""});
-    s_sel = constrain(s_sel, 0, (int)s_items.size() - 1);
 }
 
-void scan() {
-    scanApps();
-    buildItems();
+// Fills s_items for the open list (keeps the selection where it can).
+void buildList() {
+    s_items.clear();
+    s_recentCount = 0;
+    if (s_screen == Screen::Search) {
+        for (auto &a : s_apps)
+            if (home::matches(a.title.c_str(), s_query.c_str())) addApp(a);
+    } else if (s_listTile >= 0) {
+        const Tile &t = s_tiles[s_listTile];
+        switch (t.kind) {
+            case TileKind::Favorites:
+                for (auto &f : s_recent)
+                    if (const AppInfo *a = findApp(f)) addApp(*a);
+                s_recentCount = s_items.size();
+                for (auto &a : s_apps)
+                    if (isFavorite(a.folder)) addApp(a);
+                if ((int)s_items.size() == s_recentCount) s_recentCount = 0;  // no line under nothing
+                break;
+            case TileKind::All:
+                for (auto &a : s_apps) addApp(a);
+                break;
+            case TileKind::Category:
+                for (auto &a : s_apps)
+                    if (a.category == t.category) addApp(a);
+                break;
+            case TileKind::Settings: buildSettings(); break;
+            case TileKind::RetrySd: break;
+        }
+    }
+    s_sel = s_items.empty() ? 0 : constrain(s_sel, 0, (int)s_items.size() - 1);
 }
 
-void draw();
-
-void enterSettings() {
-    s_homeSel    = s_sel;
-    s_inSettings = true;
-    s_sel        = 0;
-    s_scroll     = 0;
-    buildItems();
-    draw();
-}
-
-void leaveSettings() {
-    s_inSettings = false;
-    s_sel        = s_homeSel;
-    buildItems();
-    draw();
-}
-
+// ------------------------------------------------------------------ about ---
 void drawAbout() {
     auto &D = M5Cardputer.Display;
-    ui::screen("About");
+    drawFrame("About");
     int n = s_aboutRows.size();
     s_aboutScroll = constrain(s_aboutScroll, 0, max(0, n - kRows));
     D.setFont(&fonts::Font2);
     for (int r = 0; r < kRows; r++) {
         int i = s_aboutScroll + r;
         if (i >= n) break;
-        int y = 22 + r * kRowH;
-        D.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
-        D.drawString(s_aboutRows[i].first, 6, y + 2);
-        D.setTextColor(TFT_WHITE, TFT_BLACK);
+        int y = kListY + r * kRowH;
+        D.setTextDatum(top_left);
+        D.setTextColor(kTheme.footer, kTheme.bg);
+        D.drawString(s_aboutRows[i].first, 8, y + 2);
+        D.setTextColor(kTheme.text, kTheme.bg);
         D.setTextDatum(top_right);
         D.drawString(s_aboutRows[i].second, D.width() - 6, y + 2);
-        D.setTextDatum(top_left);
     }
-    ui::footer(n > kRows ? ";/. scroll   other key: back" : "Any key: back");
+    D.setTextDatum(top_left);
+    drawFooter(n > kRows ? ";/. scroll   other key: back" : "Any key: back");
 }
 
 void openAbout() {
@@ -332,56 +590,74 @@ void openAbout() {
     s_aboutRows.push_back({"Firmware", FW_VERSION_NAME});
     String bundle = app_sync::installedName();
     s_aboutRows.push_back({"App bundle", bundle.length() ? bundle : String("-")});
-    for (auto &it : s_apps) {
-        String v = app_sync::appVersion(it.folder);
-        s_aboutRows.push_back({it.title, v.length() ? v : String("-")});
+    for (auto &a : s_apps) {
+        String v = app_sync::appVersion(a.folder);
+        s_aboutRows.push_back({a.title, v.length() ? v : String("-")});
     }
-    s_about       = true;
+    s_screen      = Screen::About;
     s_aboutScroll = 0;
     drawAbout();
 }
 
+// --------------------------------------------------------------- screens ---
 void draw() {
-    auto &D = M5Cardputer.Display;
-    String apps = app_sync::installedName();
-    if (s_inSettings)
-        ui::screen("Settings");
-    else
-        ui::screen("Apps fw " + version_name::shortName(FW_VERSION_NAME) +
-                   (apps.length() ? " apps " + version_name::shortName(apps) : String("")));
-    drawBattery();
-    drawWifi();
-    if (s_sel < s_scroll) s_scroll = s_sel;
-    if (s_sel >= s_scroll + kRows) s_scroll = s_sel - kRows + 1;
-    D.setFont(&fonts::Font2);
-    for (int r = 0; r < kRows; r++) {
-        int i = s_scroll + r;
-        if (i >= (int)s_items.size()) break;
-        int y         = 22 + r * kRowH;
-        bool selected = i == s_sel;
-        bool system   = s_items[i].kind != Kind::App;
-        uint16_t bg   = selected ? TFT_DARKCYAN : TFT_BLACK;
-        uint16_t fg   = system ? TFT_LIGHTGREY : TFT_WHITE;
-        D.fillRect(0, y, D.width(), kRowH, bg);
-        D.setTextColor(fg, bg);
-        D.drawString((system ? "* " : "> ") + s_items[i].title, 6, y + 2);
+    switch (s_screen) {
+        case Screen::Grid: drawGrid(); break;
+        case Screen::List:
+        case Screen::Search: drawList(); break;
+        case Screen::About: drawAbout(); break;
     }
-    ui::footer(s_inSettings ? ";/. move   Enter open   Del back" : ";/. move   Enter open");
+}
+
+void toGrid() {
+    s_screen   = Screen::Grid;
+    s_query    = "";
+    s_listTile = -1;
+    draw();
+}
+
+void openTile(int i) {
+    s_tileSel     = i;
+    const Tile &t = s_tiles[i];
+    if (t.kind == TileKind::RetrySd) {
+        scan();
+        draw();
+        return;
+    }
+    s_screen    = Screen::List;
+    s_listTile  = i;
+    s_listTitle = t.title;
+    s_sel       = 0;
+    s_scroll    = 0;
+    buildList();
+    draw();
+}
+
+void startSearch(char c) {
+    s_screen   = Screen::Search;
+    s_listTile = -1;
+    s_query    = String(c);
+    s_sel      = 0;
+    s_scroll   = 0;
+    buildList();
+    draw();
 }
 
 void open(const Item &item) {
     switch (item.kind) {
         case Kind::App: {
+            home::pushRecent(s_recent, item.folder.c_str());
+            saveList(kRecentFile, s_recent);
             memory_policy::Network need = readNetwork(item.folder);
             net_policy::beforeApp(need);
             device_log::setActivity(("app:" + item.folder).c_str(),
-                                 app_sync::appVersion(item.folder).c_str());
+                                    app_sync::appVersion(item.folder).c_str());
             lua_host::run(item.folder, need);
             ui::begin();  // apps may change fonts and colors
             net_policy::afterApp();
             break;
         }
-        case Kind::Settings: enterSettings(); return;
+        case Kind::Settings: break;
         case Kind::CheckUpdates:
             device_log::setActivity("update");
             updater::checkNow(true);
@@ -420,8 +696,101 @@ void open(const Item &item) {
         }
     }
     device_log::setActivity("launcher");
-    scan();
+    scan();  // an app or a sync may have changed the apps
+    if (s_listTile >= (int)s_tiles.size()) s_listTile = -1;
+    if (s_screen != Screen::Search && s_listTile < 0) s_screen = Screen::Grid;
+    if (s_screen != Screen::Grid) buildList();
     draw();
+}
+
+// The first character typed this key press, or 0.
+char typedChar(const Keyboard_Class::KeysState &ks) {
+    return ks.word.empty() ? 0 : ks.word[0];
+}
+
+bool backKey(const Keyboard_Class::KeysState &ks) {
+    auto &kb = M5Cardputer.Keyboard;
+    return ks.del || ks.backspace || ui::isEscape(ks) || kb.isKeyPressed('`');
+}
+
+void gridKeys(const Keyboard_Class::KeysState &ks) {
+    auto &kb = M5Cardputer.Keyboard;
+    int n    = s_tiles.size();
+    char c   = typedChar(ks);
+    if (ks.alt) {
+        char l = (char)tolower(c);
+        for (int i = 0; i < n; i++) {
+            if (l && s_tiles[i].key == l) {
+                s_altShown = false;
+                openTile(i);
+                return;
+            }
+        }
+        return;
+    }
+    int before = s_tileSel;
+    if (ks.up || kb.isKeyPressed(';')) s_tileSel = home::move(s_tileSel, n, home::Dir::Up);
+    else if (ks.down || kb.isKeyPressed('.')) s_tileSel = home::move(s_tileSel, n, home::Dir::Down);
+    else if (ks.left || kb.isKeyPressed(',')) s_tileSel = home::move(s_tileSel, n, home::Dir::Left);
+    else if (ks.right || kb.isKeyPressed('/')) s_tileSel = home::move(s_tileSel, n, home::Dir::Right);
+    else if (ks.enter) openTile(s_tileSel);
+    else if (!ks.fn && !ks.ctrl && !ks.opt && home::startsSearch(c)) startSearch(c);
+    if (s_screen == Screen::Grid && s_tileSel != before) drawGrid();
+}
+
+void listKeys(const Keyboard_Class::KeysState &ks) {
+    auto &kb = M5Cardputer.Keyboard;
+    int n    = s_items.size();
+    bool search = s_screen == Screen::Search;
+    char c      = typedChar(ks);
+    if (ks.up || kb.isKeyPressed(';')) {
+        if (n) s_sel = (s_sel + n - 1) % n;
+        draw();
+    } else if (ks.down || kb.isKeyPressed('.')) {
+        if (n) s_sel = (s_sel + 1) % n;
+        draw();
+    } else if (ks.enter) {
+        if (n) open(s_items[s_sel]);
+    } else if (ks.tab) {
+        if (n && s_items[s_sel].kind == Kind::App) {
+            home::toggle(s_favorites, s_items[s_sel].folder.c_str());
+            saveList(kFavoritesFile, s_favorites);
+            buildList();  // the Favorites list itself changes
+            draw();
+        }
+    } else if (search && (ks.del || ks.backspace)) {
+        s_query.remove(s_query.length() - 1);
+        if (!s_query.length()) {
+            toGrid();
+            return;
+        }
+        s_sel = 0;
+        buildList();
+        draw();
+    } else if (backKey(ks)) {
+        toGrid();
+    } else if (search && !ks.fn && !ks.ctrl && !ks.alt && !ks.opt &&
+               home::typesInSearch(c, s_query.length())) {
+        s_query += c;
+        s_sel = 0;
+        buildList();
+        draw();
+    }
+}
+
+void aboutKeys(const Keyboard_Class::KeysState &ks) {
+    auto &kb      = M5Cardputer.Keyboard;
+    int maxScroll = max(0, (int)s_aboutRows.size() - kRows);
+    if (ks.up || kb.isKeyPressed(';')) {
+        if (s_aboutScroll > 0) s_aboutScroll--;
+        drawAbout();
+    } else if (ks.down || kb.isKeyPressed('.')) {
+        if (s_aboutScroll < maxScroll) s_aboutScroll++;
+        drawAbout();
+    } else {
+        s_screen = Screen::List;  // back to Settings
+        draw();
+    }
 }
 
 }  // namespace
@@ -436,8 +805,9 @@ void app_setup() {
 }
 
 void app_redraw() {
-    s_about = false;
+    if (s_screen == Screen::About) s_screen = Screen::List;
     scan();  // an app sync may have added apps
+    if (s_screen != Screen::Grid) buildList();
     draw();
 }
 
@@ -447,53 +817,25 @@ void app_loop() {
     }
     if (net_policy::tick() || net_policy::state() != s_wifiDrawn) drawWifi();
     if (file_sync::tick() || low_battery::takeRedraw()) {  // drawn over by a sync or the warning
-        s_about = false;
         draw();
         return;
     }
     auto &kb = M5Cardputer.Keyboard;
-    if (!(sys_input::keysForApp() && kb.isChange() && kb.isPressed())) {
+    if (!(sys_input::keysForApp() && kb.isChange())) {
         delay(5);
         return;
     }
     auto ks = kb.keysState();
-    if (s_about) {
-        int maxScroll = max(0, (int)s_aboutRows.size() - kRows);
-        if (ks.up || kb.isKeyPressed(';')) {
-            if (s_aboutScroll > 0) s_aboutScroll--;
-            drawAbout();
-        } else if (ks.down || kb.isKeyPressed('.')) {
-            if (s_aboutScroll < maxScroll) s_aboutScroll++;
-            drawAbout();
-        } else {
-            s_about = false;
-            draw();
-        }
-        return;
+    // Holding Alt on the grid shows each tile's letter; letting go hides them.
+    if (s_screen == Screen::Grid && ks.alt != s_altShown) {
+        s_altShown = ks.alt;
+        drawGrid();
     }
-    int n = s_items.size();
-    if (ks.up || kb.isKeyPressed(';')) {
-        s_sel = (s_sel + n - 1) % n;
-        draw();
-    } else if (ks.down || kb.isKeyPressed('.')) {
-        s_sel = (s_sel + 1) % n;
-        draw();
-    } else if (ks.enter) {
-        open(s_items[s_sel]);
-    } else if (s_inSettings && (ks.del || ui::isEscape(ks) || kb.isKeyPressed('`'))) {
-        leaveSettings();
-    } else if (kb.isKeyPressed('u')) {
-        device_log::setActivity("update");
-        updater::checkNow(true);
-        device_log::setActivity("launcher");
-        draw();
-    } else if (kb.isKeyPressed('b')) {
-        s_battShowVolts = !s_battShowVolts;
-        drawBattery();
-    } else if (kb.isKeyPressed('w')) {
-        device_log::setActivity("wifi setup");
-        wifi_setup::settings();
-        device_log::setActivity("launcher");
-        draw();
+    if (!kb.isPressed()) return;
+    switch (s_screen) {
+        case Screen::Grid: gridKeys(ks); break;
+        case Screen::List:
+        case Screen::Search: listKeys(ks); break;
+        case Screen::About: aboutKeys(ks); break;
     }
 }
