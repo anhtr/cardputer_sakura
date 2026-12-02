@@ -194,5 +194,39 @@ class LoadStep(unittest.TestCase):
         self.assertEqual(self.rows[240][4], 2)
 
 
+FLAT_PROGRAM = r"""
+#include <math.h>
+#include <stdio.h>
+#include "battery_detect.h"
+int main() {
+    battery::Detector d;
+    unsigned now = 0;
+    for (int m = 0; m < 60; m++) {
+        for (int i = 0; i < 6000; i++, now += 10) d.read(now, 4155);
+        printf("%d %d %.2f\n", m, signbit(d.drainPctH) ? 1 : 0, d.drainPctH);
+    }
+}
+"""
+
+
+@unittest.skipUnless(CXX, "no C++ compiler")
+class FullOnUsb(unittest.TestCase):
+    """A full battery held up by USB reads flat (boot 18 on 2026-12-02). The
+    fit's slope is then 0, and its negation must not be logged as -0.00."""
+
+    def test_flat_drain_is_plus_zero(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src, exe = os.path.join(tmp, "t.cpp"), os.path.join(tmp, "t")
+            with open(src, "w") as f:
+                f.write(FLAT_PROGRAM)
+            subprocess.run([CXX, "-std=c++11", "-O2", "-I",
+                            os.path.join(ROOT, "firmware", "src", "app"), src, "-o", exe], check=True)
+            out = subprocess.run([exe], check=True, capture_output=True, text=True).stdout
+        known = [line.split() for line in out.splitlines() if not line.endswith("-1.00")]
+        self.assertTrue(known, "drain never known")
+        for m, negative, text in known:
+            self.assertEqual((negative, text), ("0", "0.00"), "minute %s" % m)
+
+
 if __name__ == "__main__":
     unittest.main()

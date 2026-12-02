@@ -19,6 +19,7 @@
 #include "../system/boot_guard.h"
 #include "../system/config.h"
 #include "../system/storage.h"
+#include "led_log.h"
 #include "lua_host.h"
 
 extern "C" {
@@ -243,18 +244,15 @@ int l_stop(lua_State *L) {
 constexpr uint8_t kLedBrightness = 64;  // each app starts here (M5Unified's default is 63)
 
 // What the app last asked for, to log the LED going on and off in the event
-// log (ADR 0027). Only on/off: apps may change the color every frame.
+// log (ADR 0027). Only on/off: apps may change the color every frame. `led_off`
+// waits until the LED has stayed dark 1 s (ADR 0030), so a blinking LED is
+// one `led_on` row, not two rows a second.
 uint8_t s_ledR = 0, s_ledG = 0, s_ledB = 0, s_ledLevel = kLedBrightness;
-bool s_ledLit  = false;
+LedLog s_ledLog;
 
 void ledLogChange() {
     bool lit = (s_ledR || s_ledG || s_ledB) && s_ledLevel;
-    if (lit == s_ledLit) return;
-    s_ledLit = lit;
-    if (!lit) {
-        events::log("led_off");
-        return;
-    }
+    if (!s_ledLog.changed(millis(), lit)) return;
     char d[20];  // the color and brightness it came on with
     snprintf(d, sizeof(d), "#%02x%02x%02x %u", s_ledR, s_ledG, s_ledB, (unsigned)s_ledLevel);
     events::log("led_on", d);
@@ -265,7 +263,7 @@ void ledTouch() {
     s_ledUsed  = true;
     s_ledR = s_ledG = s_ledB = 0;
     s_ledLevel = kLedBrightness;
-    s_ledLit   = false;
+    s_ledLog   = LedLog();
     screen_off::setBrightness(255);  // while off, kept for when it comes back on
     delay(5);                        // the new duty starts with the next PWM period
     M5.Led.setBrightness(kLedBrightness);
@@ -621,6 +619,10 @@ void registerAll(lua_State *L) {
     newLib(L, "os", os);
 }
 
+void tick() {
+    if (s_ledLog.due(millis())) events::log("led_off");
+}
+
 bool repaint() {
     if (!s_canvas) return false;
     s_canvas->pushSprite(0, 0);
@@ -637,8 +639,7 @@ void cleanup() {
     if (s_ledUsed) {  // off, and back to the default for the next app
         M5.Led.setAllColor(0, 0, 0);
         M5.Led.setBrightness(kLedBrightness);
-        if (s_ledLit) events::log("led_off");  // turned off as the app exits
-        s_ledLit  = false;
+        if (s_ledLog.flush()) events::log("led_off");  // turned off as the app exits
         s_ledUsed = false;
     }
     screen_off::setBrightness(s_brightness);

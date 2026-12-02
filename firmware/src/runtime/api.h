@@ -20,6 +20,10 @@ int httpGet(const String &url, size_t max, String &body, bool &overflow);
 // Frees anything an app left behind (screen buffer, sound). Called on exit.
 void cleanup();
 
+// Once a loop (from sys_input::tick): writes event log rows that wait for
+// something to settle, such as `led_off` (ADR 0030).
+void tick();
+
 // Puts the running app's frame back on the screen after the system drew over
 // it (the low-battery warning), if the app draws to a buffer
 // (screen.buffered(true)). Returns false if there is none to put back.
