@@ -58,7 +58,7 @@ From then on you never need the cable again.
 | Any letter or digit | Search the apps by name (on the home screen) |
 | **Alt + letter** | Open a tile; hold Alt to see each tile's letter |
 | Tab | Add or remove the selected app from Favorites |
-| Del or **Fn + `** | Back to the home screen (in search, Del erases a letter) |
+| **Esc** (Fn + `, or ` alone) | Back to the home screen, also from search (Del erases a letter there) |
 | **Fn + `** | Leave the running app |
 | **G0** (one click) | Screen off; the app keeps running but gets no keys. Any key or G0 turns it back on (after 1 s); presses in the first second after that are ignored |
 | Any key during the countdown | Postpone a firmware update |

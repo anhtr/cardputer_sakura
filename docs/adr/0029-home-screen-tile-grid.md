@@ -25,17 +25,21 @@ color themes and seven ways to show the selection.
   (20 px) and footer (18 px) keep today's height; the title bar stays empty
   on the grid, and shows the tile's name once one is opened.
 - **Tiles:** Favorites, All apps, Settings on top, then one tile per
-  category in the order of `tools/app_categories.txt`. Categories with no
-  apps are shown dimmed, not hidden, so the grid never shifts. A "Retry SD"
+  category, in the owner's order: Hardware, Tools, Dev, Games, Media,
+  Other. Categories with no apps are shown dimmed, not hidden, so the grid
+  never shifts. A "Retry SD"
   tile appears only when there is no card. 12 tiles (4 rows) is the limit
   that still reads well; with 9 today, 13 is not expected, and needs another
   layout if it ever comes.
 - **Labels:** the full name in the 16 px built-in font (Font2) at 1x, centered.
-- **Look:** black and yellow; the selected tile or row is an inverted cell,
-  filled yellow with black text, for the most contrast. The colors are one
-  table (`kTheme` in `app.cpp`); letting the user choose is issue #42.
+- **Look:** black and golden yellow (255,194,0); the selected tile or row is
+  an inverted cell, filled yellow with black text, for the most contrast.
+  The colors are one table (`kTheme` in `app.cpp`); letting the user choose
+  is issue #42.
 - **Keys:** `;` `.` `,` `/` move (Fn arrows too). Enter opens a tile's list;
-  Del or Fn + `` ` `` goes back. Any letter or digit starts a search of app
+  Esc (Fn + `` ` ``, or `` ` `` alone) goes back, from search too; Del only
+  erases a letter of the search. The footer shows only what isn't obvious
+  ("type to search", "Tab favorite   Esc back"). Any letter or digit starts a search of app
   names (anywhere in the name, ignoring case). Holding Alt shows each tile's
   letter in its top right corner, in light grey like the Alt key's legend;
   Alt + that letter opens the tile. The letter is the first one of the
@@ -49,7 +53,7 @@ color themes and seven ways to show the selection.
   Updates and Wi-Fi are in Settings; the battery voltage readout (`b`,
   ADR 0013) is dropped.
 - **Wi-Fi icon:** the usual fan (a dot and three arcs), right next to the
-  battery. White when connected, grey when off, white dot with grey arcs
+  battery, 6 px apart. White when connected, grey when off, white dot with grey arcs
   while connecting.
 - The grid moves, the letter choice, search matching and the recent list are
   plain C++ in `firmware/src/app/home_logic.h`, tested on a computer by

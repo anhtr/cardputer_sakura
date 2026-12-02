@@ -37,7 +37,7 @@
 namespace {
 
 // ------------------------------------------------------------------ theme ---
-// Black and yellow, the selected tile or row filled in yellow with black
+// Black and golden yellow, the selected tile or row filled in yellow with black
 // text. One table so a theme setting can swap it later (see the issue linked
 // from ADR 0029).
 struct Theme {
@@ -50,7 +50,7 @@ constexpr Theme kTheme = {
     0x3186,     // barLine: (48,48,48)
     TFT_WHITE,  // text
     0x6B6D,     // dim: (110,110,110), empty categories
-    0xFEA0,     // accent: (255,212,0) yellow
+    0xFE00,     // accent: (255,194,0) golden yellow
     TFT_BLACK,  // accentText
     0x3186,     // line: grid lines
     0x8410,     // footer: (130,130,130)
@@ -88,13 +88,13 @@ struct Tile {
     bool empty;       // a category with no apps: drawn dim
 };
 
-// The categories in tools/app_categories.txt, in tile order.
+// The categories in tools/app_categories.txt, in the owner's tile order.
 struct CategoryName {
     const char *id, *title;
 };
 constexpr CategoryName kCategories[] = {
-    {"games", "Games"}, {"tools", "Tools"}, {"media", "Media"},
-    {"hardware", "Hardware"}, {"dev", "Dev"}, {"other", "Other"},
+    {"hardware", "Hardware"}, {"tools", "Tools"}, {"dev", "Dev"},
+    {"games", "Games"}, {"media", "Media"}, {"other", "Other"},
 };
 
 enum class Screen { Grid, List, Search, About };
@@ -216,7 +216,7 @@ void drawBattery() {
 //   white: connected   white dot, grey arcs: connecting   grey: off
 // (net_policy.h decides when Wi-Fi is on.)
 constexpr int kWifiW = 17;
-constexpr int kWifiX = kBattX - 3 - kWifiW;
+constexpr int kWifiX = kBattX - 6 - kWifiW;
 net_policy::State s_wifiDrawn = net_policy::State::Off;
 
 void drawWifi() {
@@ -463,7 +463,7 @@ void drawGrid() {
     for (int r = 1; r <= rows; r++) D.drawFastHLine(0, cellY(r) - 1, W, kTheme.line);
     D.setTextDatum(top_left);
     if (s_altShown) drawFooter("Alt + letter: open", kTheme.altHint);
-    else drawFooter("type to search     Enter open");
+    else drawFooter("type to search");
 }
 
 // ------------------------------------------------------------------- list ---
@@ -506,9 +506,8 @@ void drawList() {
     }
     bool apps = std::any_of(s_items.begin(), s_items.end(),
                             [](const Item &it) { return it.kind == Kind::App; });
-    if (s_screen == Screen::Search) drawFooter("Enter open   Tab fav   Del erase");
-    else if (apps) drawFooter("Enter open   Tab fav   Del back");
-    else drawFooter(";/. move   Enter open   Del back");
+    if (apps || s_screen == Screen::Search) drawFooter("Tab favorite   Esc back");
+    else drawFooter(";/. move   Esc back");
 }
 
 void addApp(const AppInfo &a) { s_items.push_back({Kind::App, a.title, a.folder}); }
@@ -708,9 +707,10 @@ char typedChar(const Keyboard_Class::KeysState &ks) {
     return ks.word.empty() ? 0 : ks.word[0];
 }
 
+// Esc: Fn + ` (the key's Esc legend), or ` alone. Del only erases in search.
 bool backKey(const Keyboard_Class::KeysState &ks) {
     auto &kb = M5Cardputer.Keyboard;
-    return ks.del || ks.backspace || ui::isEscape(ks) || kb.isKeyPressed('`');
+    return ui::isEscape(ks) || kb.isKeyPressed('`');
 }
 
 void gridKeys(const Keyboard_Class::KeysState &ks) {
