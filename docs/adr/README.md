@@ -26,11 +26,13 @@ add a new record and mark the old one "Superseded by ADR-NNNN".
 | [0018](0018-wifi-networks-on-the-sd-card.md) | Saved Wi-Fi networks in `/files_sakura/configs/wifi.json` (plain text, many networks); no Wi-Fi needed at boot | Accepted (amended by 0019) |
 | [0019](0019-device-passphrase.md) | A device passphrase encrypts secrets on the SD card; key kept in flash, salt and check on the card | Accepted |
 | [0020](0020-memory-report-and-heap-log.md) | Memory report on request (steps, memtest at each network level); heap columns in the battery log | Accepted |
-| [0021](0021-hardware-event-log.md) | Hardware event log: real events only (screen, Wi-Fi, USB host, clock, app start/exit), its own file and switch | Accepted |
-| [0022](0022-device-log-and-app-low-point.md) | Battery log renamed to the device log (own module, `logs/device/`); heap low point per app as an `app_exit` event | Accepted |
+| [0021](0021-hardware-event-log.md) | Hardware event log: real events only (screen, Wi-Fi, USB host, clock, app start/exit), its own file and switch | Accepted (amended by 0027) |
+| [0022](0022-device-log-and-app-low-point.md) | Battery log renamed to the device log (own module, `logs/device/`); heap low point per app as an `app_exit` event | Accepted (amended by 0027) |
 | [0023](0023-rgb-led-app-api.md) | RGB LED for apps (`led.set`, `led.brightness`): borrowed while the app runs, off on exit; backlight held at full while in use (shared power pin) | Accepted, partly superseded by 0024 |
 | [0024](0024-app-may-dim-backlight-with-led.md) | Apps may dim the backlight with `screen.brightness()` while using the LED (it then flickers) | Accepted |
 | [0025](0025-sync-files-to-a-github-repo.md) | Sync `/files_sakura` to a GitHub repo set on the device (per-device folder, encrypted secrets only, growing files re-uploaded whole) | Accepted |
+| [0026](0026-low-battery-power-off.md) | Warn at 3.35 V, turn off (deep sleep) at 3.30 V to protect the battery | Accepted |
+| [0027](0027-backlight-column-and-led-events.md) | `backlight_avg` column in the device log; `led_on`/`led_off` in the event log | Accepted |
 
 ## Writing a new one
 

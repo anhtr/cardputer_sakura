@@ -15,6 +15,7 @@
 #include "clock_sync.h"
 #include "events.h"
 #include "file_sync.h"
+#include "low_battery.h"
 #include "memreport.h"
 #include "net_policy.h"
 #include "sys_input.h"
@@ -445,7 +446,7 @@ void app_loop() {
         drawBattery();
     }
     if (net_policy::tick() || net_policy::state() != s_wifiDrawn) drawWifi();
-    if (file_sync::tick()) {  // an automatic sync ran (with its own screen)
+    if (file_sync::tick() || low_battery::takeRedraw()) {  // drawn over by a sync or the warning
         s_about = false;
         draw();
         return;

@@ -38,4 +38,8 @@ void clearAllowedKeys();
 void setBrightness(uint8_t level);
 uint8_t brightness();
 
+// The level the backlight is lit at right now: 0 while the screen is off.
+// Safe to call from any task (the device log reads it every 10 ms).
+uint8_t litLevel();
+
 }  // namespace screen_off

@@ -10,6 +10,7 @@
 #include <esp_heap_caps.h>
 
 #include "../app/battery.h"
+#include "../app/events.h"
 #include "../app/sakura_files.h"
 #include "../app/screen_off.h"
 #include "../app/screen_off_logic.h"
@@ -241,9 +242,30 @@ int l_stop(lua_State *L) {
 
 constexpr uint8_t kLedBrightness = 64;  // each app starts here (M5Unified's default is 63)
 
+// What the app last asked for, to log the LED going on and off in the event
+// log (ADR 0027). Only on/off: apps may change the color every frame.
+uint8_t s_ledR = 0, s_ledG = 0, s_ledB = 0, s_ledLevel = kLedBrightness;
+bool s_ledLit  = false;
+
+void ledLogChange() {
+    bool lit = (s_ledR || s_ledG || s_ledB) && s_ledLevel;
+    if (lit == s_ledLit) return;
+    s_ledLit = lit;
+    if (!lit) {
+        events::log("led_off");
+        return;
+    }
+    char d[20];  // the color and brightness it came on with
+    snprintf(d, sizeof(d), "#%02x%02x%02x %u", s_ledR, s_ledG, s_ledB, (unsigned)s_ledLevel);
+    events::log("led_on", d);
+}
+
 void ledTouch() {
     if (s_ledUsed) return;
-    s_ledUsed = true;
+    s_ledUsed  = true;
+    s_ledR = s_ledG = s_ledB = 0;
+    s_ledLevel = kLedBrightness;
+    s_ledLit   = false;
     screen_off::setBrightness(255);  // while off, kept for when it comes back on
     delay(5);                        // the new duty starts with the next PWM period
     M5.Led.setBrightness(kLedBrightness);
@@ -256,6 +278,8 @@ int l_ledSet(lua_State *L) {
     int b = constrain((int)luaL_checkinteger(L, 3), 0, 255);
     ledTouch();
     M5.Led.setAllColor((uint8_t)r, (uint8_t)g, (uint8_t)b);
+    s_ledR = r, s_ledG = g, s_ledB = b;
+    ledLogChange();
     return 0;
 }
 
@@ -264,6 +288,8 @@ int l_ledBrightness(lua_State *L) {
     int level = constrain((int)luaL_checkinteger(L, 1), 0, 255);
     ledTouch();
     M5.Led.setBrightness((uint8_t)level);
+    s_ledLevel = (uint8_t)level;
+    ledLogChange();
     return 0;
 }
 
@@ -605,6 +631,8 @@ void cleanup() {
     if (s_ledUsed) {  // off, and back to the default for the next app
         M5.Led.setAllColor(0, 0, 0);
         M5.Led.setBrightness(kLedBrightness);
+        if (s_ledLit) events::log("led_off");  // turned off as the app exits
+        s_ledLit  = false;
         s_ledUsed = false;
     }
     screen_off::setBrightness(s_brightness);

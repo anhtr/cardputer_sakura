@@ -1,6 +1,7 @@
 // Event log: one CSV row each time something happens to the hardware (screen
 // off/on, backlight level, Wi-Fi on/off/connect/disconnect, a USB host
-// appearing or going away, the clock being set, an app starting or exiting).
+// appearing or going away, the clock being set, an app starting or exiting,
+// the LED going on or off (ADR 0027), battery_low and power_off (ADR 0026)).
 // Only events the firmware sees happen, never states or guesses: charging is
 // not logged, because the Cardputer can only guess it from the voltage
 // (battery_detect.h). ADR 0021.

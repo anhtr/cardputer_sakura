@@ -86,6 +86,10 @@ function on_exit() end          -- when the app is closing
   "app froze". Do long work in small pieces across `on_frame` calls.
 - An app gets roughly **120 KB** of memory (it depends on what the system is using). Running out raises "not enough memory".
 - An error shows the message and line number on screen, then returns to the launcher.
+- When the battery runs low, a **warning** may cover the screen for a few
+  seconds (the app keeps running; redraw on the next frame if you only draw on
+  changes), and at 3.30 V the device **turns itself off** without calling
+  `on_exit`. Save as you go (ADR 0026).
 
 ## Keys
 
