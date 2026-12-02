@@ -185,8 +185,10 @@ void reset() {
     char d[settle_log::kTextMax];
     describeTiming(d, sizeof(d));
     if (s_timingLog.flush(d)) events::log("panel_timing", d);  // a change still settling
-    // The backlight goes back to M5GFX first: the panel's init sets it up too.
-    backlight_lab::restore();
+    // The backlight goes back to M5GFX, and its LEDC channel is let go: the
+    // panel's init sets the backlight up again and can't attach a pin that is
+    // still attached (it would leave the screen dark).
+    backlight_lab::releaseForInit();
     auto &disp = M5.Display;
     auto *p    = disp.getPanel();
     if (s_spiDefault) bus()->setClock(s_spiDefault);

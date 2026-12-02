@@ -238,6 +238,11 @@ void restore() {
     if (s_log.flush("default")) events::log("backlight_lab", "default");
 }
 
+void releaseForInit() {
+    restore();
+    detach();
+}
+
 void suspend() {
     if (s_suspended) return;
     // Also in Default mode (M5GFX's pin, left alone): a backlight.* call
