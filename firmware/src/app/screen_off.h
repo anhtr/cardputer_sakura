@@ -20,6 +20,9 @@ namespace screen_off {
 bool isOff();
 void enter();   // screen off
 void leave();   // screen on
+// Screen on for a system message (low battery): the first key press counts,
+// with no 1 s wait, since no key press woke it.
+void leaveForMessage();
 void toggle();
 
 // Once per loop, after M5Cardputer.update() (sys_input.cpp). Returns whether
@@ -37,5 +40,9 @@ void clearAllowedKeys();
 // Backlight level 0..255. Applied now if the screen is on, else on wake-up.
 void setBrightness(uint8_t level);
 uint8_t brightness();
+
+// The level the backlight is lit at right now: 0 while the screen is off.
+// Safe to call from any task (the device log reads it every 10 ms).
+uint8_t litLevel();
 
 }  // namespace screen_off

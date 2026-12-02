@@ -3,8 +3,9 @@
 // runner in lua_host.cpp, and the system screens (Wi-Fi setup, update prompts,
 // app error screen) through ui::pollKey().
 //
-// It runs screen-off mode, then the G0 bindings, and says whether the app or
-// the home screen may read the keyboard this loop.
+// It runs screen-off mode, then the G0 bindings, then the low-battery check
+// (low_battery.h), and says whether the app or the home screen may read the
+// keyboard this loop.
 #pragma once
 
 namespace sys_input {

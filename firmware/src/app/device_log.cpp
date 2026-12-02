@@ -12,6 +12,7 @@
 #include "event_format.h"
 #include "events.h"
 #include "memreport.h"
+#include "screen_off.h"
 #include "sakura_files.h"
 
 namespace device_log {
@@ -34,6 +35,8 @@ String s_path;  // this boot's file, once the first row is written
 struct Minute {
     bool usbHost     = false;       // a USB host (a computer) was seen
     uint32_t heapLow = UINT32_MAX;  // lowest free internal heap
+    uint32_t blSum   = 0;           // backlight level lit, summed over the samples
+    uint32_t blCount = 0;
 } s_min;
 
 // The running app's low point (only while an app runs and the event log is
@@ -72,8 +75,8 @@ const char *wireless() {
     return bt ? "bt" : "none";
 }
 
-void writeRow(const char *line, unsigned boot) {
-    if (!storage::mounted()) return;
+bool writeRow(const char *line, unsigned boot) {
+    if (!storage::mounted()) return false;
     if (!s_path.length()) {
         // First row of this boot: a new file, never one that exists.
         char date[16];
@@ -83,17 +86,19 @@ void writeRow(const char *line, unsigned boot) {
         if (!SD.exists(sakura_files::kDeviceLogs)) storage::makeDirs(sakura_files::kDeviceLogs);
         String path = sakura_files::freshName(base, ".csv");
         File f      = SD.open(path, FILE_WRITE);
-        if (!f) return;
+        if (!f) return false;
         f.print("boot,uptime_s,utc,avg_mv,min_mv,max_mv,bad_reads,pct,phase,drain_pct_h,"
                 "drain_level,charging,batt_off,usb_host,wireless,fw_version,activity,"
-                "app_version,heap_free,heap_min_minute,heap_min_boot,heap_largest\n");
+                "app_version,heap_free,heap_min_minute,heap_min_boot,heap_largest,backlight_avg\n");
         f.close();
         s_path = path;
     }
     File f = SD.open(s_path, FILE_APPEND);
-    if (!f) return;
-    f.print(line);
+    if (!f) return false;
+    size_t len = strlen(line);
+    bool ok    = f.print(line) == len;
     f.close();
+    return ok;
 }
 
 }  // namespace
@@ -175,6 +180,7 @@ void sample(uint32_t now) {
     uint32_t heap    = devOn || app ? heap_caps_get_free_size(MALLOC_CAP_INTERNAL) : 0;
     // Walks each region's free lists: only for an app's low point.
     uint32_t largest = app ? heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) : 0;
+    uint8_t litLevel = devOn ? screen_off::litLevel() : 0;
     bool checkUsb    = (int32_t)(now - s_usbNext) >= 0;
     bool usb         = checkUsb && usb_serial_jtag_is_connected();  // a host is sending frames
     lock();
@@ -184,6 +190,10 @@ void sample(uint32_t now) {
         if (largest < s_appLargestLow) s_appLargestLow = largest;
     }
     if (devOn && usb) s_min.usbHost = true;
+    if (devOn) {
+        s_min.blSum += litLevel;
+        s_min.blCount++;
+    }
     unlock();
     if (checkUsb) {
         s_usbNext = now + kUsbMs;
@@ -192,8 +202,8 @@ void sample(uint32_t now) {
     }
 }
 
-void writeMinute(const Battery &b) {
-    if (!s_lock) return;
+bool writeMinute(const Battery &b) {
+    if (!s_lock) return true;
     lock();
     Minute m = s_min;
     s_min    = Minute();
@@ -201,7 +211,7 @@ void writeMinute(const Battery &b) {
     memcpy(activity, s_activity, sizeof(activity));
     memcpy(appVersion, s_appVersion, sizeof(appVersion));
     unlock();
-    if (!s_logging) return;
+    if (!s_logging) return true;  // nothing to write
 
     unsigned boot = sakura_files::bootNumber();  // can read the SD card
     char utc[24], rate[12];
@@ -211,14 +221,16 @@ void writeMinute(const Battery &b) {
     memreport::Quick q = memreport::quick();
     // Turned on in the minute's last 10 ms: no sample yet.
     if (m.heapLow == UINT32_MAX) m.heapLow = q.free;
+    // The backlight over the minute, 0..255 (0 while the screen is off).
+    unsigned backlight = m.blCount ? (m.blSum + m.blCount / 2) / m.blCount : screen_off::litLevel();
     char line[320];
     snprintf(line, sizeof(line),
-             "%u,%u,%s,%d,%d,%d,%d,%d,%s,%s,%d,%d,%d,%d,%s,%s,%s,%s,%u,%u,%u,%u\n",
+             "%u,%u,%s,%d,%d,%d,%d,%d,%s,%s,%d,%d,%d,%d,%s,%s,%s,%s,%u,%u,%u,%u,%u\n",
              boot, (unsigned)(millis() / 1000), utc, b.avgMv, b.minMv, b.maxMv, b.badReads,
              b.percent, b.phase, rate, b.drainLevel, b.charging ? 1 : 0, b.noBatt ? 1 : 0,
              m.usbHost ? 1 : 0, wireless(), FW_VERSION_NAME, activity, appVersion,
-             (unsigned)q.free, (unsigned)m.heapLow, (unsigned)q.minBoot, (unsigned)q.largest);
-    writeRow(line, boot);
+             (unsigned)q.free, (unsigned)m.heapLow, (unsigned)q.minBoot, (unsigned)q.largest, backlight);
+    return writeRow(line, boot);
 }
 
 }  // namespace device_log

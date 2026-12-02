@@ -18,6 +18,13 @@ namespace battery {
 void begin();
 bool running();
 
+// Writes the device log's row for the minute so far, and any queued events,
+// now instead of at the end of the minute, and waits until both are on the
+// card. False if a write failed (no card, a card error) or the task did not
+// answer within timeoutMs. For the low-battery power-off: when it returns
+// true nothing is lost and no SD card write is in progress.
+bool writeNow(uint32_t timeoutMs);
+
 struct State {
     float mv;          // smoothed voltage, 0 = no reading yet
     int percent;       // from a typical LiPo curve (a guide only)

@@ -22,7 +22,7 @@ class DeviceLogColumnsTest(unittest.TestCase):
         names = header.rstrip("\\n").split(",")
         fields = re.findall(r"%[-+ #0]*\d*(?:\.\d+)?[a-z]", row)
         self.assertEqual(len(names), len(fields), (names, fields))
-        for col in ("heap_free", "heap_min_minute", "heap_min_boot", "heap_largest"):
+        for col in ("heap_free", "heap_min_minute", "heap_min_boot", "heap_largest", "backlight_avg"):
             self.assertIn(col, names)
 
 
