@@ -4,6 +4,7 @@
 
 #include <atomic>
 
+#include "brightness_log.h"
 #include "events.h"
 #include "screen_off_logic.h"
 
@@ -23,6 +24,13 @@ bool s_g0Free   = true;
 // The backlight level actually lit (0 while off), for the device log, which
 // reads it from the battery task (litLevel()).
 std::atomic<uint8_t> s_lit{0};
+BrightnessLog s_brightnessLog;  // one `brightness` row per settled change
+
+void logBrightness(uint8_t level) {
+    char d[8];
+    snprintf(d, sizeof(d), "%u", (unsigned)level);
+    events::log("brightness", d);
+}
 
 void wake() {
     M5.Display.wakeup();                // panel on, backlight at the old level
@@ -47,6 +55,8 @@ bool isOff() { return s_logic.isOff(); }
 
 void enter() {
     if (s_logic.isOff()) return;
+    uint8_t pending;
+    if (s_brightnessLog.flush(pending)) logBrightness(pending);  // before screen_off
     s_level = M5.Display.getBrightness();
     M5.Display.sleep();  // backlight 0, then panel sleep-in
     s_lit = 0;
@@ -82,6 +92,8 @@ bool tick() {
     // Also catches a level set before this module saw it (M5.begin at boot).
     s_lit = s_logic.isOff() ? 0 : M5.Display.getBrightness();
     s_g0Free = o.g0Free;
+    uint8_t level;
+    if (s_brightnessLog.due(in.now, level)) logBrightness(level);
     return o.keysForApp;
 }
 
@@ -99,12 +111,12 @@ void clearAllowedKeys() { s_allowed.clear(); }
 void setBrightness(uint8_t level) {
     if (s_logic.isOff()) {
         s_level = level;  // the backlight is off: no change to log until screen_on
-    } else if (level != M5.Display.getBrightness()) {
+    } else {
+        uint8_t from = M5.Display.getBrightness();
+        if (level == from) return;
         M5.Display.setBrightness(level);
         s_lit = level;
-        char d[8];
-        snprintf(d, sizeof(d), "%u", (unsigned)level);
-        events::log("brightness", d);
+        s_brightnessLog.changed(millis(), from, level);  // logged once it settles (tick)
     }
 }
 
