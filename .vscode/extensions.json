@@ -1,0 +1,16 @@
+{
+  // See docs/DEV_SETUP.md. Open the repo from WSL (`code .`).
+  "recommendations": [
+    "ms-vscode-remote.remote-wsl",
+    "llvm-vs-code-extensions.vscode-clangd",
+    "sumneko.lua",
+    "ms-python.python",
+    "github.vscode-github-actions"
+  ],
+  // Its Upload button writes firmware.bin at 0x10000, over the launcher.
+  // Install local builds from the SD card instead (docs/DEV_SETUP.md).
+  "unwantedRecommendations": [
+    "platformio.platformio-ide",
+    "ms-vscode.cpptools"
+  ]
+}

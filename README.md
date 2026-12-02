@@ -131,4 +131,5 @@ tests/                    host tests
 
 Clone with `git clone --recursive` (or run `git submodule update --init
 --recursive`). Build the firmware with `pio run -d firmware`, the launcher with
-`launcher/build.sh`.
+`launcher/build.sh`. Setting up a machine, trying a local build on the device
+and reading the serial log: [docs/DEV_SETUP.md](docs/DEV_SETUP.md).
