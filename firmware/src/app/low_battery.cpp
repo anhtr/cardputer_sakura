@@ -62,9 +62,10 @@ void warn(float mv) {
     wifi_setup::off();
     M5.Led.setAllColor(0, 0, 0);
     M5.Display.sleep();  // backlight 0, panel asleep
-    // The battery task writes the event queue every 10 ms: let it write
-    // power_off and finish any SD card write before the chip stops.
-    delay(300);
+    // Deep sleep clears RAM: write the device log's partial minute and the
+    // queued events (power_off) first, and only sleep once no SD card write
+    // is in progress.
+    if (!battery::writeNow(2000)) delay(300);
     // Keep the backlight pin low while asleep (it would float otherwise).
     gpio_hold_en(kBacklightPin);
     gpio_deep_sleep_hold_en();

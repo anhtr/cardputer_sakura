@@ -33,8 +33,10 @@ path.
   it does not reach the app. Logged as `battery_low`.
 - **Power-off:** a 10 s "Battery empty" screen, then Wi-Fi off, LED off,
   panel asleep, backlight pin held low, and deep sleep with no wake-up
-  source. Logged as `power_off` first; the battery task gets 300 ms to write
-  it. Not while a fresh build is still proving itself (its first 20 s): the
+  source. Deep sleep clears RAM, so first the battery task writes the
+  device log's row for the minute so far and the queued events (`power_off`
+  among them), and says when both are on the card (`battery::writeNow()`, 2 s
+  at most); the chip sleeps only then, with no SD card write in progress. Not while a fresh build is still proving itself (its first 20 s): the
   boot guard would read it as a crash.
 - **Where:** `low_battery::tick()` from `sys_input::tick()`, the hook every
   loop already calls (home screen, apps, system screens), once a second.
@@ -48,9 +50,12 @@ path.
 - Turning the device back on without charging boots the launcher and Sakura,
   which turns off again a minute later. The launcher itself has no
   protection (it is upstream code; a patch would need USB to fix if wrong).
-- Risk accepted: an SD card write by the battery task could be cut by the
-  sleep despite the 300 ms wait. The writes are short, and a brownout, which
-  this replaces, cuts them at a random point anyway.
+- Nothing in RAM survives (Sakura keeps nothing in RTC memory); the SD
+  card and flash keep everything else. The device log's last row is a
+  partial minute (its `uptime_s` is not a multiple of 60).
+- Risk accepted: if the battery task does not answer within 2 s (a stalled
+  card), the device sleeps anyway after 300 ms more, and that write may be
+  cut. A brownout, which this replaces, cuts writes at a random point anyway.
 - The thresholds come from one discharge. They are constants in an
   unprotected header, to tune from more logs.
 

@@ -17,6 +17,10 @@ SemaphoreHandle_t s_lock = nullptr;
 TaskHandle_t s_task      = nullptr;
 Detector s_det;
 volatile int s_lastRaw = 0;
+// writeNow(): write the minute so far, then say it is done (the task's next
+// SD write would otherwise wait for the minute to end).
+volatile bool s_rowNow  = false;
+volatile bool s_rowDone = false;
 
 // One minute of readings for the device log.
 struct Minute {
@@ -45,7 +49,8 @@ void task(void *) {
         s_lastRaw    = raw;
         device_log::sample(now);  // heap, USB host
 
-        bool rowDue = (int32_t)(now - rowNext) >= 0;
+        bool rowNow = s_rowNow;
+        bool rowDue = rowNow || (int32_t)(now - rowNext) >= 0;
         device_log::Battery row{};
         lock();
         s_det.read(now, raw);
@@ -75,6 +80,10 @@ void task(void *) {
 
         if (rowDue) device_log::writeMinute(row);  // outside the lock: SD can be slow
         events::flush();                            // the event log's queue, also SD
+        if (rowNow) {
+            s_rowNow  = false;
+            s_rowDone = true;  // both written: no SD write in progress now
+        }
         vTaskDelayUntil(&wake, pdMS_TO_TICKS(kReadMs));
         if ((int32_t)(xTaskGetTickCount() - wake) > 0) wake = xTaskGetTickCount();
     }
@@ -98,6 +107,15 @@ void begin() {
 }
 
 bool running() { return s_task != nullptr; }
+
+bool writeNow(uint32_t timeoutMs) {
+    if (!s_task) return false;
+    s_rowDone = false;
+    s_rowNow  = true;
+    uint32_t start = millis();
+    while (!s_rowDone && millis() - start < timeoutMs) delay(5);
+    return s_rowDone;
+}
 
 State state() {
     State st{};
