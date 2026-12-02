@@ -31,7 +31,8 @@ full the whole time. This is the same kind of flood ADR 0028 fixed for
 
 ## Consequences
 
-- At most two rows per use of the LED, however it is animated.
+- Two rows per use of the LED (`led_on`, then `led_off`) for any pattern
+  whose dark moments are shorter than 1 s, such as blink and breathe.
 - A pattern that is dark for 1 s or more (a slow blink) still logs each
   cycle, at most one pair a second. No current app does that.
 - `led_off` times are 1 s late. The event log's times are already only as
