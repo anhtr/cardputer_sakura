@@ -48,6 +48,13 @@ bool active();  // this module owns the pin (not Mode::Default)
 // Back to M5GFX's PWM at the current level (0 while the screen is off).
 void restore();
 
+// Before M5GFX's backlight init runs again (a panel reset: Panel_Device::init
+// calls light()->init()): restore(), then let go of the LEDC channel. Arduino's
+// ledcAttach() refuses a pin that is still attached, and M5GFX's init has
+// already switched the pin to a plain low output by then, so without this
+// the backlight stays off.
+void releaseForInit();
+
 // Screen-off mode (screen_off.cpp): dark while off, the app's setting again
 // on wake-up.
 void suspend();

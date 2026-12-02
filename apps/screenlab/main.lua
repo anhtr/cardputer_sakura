@@ -8,7 +8,8 @@
 --
 -- The screen may go dark or unreadable during a test, so every setting has
 -- its own key and every key beeps:
---   Sliders: the number-row key goes up, the key below it goes down. Shift
+--   Sliders: the number-row key goes up, the key below it goes down, in
+--   screen order: 1..6 backlight, 7..9 panel, 0 and - the LED. Shift
 --   for fine steps; hold to repeat. Toggles: one key each. Del resets
 --   everything (also a hardware reset of the panel). Space switches between
 --   the Settings and Readings pages, Tab shows help, Enter writes a log row.
@@ -329,11 +330,11 @@ local SLIDER_KEYS = {
   ["4"] = { SL.floor, 1 }, r = { SL.floor, -1 },
   ["5"] = { SL.hpoint, 1 }, t = { SL.hpoint, -1 },
   ["6"] = { SL.fade, 1 }, y = { SL.fade, -1 },
-  ["7"] = { SL.rate, 1 }, u = { SL.rate, -1 },
-  ["8"] = { SL.led, 1 }, i = { SL.led, -1 },
-  ["9"] = { SL.color, 1 }, o = { SL.color, -1 },
-  ["0"] = { SL.spi, 1 }, p = { SL.spi, -1 },
-  ["-"] = { SL.porch, 1 }, ["["] = { SL.porch, -1 },
+  ["7"] = { SL.spi, 1 }, u = { SL.spi, -1 },
+  ["8"] = { SL.rate, 1 }, i = { SL.rate, -1 },
+  ["9"] = { SL.porch, 1 }, o = { SL.porch, -1 },
+  ["0"] = { SL.led, 1 }, p = { SL.led, -1 },
+  ["-"] = { SL.color, 1 }, ["["] = { SL.color, -1 },
 }
 
 local function doSlider(a, fine)
@@ -557,9 +558,9 @@ local function drawSettings()
       string.format("min %.1f%%", floorDuty() * 100 / f) },
     { C.bl, "5/t", "Phase", tostring(s.hpoint), SL.hpoint.frac(), s.hpoint ~= D.hpoint, "hpoint" },
     { C.bl, "6/y", "Fade", s.fadeMs .. "ms", SL.fade.frac(), s.fadeMs ~= D.fadeMs, "for s" },
-    { C.pn, "0/p", "SPI", fmtMhz(s.spiHz), SL.spi.frac(), s.spi ~= D.spi, spiNote },
-    { C.pn, "7/u", "Rate", RATE_HZ[s.rate + 1] .. "Hz", SL.rate.frac(), s.rate ~= D.rate, "rtna " .. s.rate },
-    { C.pn, "-/[", "Porch", s.porch .. "/" .. s.porch, SL.porch.frac(), s.porch ~= D.porch, "back/front" },
+    { C.pn, "7/u", "SPI", fmtMhz(s.spiHz), SL.spi.frac(), s.spi ~= D.spi, spiNote },
+    { C.pn, "8/i", "Rate", RATE_HZ[s.rate + 1] .. "Hz", SL.rate.frac(), s.rate ~= D.rate, "rtna " .. s.rate },
+    { C.pn, "9/o", "Porch", s.porch .. "/" .. s.porch, SL.porch.frac(), s.porch ~= D.porch, "back/front" },
   }
   for _, r in ipairs(list) do
     sliderRow(y, r[1], r[2], r[3], r[4], r[5], r[6], r[7])
@@ -567,10 +568,10 @@ local function drawSettings()
   end
   -- LED row
   screen.rect(0, y - 1, 2, 8, C.ld, true)
-  text(4, y, "8/i", C.yellow)
+  text(4, y, "0/p", C.yellow)
   text(26, y, "LED", C.lgrey)
   text(60, y, tostring(s.led), s.led ~= D.led and C.orange or C.white)
-  text(84, y, "9/o", C.yellow)
+  text(84, y, "-/[", C.yellow)
   local c = COLORS[s.color]
   text(108, y, c[1], s.color ~= D.color and C.orange or C.white)
   screen.rect(142, y, 9, 7, screen.rgb(c[2], c[3], c[4]), true)
@@ -672,9 +673,9 @@ local function drawHelp()
   text(2, y, "SLIDERS top=up  below=down", C.cyan)
   text(164, y, "Shift=fine", C.grey)
   y = y + 9
-  local pairs_ = { { "1q", "freq", "7u", "frame rate" }, { "2w", "bits", "0p", "SPI  80:L" },
-    { "3e", "duty", "-[", "porch" }, { "4r", "floor", "8i", "LED  >64:L" },
-    { "5t", "phase", "9o", "LED color" }, { "6y", "fade time", "", "" } }
+  local pairs_ = { { "1q", "freq", "7u", "SPI  80:L" }, { "2w", "bits", "8i", "frame rate" },
+    { "3e", "duty", "9o", "porch" }, { "4r", "floor", "0p", "LED  >64:L" },
+    { "5t", "phase", "-[", "LED color" }, { "6y", "fade time", "", "" } }
   for _, p in ipairs(pairs_) do
     text(2, y, p[1], C.yellow); text(20, y, p[2], C.white)
     if p[3] ~= "" then text(122, y, p[3], C.yellow); text(140, y, p[4], C.white) end
