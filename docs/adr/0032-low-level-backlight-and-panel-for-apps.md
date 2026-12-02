@@ -70,7 +70,9 @@ every setting on its own key with sound, and a reset key.
   reset key, Fn+` (exit restores everything), or a power cycle. The app
   keeps all its keys working with the screen off (`screen.off_keys`).
 - `backlight.fade()` installs the LEDC fade interrupt while the app runs;
-  `restore()` uninstalls it.
+  Arduino uninstalls it when `restore()` detaches the channel. Every detach
+  first stops any fade through the driver, so the interrupt never runs on a
+  freed fade service.
 - A panel reset takes about 0.2 s and loses the screen's contents; the
   home screen redraws after the app exits.
 - The scanline and status reads use the panel's read path, which nothing

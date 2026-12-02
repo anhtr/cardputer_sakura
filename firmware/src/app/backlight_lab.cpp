@@ -43,15 +43,20 @@ uint8_t attachedBits() {
 
 bool fading() { return s_fadeEnd && (int32_t)(millis() - s_fadeEnd) < 0; }
 
-// Ends a running fade where it is: s_duty becomes the duty it stopped at, so
-// anything that rewrites s_duty later (a refused change rolling back, resume)
-// doesn't jump to a target the fade never reached.
+// Ends a fade where it is: s_duty becomes the duty it stopped at, so anything
+// that rewrites s_duty later (a refused change rolling back, resume) doesn't
+// jump to a target the fade never reached.
+//
+// Always asks the driver, even when s_fadeEnd says the fade is over: the
+// hardware fade can run a little past the time asked (its steps round), and
+// detaching the channel with a fade still running frees the fade service
+// under its interrupt. ledc_fade_stop() on a finished fade just returns.
 void stopFade() {
     if (!s_fadeEnd) return;
     ledc_mode_t g;
     ledc_channel_t c;
-    if (fading() && channel(g, c)) {
-        ledc_fade_stop(g, c);
+    if (s_fadeInstalled && channel(g, c)) {
+        ledc_fade_stop(g, c);  // waits for the fade to really stop
         s_duty = ledc_get_duty(g, c);
     }
     s_fadeEnd = 0;
@@ -228,12 +233,8 @@ void restore() {
     describe(d, sizeof(d));
     if (s_log.flush(d)) events::log("backlight_lab", d);  // a change still settling
     stopFade();
-    if (s_fadeInstalled) {
-        ledc_fade_func_uninstall();
-        s_fadeInstalled = false;
-    }
     s_mode = Mode::Default;
-    defaultPin();
+    defaultPin();  // detaching the last channel uninstalls the fade service (Arduino)
     s_log.changed(millis());
     if (s_log.flush("default")) events::log("backlight_lab", "default");
 }
