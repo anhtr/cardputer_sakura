@@ -21,6 +21,7 @@ CXX = shutil.which("c++") or shutil.which("g++") or shutil.which("clang++")
 #   recent <max> <a,b,...> <folder> -> new list, comma separated
 #   toggle <a,b,...> <folder>       -> 1/0 then the new list
 #   search <char> <queryLen>        -> starts typesIn (two digits)
+#   pressed <held before> <held now> -> keys that just went down ('-' for none)
 PROGRAM = r"""
 #include <iostream>
 #include <sstream>
@@ -61,6 +62,13 @@ int main() {
             auto v = split(list == "-" ? "" : list, ',');
             bool on = toggle(v, folder);
             std::cout << on << " " << join(v) << "\n";
+        } else if (cmd == "pressed") {
+            std::string before, now; in >> before >> now;
+            if (before == "-") before.clear();
+            if (now == "-") now.clear();
+            auto v = newlyPressed(std::vector<char>(before.begin(), before.end()),
+                                  std::vector<char>(now.begin(), now.end()));
+            std::cout << (v.empty() ? std::string("-") : std::string(v.begin(), v.end())) << "\n";
         } else if (cmd == "search") {
             char c = rest[0]; size_t len = std::stoul(rest.substr(2));
             std::cout << startsSearch(c) << typesInSearch(c, len) << "\n";
@@ -122,6 +130,17 @@ class HomeLogicTest(unittest.TestCase):
         self.assertEqual(self.ask("search a 0", "search 7 0", "search ; 0",
                                   "search . 3", "search   0", "search   2"),
                          ["11", "11", "00", "00", "00", "01"])
+
+    def test_overlapping_presses_type_each_key_once(self):
+        # a down, b down, a up, b up: only "a" then "b", never "a" again.
+        self.assertEqual(self.ask("pressed - a", "pressed a ab", "pressed ab b", "pressed b -"),
+                         ["a", "b", "-", "-"])
+        # The device lists held keys in key-position order, not press order.
+        self.assertEqual(self.ask("pressed b ab"), ["a"])
+        # Shift pressed while a key is held changes its case, not a new press.
+        self.assertEqual(self.ask("pressed a A", "pressed - ab"), ["-", "ab"])
+        # The same key twice in a row (released in between) types twice.
+        self.assertEqual(self.ask("pressed - a", "pressed a -", "pressed - a"), ["a", "-", "a"])
 
     def test_recent_moves_to_front_without_duplicates(self):
         self.assertEqual(self.ask("recent 2 - notes", "recent 2 notes snake",

@@ -61,6 +61,28 @@ inline bool typesInSearch(char c, size_t queryLen) {
     return startsSearch(c) || (c == ' ' && queryLen > 0);
 }
 
+// The keys that went down since the last keyboard reading. The Cardputer
+// reports every printable key held down (in key-position order, not press
+// order), so with overlapping presses (a down, b down, a up) taking the first
+// held key would type "aab". Each key counts once, ignoring case (Shift held
+// later does not make it new).
+inline std::vector<char> newlyPressed(const std::vector<char> &before,
+                                      const std::vector<char> &now) {
+    std::vector<char> left = before, out;
+    for (char c : now) {
+        bool held = false;
+        for (size_t i = 0; i < left.size(); i++) {
+            if (tolower((unsigned char)left[i]) == tolower((unsigned char)c)) {
+                left.erase(left.begin() + i);
+                held = true;
+                break;
+            }
+        }
+        if (!held) out.push_back(c);
+    }
+    return out;
+}
+
 // Whether an app title matches the typed text: anywhere, ignoring case.
 inline bool matches(const std::string &title, const std::string &query) {
     if (query.empty()) return true;

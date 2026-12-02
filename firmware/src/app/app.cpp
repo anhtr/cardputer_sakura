@@ -632,15 +632,17 @@ void openTile(int i) {
     draw();
 }
 
-void startSearch(char c) {
+void startSearch(const String &query) {
     s_screen   = Screen::Search;
     s_listTile = -1;
-    s_query    = String(c);
+    s_query    = query;
     s_sel      = 0;
     s_scroll   = 0;
     buildList();
     draw();
 }
+
+void forgetKeys();
 
 void open(const Item &item) {
     switch (item.kind) {
@@ -695,6 +697,7 @@ void open(const Item &item) {
         }
     }
     device_log::setActivity("launcher");
+    forgetKeys();
     scan();  // an app or a sync may have changed the apps
     if (s_listTile >= (int)s_tiles.size()) s_listTile = -1;
     if (s_screen != Screen::Search && s_listTile < 0) s_screen = Screen::Grid;
@@ -702,22 +705,54 @@ void open(const Item &item) {
     draw();
 }
 
-// The first character typed this key press, or 0.
-char typedChar(const Keyboard_Class::KeysState &ks) {
-    return ks.word.empty() ? 0 : ks.word[0];
+// What happened on the keyboard since the last reading: keys that just went
+// down (a held key or a release is not a press), plus the modifiers held now.
+struct Keys {
+    std::vector<char> typed;  // printable keys that just went down
+    bool up = false, down = false, left = false, right = false;
+    bool enter = false, tab = false, del = false, esc = false;
+    bool alt = false, fn = false, ctrl = false, opt = false;  // held
+
+    bool hasChar(char c) const { return std::find(typed.begin(), typed.end(), c) != typed.end(); }
+    char first() const { return typed.empty() ? 0 : typed[0]; }
+    bool any() const {
+        return !typed.empty() || up || down || left || right || enter || tab || del || esc;
+    }
+};
+
+Keyboard_Class::KeysState s_lastKeys;  // the previous reading
+
+Keys readKeys(const Keyboard_Class::KeysState &ks) {
+    const auto &p = s_lastKeys;
+    Keys k;
+    k.typed = home::newlyPressed(p.word, ks.word);
+    k.up    = ks.up && !p.up;
+    k.down  = ks.down && !p.down;
+    k.left  = ks.left && !p.left;
+    k.right = ks.right && !p.right;
+    k.enter = ks.enter && !p.enter;
+    k.tab   = ks.tab && !p.tab;
+    k.del   = (ks.del || ks.backspace) && !(p.del || p.backspace);
+    k.esc   = ui::isEscape(ks) && !ui::isEscape(p);
+    k.alt   = ks.alt;
+    k.fn    = ks.fn;
+    k.ctrl  = ks.ctrl;
+    k.opt   = ks.opt;
+    s_lastKeys = ks;
+    return k;
 }
+
+// After a screen that read the keyboard itself (an app, Wi-Fi setup...):
+// whatever is still held then is not a new press here.
+void forgetKeys() { s_lastKeys = M5Cardputer.Keyboard.keysState(); }
 
 // Esc: Fn + ` (the key's Esc legend), or ` alone. Del only erases in search.
-bool backKey(const Keyboard_Class::KeysState &ks) {
-    auto &kb = M5Cardputer.Keyboard;
-    return ui::isEscape(ks) || kb.isKeyPressed('`');
-}
+bool backKey(const Keys &k) { return k.esc || k.hasChar('`'); }
 
-void gridKeys(const Keyboard_Class::KeysState &ks) {
-    auto &kb = M5Cardputer.Keyboard;
-    int n    = s_tiles.size();
-    char c   = typedChar(ks);
-    if (ks.alt) {
+void gridKeys(const Keys &k) {
+    int n  = s_tiles.size();
+    char c = k.first();
+    if (k.alt) {
         char l = (char)tolower(c);
         for (int i = 0; i < n; i++) {
             if (l && s_tiles[i].key == l) {
@@ -729,36 +764,39 @@ void gridKeys(const Keyboard_Class::KeysState &ks) {
         return;
     }
     int before = s_tileSel;
-    if (ks.up || kb.isKeyPressed(';')) s_tileSel = home::move(s_tileSel, n, home::Dir::Up);
-    else if (ks.down || kb.isKeyPressed('.')) s_tileSel = home::move(s_tileSel, n, home::Dir::Down);
-    else if (ks.left || kb.isKeyPressed(',')) s_tileSel = home::move(s_tileSel, n, home::Dir::Left);
-    else if (ks.right || kb.isKeyPressed('/')) s_tileSel = home::move(s_tileSel, n, home::Dir::Right);
-    else if (ks.enter) openTile(s_tileSel);
-    else if (!ks.fn && !ks.ctrl && !ks.opt && home::startsSearch(c)) startSearch(c);
+    if (k.up || k.hasChar(';')) s_tileSel = home::move(s_tileSel, n, home::Dir::Up);
+    else if (k.down || k.hasChar('.')) s_tileSel = home::move(s_tileSel, n, home::Dir::Down);
+    else if (k.left || k.hasChar(',')) s_tileSel = home::move(s_tileSel, n, home::Dir::Left);
+    else if (k.right || k.hasChar('/')) s_tileSel = home::move(s_tileSel, n, home::Dir::Right);
+    else if (k.enter) openTile(s_tileSel);
+    else if (!k.fn && !k.ctrl && !k.opt && home::startsSearch(c)) {
+        String q;
+        for (char t : k.typed)  // keys that went down together all count
+            if (home::typesInSearch(t, q.length())) q += t;
+        startSearch(q);
+    }
     if (s_screen == Screen::Grid && s_tileSel != before) drawGrid();
 }
 
-void listKeys(const Keyboard_Class::KeysState &ks) {
-    auto &kb = M5Cardputer.Keyboard;
-    int n    = s_items.size();
+void listKeys(const Keys &k) {
+    int n       = s_items.size();
     bool search = s_screen == Screen::Search;
-    char c      = typedChar(ks);
-    if (ks.up || kb.isKeyPressed(';')) {
+    if (k.up || k.hasChar(';')) {
         if (n) s_sel = (s_sel + n - 1) % n;
         draw();
-    } else if (ks.down || kb.isKeyPressed('.')) {
+    } else if (k.down || k.hasChar('.')) {
         if (n) s_sel = (s_sel + 1) % n;
         draw();
-    } else if (ks.enter) {
+    } else if (k.enter) {
         if (n) open(s_items[s_sel]);
-    } else if (ks.tab) {
+    } else if (k.tab) {
         if (n && s_items[s_sel].kind == Kind::App) {
             home::toggle(s_favorites, s_items[s_sel].folder.c_str());
             saveList(kFavoritesFile, s_favorites);
             buildList();  // the Favorites list itself changes
             draw();
         }
-    } else if (search && (ks.del || ks.backspace)) {
+    } else if (search && k.del) {
         s_query.remove(s_query.length() - 1);
         if (!s_query.length()) {
             toGrid();
@@ -767,24 +805,26 @@ void listKeys(const Keyboard_Class::KeysState &ks) {
         s_sel = 0;
         buildList();
         draw();
-    } else if (backKey(ks)) {
+    } else if (backKey(k)) {
         toGrid();
-    } else if (search && !ks.fn && !ks.ctrl && !ks.alt && !ks.opt &&
-               home::typesInSearch(c, s_query.length())) {
-        s_query += c;
-        s_sel = 0;
-        buildList();
-        draw();
+    } else if (search && !k.fn && !k.ctrl && !k.alt && !k.opt) {
+        size_t before = s_query.length();
+        for (char c : k.typed)
+            if (home::typesInSearch(c, s_query.length())) s_query += c;
+        if (s_query.length() != before) {
+            s_sel = 0;
+            buildList();
+            draw();
+        }
     }
 }
 
-void aboutKeys(const Keyboard_Class::KeysState &ks) {
-    auto &kb      = M5Cardputer.Keyboard;
+void aboutKeys(const Keys &k) {
     int maxScroll = max(0, (int)s_aboutRows.size() - kRows);
-    if (ks.up || kb.isKeyPressed(';')) {
+    if (k.up || k.hasChar(';')) {
         if (s_aboutScroll > 0) s_aboutScroll--;
         drawAbout();
-    } else if (ks.down || kb.isKeyPressed('.')) {
+    } else if (k.down || k.hasChar('.')) {
         if (s_aboutScroll < maxScroll) s_aboutScroll++;
         drawAbout();
     } else {
@@ -825,17 +865,17 @@ void app_loop() {
         delay(5);
         return;
     }
-    auto ks = kb.keysState();
+    Keys k = readKeys(kb.keysState());
     // Holding Alt on the grid shows each tile's letter; letting go hides them.
-    if (s_screen == Screen::Grid && ks.alt != s_altShown) {
-        s_altShown = ks.alt;
+    if (s_screen == Screen::Grid && k.alt != s_altShown) {
+        s_altShown = k.alt;
         drawGrid();
     }
-    if (!kb.isPressed()) return;
+    if (!k.any()) return;  // a release, or a modifier alone
     switch (s_screen) {
-        case Screen::Grid: gridKeys(ks); break;
+        case Screen::Grid: gridKeys(k); break;
         case Screen::List:
-        case Screen::Search: listKeys(ks); break;
-        case Screen::About: aboutKeys(ks); break;
+        case Screen::Search: listKeys(k); break;
+        case Screen::About: aboutKeys(k); break;
     }
 }
