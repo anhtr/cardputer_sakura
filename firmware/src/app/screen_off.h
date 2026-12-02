@@ -38,6 +38,7 @@ bool allowKey(const char *name);
 void clearAllowedKeys();
 
 // Backlight level 0..255. Applied now if the screen is on, else on wake-up.
+// Ends an app's low-level backlight control (backlight_lab.h) first.
 void setBrightness(uint8_t level);
 uint8_t brightness();
 

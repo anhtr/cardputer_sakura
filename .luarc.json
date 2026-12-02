@@ -4,7 +4,7 @@
   "workspace.library": [],
   "workspace.ignoreDir": [".pio", "build", "dist", "launcher", "firmware/lib"],
   "diagnostics.globals": [
-    "screen", "keys", "sound", "led", "net", "storage", "sys",
+    "screen", "keys", "sound", "led", "net", "storage", "sys", "backlight", "lcd",
     "on_start", "on_frame", "on_key", "on_exit"
   ]
 }

@@ -9,8 +9,10 @@
 #include <WiFi.h>
 #include <esp_heap_caps.h>
 
+#include "../app/backlight_lab.h"
 #include "../app/battery.h"
 #include "../app/events.h"
+#include "../app/panel_lab.h"
 #include "../app/sakura_files.h"
 #include "../app/screen_off.h"
 #include "../app/screen_off_logic.h"
@@ -291,6 +293,131 @@ int l_ledBrightness(lua_State *L) {
     return 0;
 }
 
+// ------------------------------------------------- backlight (low level) ---
+// The LEDC PWM on GPIO38 itself, for apps/screenlab (issue #37, ADR 0032).
+// backlight_lab.cpp owns the pin from the first call until the app exits
+// (cleanup()) or calls screen.brightness() or backlight.default().
+
+int pushErr(lua_State *L, const char *err) {
+    lua_pushnil(L);
+    lua_pushstring(L, err);
+    return 2;
+}
+
+// backlight.pwm(freq_hz, bits, duty [, hpoint]) -> actual_freq_hz | nil, err
+int l_blPwm(lua_State *L) {
+    lua_Integer freq = luaL_checkinteger(L, 1), bits = luaL_checkinteger(L, 2);
+    lua_Integer duty = luaL_checkinteger(L, 3), hpoint = luaL_optinteger(L, 4, 0);
+    if (freq < 1 || bits < 1 || bits > 14 || duty < 0 || hpoint < 0) return pushErr(L, "out of range");
+    uint32_t actual;
+    const char *err = "";
+    if (!backlight_lab::setPwm((uint32_t)freq, (uint8_t)bits, (uint32_t)duty, (uint32_t)hpoint, actual, err))
+        return pushErr(L, err);
+    lua_pushinteger(L, (lua_Integer)actual);
+    return 1;
+}
+
+// backlight.fade(target_duty, ms) -> true | nil, err
+int l_blFade(lua_State *L) {
+    lua_Integer target = luaL_checkinteger(L, 1), ms = luaL_checkinteger(L, 2);
+    const char *err = "";
+    if (!backlight_lab::fade((uint32_t)max<lua_Integer>(0, target), (uint32_t)max<lua_Integer>(0, ms), err))
+        return pushErr(L, err);
+    lua_pushboolean(L, true);
+    return 1;
+}
+
+int l_blGpio(lua_State *L) {
+    backlight_lab::setGpio(lua_toboolean(L, 1));
+    return 0;
+}
+
+int l_blInfo(lua_State *L) {
+    auto i = backlight_lab::info();
+    static const char *modes[] = {"default", "pwm", "high", "low"};
+    lua_createtable(L, 0, 6);
+    lua_pushstring(L, modes[(int)i.mode]);
+    lua_setfield(L, -2, "mode");
+    lua_pushinteger(L, (lua_Integer)i.freq);
+    lua_setfield(L, -2, "freq");
+    lua_pushinteger(L, i.bits);
+    lua_setfield(L, -2, "bits");
+    lua_pushinteger(L, (lua_Integer)i.duty);
+    lua_setfield(L, -2, "duty");
+    lua_pushinteger(L, (lua_Integer)i.hpoint);
+    lua_setfield(L, -2, "hpoint");
+    lua_pushboolean(L, i.fading);
+    lua_setfield(L, -2, "fading");
+    return 1;
+}
+
+int l_blDefault(lua_State *L) {
+    backlight_lab::restore();
+    return 0;
+}
+
+// ------------------------------------------------------- lcd (low level) ---
+// The ST7789 panel's own settings (panel_lab.cpp, ADR 0032). cleanup() resets
+// the panel if any were changed.
+
+int l_lcdSleep(lua_State *L) { panel_lab::sleep(lua_toboolean(L, 1)); return 0; }
+int l_lcdDisplay(lua_State *L) { panel_lab::display(lua_toboolean(L, 1)); return 0; }
+int l_lcdIdle(lua_State *L) { panel_lab::idle(lua_toboolean(L, 1)); return 0; }
+int l_lcdInvert(lua_State *L) { panel_lab::invert(lua_toboolean(L, 1)); return 0; }
+int l_lcdPartial(lua_State *L) { panel_lab::partial(lua_toboolean(L, 1)); return 0; }
+
+int l_lcdColorDepth(lua_State *L) {
+    lua_Integer bits = luaL_checkinteger(L, 1);
+    if (bits != 16 && bits != 18) return luaL_argerror(L, 1, "16 or 18");
+    panel_lab::colorDepth((int)bits);
+    return 0;
+}
+
+int l_lcdGamma(lua_State *L) {
+    lua_Integer c = luaL_checkinteger(L, 1);
+    if (c < 1 || c > 4) return luaL_argerror(L, 1, "1..4");
+    panel_lab::gamma((int)c);
+    return 0;
+}
+
+int l_lcdFrameRate(lua_State *L) {
+    lua_Integer r = luaL_checkinteger(L, 1);
+    if (r < 0 || r > 31) return luaL_argerror(L, 1, "0..31");
+    panel_lab::frameRate((int)r);
+    return 0;
+}
+
+int l_lcdPorch(lua_State *L) {
+    lua_Integer back = luaL_checkinteger(L, 1), front = luaL_optinteger(L, 2, back);
+    if (back < 1 || back > 127 || front < 1 || front > 127) return luaL_argerror(L, 1, "1..127");
+    panel_lab::porch((int)back, (int)front);
+    return 0;
+}
+
+int l_lcdSpiClock(lua_State *L) {
+    lua_Integer hz = luaL_checkinteger(L, 1);
+    if (hz < 1 || hz > 80000000) return luaL_argerror(L, 1, "1..80000000");
+    lua_pushinteger(L, (lua_Integer)panel_lab::spiClock((uint32_t)hz));
+    return 1;
+}
+
+int l_lcdStatus(lua_State *L) {
+    lua_pushinteger(L, (lua_Integer)(int32_t)panel_lab::status());
+    return 1;
+}
+
+int l_lcdRefreshHz(lua_State *L) {
+    float hz = panel_lab::refreshHz();
+    if (hz <= 0) lua_pushnil(L);
+    else lua_pushnumber(L, hz);
+    return 1;
+}
+
+int l_lcdReset(lua_State *L) {
+    panel_lab::reset();
+    return 0;
+}
+
 // ------------------------------------------------------------------- net ---
 
 // Collects a response body, refusing to grow past `max` bytes.
@@ -499,6 +626,12 @@ int l_heap(lua_State *L) {
     return 2;
 }
 
+// Chip temperature in degrees C (the ESP32-S3's own sensor; rough).
+int l_temp(lua_State *L) {
+    lua_pushnumber(L, temperatureRead());
+    return 1;
+}
+
 int l_memory(lua_State *L) {
     lua_pushinteger(L, (lua_Integer)lua_host::memoryUsed());
     lua_pushinteger(L, (lua_Integer)lua_host::memoryLimit());
@@ -590,6 +723,19 @@ void registerAll(lua_State *L) {
         {"set", l_ledSet}, {"brightness", l_ledBrightness}, {nullptr, nullptr}};
     newLib(L, "led", led);
 
+    static const luaL_Reg backlight[] = {
+        {"pwm", l_blPwm},   {"fade", l_blFade},       {"gpio", l_blGpio},
+        {"info", l_blInfo}, {"default", l_blDefault}, {nullptr, nullptr}};
+    newLib(L, "backlight", backlight);
+
+    static const luaL_Reg lcd[] = {
+        {"sleep", l_lcdSleep},       {"display", l_lcdDisplay},         {"idle", l_lcdIdle},
+        {"invert", l_lcdInvert},     {"color_depth", l_lcdColorDepth},  {"gamma", l_lcdGamma},
+        {"partial", l_lcdPartial},   {"frame_rate", l_lcdFrameRate},    {"porch", l_lcdPorch},
+        {"spi_clock", l_lcdSpiClock}, {"status", l_lcdStatus},          {"refresh_hz", l_lcdRefreshHz},
+        {"reset", l_lcdReset},       {nullptr, nullptr}};
+    newLib(L, "lcd", lcd);
+
     static const luaL_Reg net[] = {{"connected", l_connected}, {"get", l_get}, {nullptr, nullptr}};
     newLib(L, "net", net);
 
@@ -601,7 +747,7 @@ void registerAll(lua_State *L) {
     static const luaL_Reg sys[] = {
         {"millis", l_millis}, {"sleep", l_sleep},   {"exit", l_exit},
         {"battery", l_battery}, {"battery_mv", l_batteryMv}, {"memory", l_memory},
-        {"heap", l_heap},
+        {"heap", l_heap}, {"temp", l_temp},
         {"utc", l_utc}, {nullptr, nullptr}};
     newLib(L, "sys", sys);
     setIntField(L, "sys", "version", FW_VERSION);
@@ -621,6 +767,8 @@ void registerAll(lua_State *L) {
 
 void tick() {
     if (s_ledLog.due(millis())) events::log("led_off");
+    backlight_lab::tick();  // settled low-level changes (ADR 0032)
+    panel_lab::tick();
 }
 
 bool repaint() {
@@ -642,6 +790,10 @@ void cleanup() {
         if (s_ledLog.flush()) events::log("led_off");  // turned off as the app exits
         s_ledUsed = false;
     }
+    // Low-level backlight and panel settings (ADR 0032): the panel is reset if
+    // the app changed it, and the backlight pin goes back to M5GFX.
+    panel_lab::restore();
+    backlight_lab::restore();
     screen_off::setBrightness(s_brightness);
     screen_off::clearAllowedKeys();
 }

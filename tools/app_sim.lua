@@ -103,6 +103,56 @@ local led = {}
 function led.set(r, g, b) int(r, "r", "led.set"); int(g, "g", "led.set"); int(b, "b", "led.set") end
 function led.brightness(v) int(v, "level", "led.brightness") end
 
+-- Low-level backlight and panel (ADR 0032): argument checks and plausible
+-- answers; the effect itself needs the device.
+local backlight = {}
+local bl = { mode = "default", freq = 256, bits = 9, duty = 512, hpoint = 0 }
+function backlight.pwm(freq, bits, duty, hpoint)
+  int(freq, "freq", "backlight.pwm"); int(bits, "bits", "backlight.pwm"); int(duty, "duty", "backlight.pwm")
+  int(hpoint, "hpoint", "backlight.pwm", true)
+  if freq < 1 or bits < 1 or bits > 14 or duty < 0 or (hpoint or 0) < 0 then return nil, "out of range" end
+  if freq > 80000000 >> bits then return nil, "freq x 2^bits over 80 MHz" end -- no overflow in 32-bit Lua
+  bl = { mode = "pwm", freq = freq, bits = bits, duty = math.min(duty, 1 << bits), hpoint = hpoint or 0 }
+  return freq
+end
+function backlight.fade(target, ms)
+  int(target, "target", "backlight.fade"); int(ms, "ms", "backlight.fade")
+  if bl.mode ~= "pwm" then return nil, "fade needs PWM mode" end
+  bl.duty = math.max(0, math.min(target, 1 << bl.bits))
+  return true
+end
+function backlight.gpio(high) bl.mode = high and "high" or "low" end
+function backlight.info()
+  return { mode = bl.mode, freq = bl.freq, bits = bl.bits, duty = bl.duty, hpoint = bl.hpoint, fading = false }
+end
+function backlight.default() bl = { mode = "default", freq = 256, bits = 9, duty = 512, hpoint = 0 } end
+
+local lcd = {}
+for _, name in ipairs({ "sleep", "display", "idle", "invert", "partial" }) do
+  lcd[name] = function() end
+end
+local function range(v, name, fn, lo, hi)
+  int(v, name, fn)
+  if v < lo or v > hi then fail(3, ("bad argument '%s' to '%s' (%d..%d)"):format(name, fn, lo, hi)) end
+end
+function lcd.color_depth(b)
+  int(b, "bits", "lcd.color_depth")
+  if b ~= 16 and b ~= 18 then fail(2, "bad argument 'bits' to 'lcd.color_depth' (16 or 18)") end
+end
+function lcd.gamma(c) range(c, "curve", "lcd.gamma", 1, 4) end
+function lcd.frame_rate(r) range(r, "rtna", "lcd.frame_rate", 0, 31) end
+function lcd.porch(b, f)
+  range(b, "back", "lcd.porch", 1, 127)
+  if f ~= nil then range(f, "front", "lcd.porch", 1, 127) end
+end
+function lcd.spi_clock(hz)
+  range(hz, "hz", "lcd.spi_clock", 1, 80000000)
+  return 80000000 // ((80000000 + hz - 1) // hz)
+end
+function lcd.status() return math.random(0, 1) == 0 and 0x00000000 or -0x7FF9FC00 end
+function lcd.refresh_hz() if math.random() < 0.2 then return nil end return 60.1 end
+function lcd.reset() end
+
 -- What the app declared: its "-- network: wifi|https" header line (ADR 0017).
 local network = "none"
 do
@@ -150,6 +200,7 @@ function sys.sleep(ms) int(ms, "ms", "sys.sleep"); now_ms = now_ms + math.min(ms
 function sys.exit() exit_requested = true end
 function sys.battery() return 80 end
 function sys.battery_mv() return 3900 - now_ms // 60000 end
+function sys.temp() return 41.5 end
 function sys.memory() return math.floor(app_memory()), MEMORY_LIMIT end
 -- A made-up internal heap that shrinks as the app uses memory (plus the
 -- allocator's overhead): free, largest free block.
@@ -168,6 +219,7 @@ local fake_os = { clock = function() return now_ms / 1000 end, time = function()
 -- sandbox ---------------------------------------------------------------------
 local env = setmetatable({
   screen = screen, keys = keys, sound = sound, led = led, net = net, storage = storage, sys = sys, os = fake_os,
+  backlight = backlight, lcd = lcd,
   print = function() end,
 }, { __index = _G })
 env._G = env
