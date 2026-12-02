@@ -288,6 +288,7 @@ private:
         fit(0, 0, slope, at);
         drainN_ = end;
         drainPctH = -slope * 60;
+        if (drainPctH == 0) drainPctH = 0;  // a flat line gives -0, logged as "-0.00"
         int level = drainLevel == 0 ? levelFor(drainPctH) : drainLevel;
         int up = levelFor(drainPctH - kDrainHyst), down = levelFor(drainPctH + kDrainHyst);
         if (up > level) level = up;
