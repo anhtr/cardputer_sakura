@@ -49,6 +49,11 @@ color themes and seven ways to show the selection.
   opened apps, a line, then the favorites. Both are saved on the card in
   `/files_sakura/configs/favorites.txt` and `recent.txt` (one folder per
   line), outside `/apps` so "Re-download apps" keeps them.
+- **File sync uploads them** (amends ADR 0025): `favorites.txt` and
+  `recent.txt` join `wifi.json` and `sync.json` on the config allowlist, as
+  snapshots when they change. The uploaded copy keeps only lines that are a
+  valid app folder name. `recent.txt` changes whenever an app is opened, so
+  most syncs after using the device add a small snapshot.
 - **The `u`, `w` and `b` shortcuts are removed.** Letters now search.
   Updates and Wi-Fi are in Settings; the battery voltage readout (`b`,
   ADR 0013) is dropped.

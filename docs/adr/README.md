@@ -30,7 +30,7 @@ add a new record and mark the old one "Superseded by ADR-NNNN".
 | [0022](0022-device-log-and-app-low-point.md) | Battery log renamed to the device log (own module, `logs/device/`); heap low point per app as an `app_exit` event | Accepted (amended by 0027, 0028) |
 | [0023](0023-rgb-led-app-api.md) | RGB LED for apps (`led.set`, `led.brightness`): borrowed while the app runs, off on exit; backlight held at full while in use (shared power pin) | Accepted, partly superseded by 0024 |
 | [0024](0024-app-may-dim-backlight-with-led.md) | Apps may dim the backlight with `screen.brightness()` while using the LED (it then flickers) | Accepted |
-| [0025](0025-sync-files-to-a-github-repo.md) | Sync `/files_sakura` to a GitHub repo set on the device (per-device folder, encrypted secrets only, growing files re-uploaded whole) | Accepted |
+| [0025](0025-sync-files-to-a-github-repo.md) | Sync `/files_sakura` to a GitHub repo set on the device (per-device folder, encrypted secrets only, growing files re-uploaded whole) | Accepted (amended by 0029) |
 | [0026](0026-low-battery-power-off.md) | Warn at 3.35 V, turn off (deep sleep) at 3.30 V to protect the battery | Accepted |
 | [0027](0027-backlight-column-and-led-events.md) | `backlight_avg` column in the device log; `led_on`/`led_off` in the event log | Accepted |
 | [0028](0028-brightness-events-logged-once-settled.md) | `brightness` events logged once the level settles for 1 s (at least every 10 s while it keeps changing) | Accepted |
