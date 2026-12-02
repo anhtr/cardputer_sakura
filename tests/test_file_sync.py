@@ -62,6 +62,13 @@ int main() {
         } else if (cmd == "redactwifi") {
             std::string out;
             std::cout << (redactWifiJson(f[1], out) ? esc(out) : std::string("bad")) << "\n";
+        } else if (cmd == "uploaded") {
+            std::string names;
+            for (auto &c : uploadedConfigs()) names += (names.empty() ? "" : ",") + std::string(c.name);
+            std::cout << names << "\n";
+        } else if (cmd == "applist") {
+            std::string out;
+            std::cout << (copyAppList(f[1], out) ? esc(out) : std::string("bad")) << "\n";
         } else if (cmd == "device") {
             uint8_t mac[6] = {0x10, 0x20, 0x30, 0xa1, 0xb2, 0xc3};
             std::cout << deviceName(mac) << "\n";
@@ -236,6 +243,14 @@ class FileSyncLogicTest(unittest.TestCase):
     def test_unparseable_configs_are_not_uploaded(self):
         self.assertEqual(self.ask("redactwifi", '{"networks": [}'), "bad")
         self.assertEqual(self.ask("redactsync", "not json"), "bad")
+
+    def test_app_lists_keep_only_folder_names(self):
+        self.assertEqual(self.ask("applist", "notes\nsnake \n\nbad/../x\nled_2\n"),
+                         "notes\nsnake\nled_2\n")
+        self.assertEqual(self.ask("applist", ""), "")
+
+    def test_app_lists_are_uploaded(self):
+        self.assertEqual(self.ask("uploaded"), "wifi.json,sync.json,favorites.txt,recent.txt")
 
     # --- names and paths ------------------------------------------------
 

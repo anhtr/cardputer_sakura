@@ -34,11 +34,11 @@ Cardputer checks every 6 h, or "Check for updates" ◀──┘
      `launcher-full.bin`, and click **Program**.
    - Unplug, copy `firmware.bin` to the SD card, switch on.
    - In the launcher, open the SD card, pick `firmware.bin` and install it.
-5. **Add your Wi-Fi** on the device: press `w` (or Settings > Wi-Fi
-   settings), pick "+ Add a network", press the number next to your network
+5. **Add your Wi-Fi** on the device: open Settings > Wi-Fi
+   settings, pick "+ Add a network", press the number next to your network
    (or `0` to type the name), type the password, Enter. Hold Alt to see
-   what you typed, or double-click Alt to keep it shown. Then press `u` to
-   download the apps. Networks are saved on the SD card in
+   what you typed, or double-click Alt to keep it shown. Then pick Settings >
+   Check for updates to download the apps. Networks are saved on the SD card in
    `/files_sakura/configs/wifi.json`, so they survive a reflash (you can also
    write that file on a computer). Several networks can be saved; the device
    joins the strongest one in range.
@@ -53,11 +53,14 @@ From then on you never need the cable again.
 
 | Key | What it does |
 |---|---|
-| `;` and `.` | Move up and down in the launcher |
-| Enter | Open the app or menu item |
+| `;` `.` `,` `/` | Move up, down, left and right on the home screen (up and down in lists) |
+| Enter | Open the tile, app or menu item |
+| Any letter or digit | Search the apps by name (on the home screen) |
+| **Alt + letter** | Open a tile; hold Alt to see each tile's letter |
+| Tab | Add or remove the selected app from Favorites |
+| **Esc** (Fn + `, or ` alone) | Back to the home screen, also from search (Del erases a letter there) |
 | **Fn + `** | Leave the running app |
 | **G0** (one click) | Screen off; the app keeps running but gets no keys. Any key or G0 turns it back on (after 1 s); presses in the first second after that are ignored |
-| `u` / `w` | Check for updates / Wi-Fi settings |
 | Any key during the countdown | Postpone a firmware update |
 | Switch off and on | Start the launcher (Enter there opens its menu) |
 | "Back to launcher" | Same, from the home screen |

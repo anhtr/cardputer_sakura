@@ -11,6 +11,9 @@
 //                                             (ADR 0019; never the key)
 //   /files_sakura/configs/sync.json           file sync settings (ADR 0025)
 //   /files_sakura/configs/sync_state/         what file sync has uploaded
+//   /files_sakura/configs/favorites.txt       favorite apps, one folder per
+//                                             line (ADR 0029; rewritten)
+//   /files_sakura/configs/recent.txt          the last apps opened (same)
 //
 // Goal: no two files with the same name are ever made, so the folder can be
 // synced elsewhere and merged without losing anything. Files that are made

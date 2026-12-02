@@ -245,6 +245,27 @@ inline bool redactWifiJson(const std::string &text, std::string &out) {
     return true;
 }
 
+// The copy of favorites.txt or recent.txt (ADR 0029) to upload: one app
+// folder name per line. Only lines that are a valid app folder name
+// (letters, digits, '-', '_') are kept, so nothing else on the card can leave
+// through it. An empty list is still a valid file.
+inline bool copyAppList(const std::string &text, std::string &out) {
+    out.clear();
+    size_t i = 0;
+    while (i <= text.size()) {
+        size_t e = text.find('\n', i);
+        if (e == std::string::npos) e = text.size();
+        std::string line = text.substr(i, e - i);
+        while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
+        bool ok = !line.empty();
+        for (char c : line)
+            if (!(isalnum((unsigned char)c) || c == '-' || c == '_')) ok = false;
+        if (ok) out += line + "\n";
+        i = e + 1;
+    }
+    return true;
+}
+
 struct ConfigFile {
     const char *name;
     bool (*redact)(const std::string &, std::string &);
@@ -253,6 +274,8 @@ inline const std::vector<ConfigFile> &uploadedConfigs() {
     static const std::vector<ConfigFile> list = {
         {"wifi.json", redactWifiJson},
         {"sync.json", redactSyncJson},
+        {"favorites.txt", copyAppList},
+        {"recent.txt", copyAppList},
     };
     return list;
 }

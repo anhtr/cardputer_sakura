@@ -7,9 +7,10 @@
 //     on a computer is encrypted as soon as the device reads it.
 //   - Files go to <folder>/<device>/ in the repo; <device> is "cp-" and the
 //     end of the chip's factory MAC, so devices never share paths.
-//   - configs/ is not mirrored: wifi.json and sync.json are uploaded as
-//     snapshots in configs/<boot>_<UTC>/, without plain secrets. Nothing
-//     else in configs/ leaves the card (passphrase.json above all).
+//   - configs/ is not mirrored: wifi.json, sync.json, favorites.txt and
+//     recent.txt are uploaded as snapshots in configs/<boot>_<UTC>/, without
+//     plain secrets. Nothing else in configs/ leaves the card
+//     (passphrase.json above all).
 //   - Each sync is one commit. Logs that grow are uploaded whole again; the
 //     part already uploaded must be unchanged, or the new copy goes up under
 //     another name. Git history keeps every earlier version.

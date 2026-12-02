@@ -52,7 +52,7 @@ clean, slower, harder to maintain), say so before doing the work:
 **Every push to `main` that passes CI is shipped to the device automatically.**
 GitHub Actions checks and packs the apps, builds the firmware, and publishes a
 release. The Cardputer syncs new apps and installs new firmware within a few
-hours, or right away when the user picks "Check for updates" (or presses `u`).
+hours, or right away when the user picks "Check for updates" (in Settings).
 
 - Only push to `main` when the change is finished and passes CI.
 - For anything risky or half-done, push to a branch and open a pull request.
