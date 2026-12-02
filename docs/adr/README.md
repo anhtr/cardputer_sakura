@@ -18,10 +18,10 @@ add a new record and mark the old one "Superseded by ADR-NNNN".
 | [0010](0010-one-device-always-behind-the-launcher.md) | One device, always behind the launcher; no standalone mode | Accepted |
 | [0011](0011-launcher-partition-table-and-growing-slots.md) | Own partition table (1.75 MB launcher slot); Sakura's slot grows | Accepted |
 | [0012](0012-launcher-self-update-on-request.md) | The launcher updates itself on request, without Sakura | Accepted |
-| [0013](0013-battery-phase-and-drain.md) | Battery icon: phase and drain rate from a measured curve | Accepted |
+| [0013](0013-battery-phase-and-drain.md) | Battery icon: phase and drain rate from a measured curve | Accepted (amended by 0029) |
 | [0014](0014-sakura-files-on-the-sd-card.md) | Files Sakura makes go under /files_sakura, never with a reused name | Accepted (amended by 0018: `configs/`) |
 | [0015](0015-screen-off-mode-and-g0.md) | Screen-off mode as its own module; G0 and a hook in both main loops invoke it | Accepted |
-| [0016](0016-app-categories-and-settings-submenu.md) | Apps declare a category from a fixed list; system items move to a Settings submenu | Accepted |
+| [0016](0016-app-categories-and-settings-submenu.md) | Apps declare a category from a fixed list; system items move to a Settings submenu | Accepted (amended by 0029) |
 | [0017](0017-wifi-in-the-background-and-per-app-network.md) | Wi-Fi connects in the background; apps declare `-- network:` and get memory to match | Accepted |
 | [0018](0018-wifi-networks-on-the-sd-card.md) | Saved Wi-Fi networks in `/files_sakura/configs/wifi.json` (plain text, many networks); no Wi-Fi needed at boot | Accepted (amended by 0019) |
 | [0019](0019-device-passphrase.md) | A device passphrase encrypts secrets on the SD card; key kept in flash, salt and check on the card | Accepted |
@@ -34,6 +34,7 @@ add a new record and mark the old one "Superseded by ADR-NNNN".
 | [0026](0026-low-battery-power-off.md) | Warn at 3.35 V, turn off (deep sleep) at 3.30 V to protect the battery | Accepted |
 | [0027](0027-backlight-column-and-led-events.md) | `backlight_avg` column in the device log; `led_on`/`led_off` in the event log | Accepted |
 | [0028](0028-brightness-events-logged-once-settled.md) | `brightness` events logged once the level settles for 1 s (at least every 10 s while it keeps changing) | Accepted |
+| [0029](0029-home-screen-tile-grid.md) | Home screen as a 3-column tile grid (Favorites, All apps, Settings, categories); type to search, Alt + letter opens a tile; black/yellow, inverted selection | Accepted |
 
 ## Writing a new one
 
