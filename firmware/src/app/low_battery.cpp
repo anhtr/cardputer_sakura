@@ -4,6 +4,7 @@
 #include <driver/gpio.h>
 #include <esp_sleep.h>
 
+#include "../runtime/api.h"
 #include "../system/boot_guard.h"
 #include "../system/ui.h"
 #include "../system/wifi_setup.h"
@@ -36,19 +37,20 @@ void logEvent(const char *name, float mv) {
 
 void warn(float mv) {
     logEvent("battery_low", mv);
-    screen_off::leave();  // wake the screen: this must be seen
+    screen_off::leaveForMessage();  // wake the screen: this must be seen
     ui::screen("Battery low");
     ui::line(0, "Battery at " + volts(mv) + ".", TFT_RED);
     ui::line(1, "Plug in soon. The device turns", TFT_YELLOW);
     ui::line(2, "itself off at " + volts(kOffMv) + ".", TFT_YELLOW);
     ui::footer("Any key to continue");
     ui::waitForKey(8000);
-    s_redraw = true;
+    s_redraw = true;   // the home screen redraws itself
+    api::repaint();    // an app with screen.buffered(true): put its frame back
 }
 
 [[noreturn]] void powerOff(float mv) {
     logEvent("power_off", mv);
-    screen_off::leave();
+    screen_off::leaveForMessage();
     ui::screen("Battery empty");
     ui::line(0, "Turning off to protect", TFT_RED);
     ui::line(1, "the battery (" + volts(mv) + ").", TFT_RED);
@@ -61,7 +63,7 @@ void warn(float mv) {
     }
     wifi_setup::off();
     M5.Led.setAllColor(0, 0, 0);
-    M5.Display.sleep();  // backlight 0, panel asleep
+    screen_off::enter();  // backlight 0, panel asleep; the device log sees it dark
     // Deep sleep clears RAM: write the device log's partial minute and the
     // queued events (power_off) first, and only sleep once no SD card write
     // is in progress.

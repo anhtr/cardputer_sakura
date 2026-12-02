@@ -21,6 +21,7 @@ volatile int s_lastRaw = 0;
 // SD write would otherwise wait for the minute to end).
 volatile bool s_rowNow  = false;
 volatile bool s_rowDone = false;
+volatile bool s_rowOk   = false;  // both were written
 
 // One minute of readings for the device log.
 struct Minute {
@@ -78,11 +79,12 @@ void task(void *) {
         }
         unlock();
 
-        if (rowDue) device_log::writeMinute(row);  // outside the lock: SD can be slow
-        events::flush();                            // the event log's queue, also SD
+        bool rowOk = !rowDue || device_log::writeMinute(row);  // outside the lock: SD can be slow
+        bool evOk  = events::flush();                           // the event log's queue, also SD
         if (rowNow) {
+            s_rowOk   = rowOk && evOk;
             s_rowNow  = false;
-            s_rowDone = true;  // both written: no SD write in progress now
+            s_rowDone = true;  // tried both: no SD write in progress now
         }
         vTaskDelayUntil(&wake, pdMS_TO_TICKS(kReadMs));
         if ((int32_t)(xTaskGetTickCount() - wake) > 0) wake = xTaskGetTickCount();
@@ -114,7 +116,7 @@ bool writeNow(uint32_t timeoutMs) {
     s_rowNow  = true;
     uint32_t start = millis();
     while (!s_rowDone && millis() - start < timeoutMs) delay(5);
-    return s_rowDone;
+    return s_rowDone && s_rowOk;
 }
 
 State state() {

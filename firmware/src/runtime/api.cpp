@@ -621,6 +621,12 @@ void registerAll(lua_State *L) {
     newLib(L, "os", os);
 }
 
+bool repaint() {
+    if (!s_canvas) return false;
+    s_canvas->pushSprite(0, 0);
+    return true;
+}
+
 void cleanup() {
     if (s_canvas) {
         s_canvas->deleteSprite();

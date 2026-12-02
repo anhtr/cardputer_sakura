@@ -20,6 +20,9 @@ namespace screen_off {
 bool isOff();
 void enter();   // screen off
 void leave();   // screen on
+// Screen on for a system message (low battery): the first key press counts,
+// with no 1 s wait, since no key press woke it.
+void leaveForMessage();
 void toggle();
 
 // Once per loop, after M5Cardputer.update() (sys_input.cpp). Returns whether

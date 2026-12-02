@@ -20,8 +20,9 @@ bool running();
 
 // Writes the device log's row for the minute so far, and any queued events,
 // now instead of at the end of the minute, and waits until both are on the
-// card (or timeoutMs). For the low-battery power-off: nothing is lost, and
-// no SD card write is in progress when it returns true.
+// card. False if a write failed (no card, a card error) or the task did not
+// answer within timeoutMs. For the low-battery power-off: when it returns
+// true nothing is lost and no SD card write is in progress.
 bool writeNow(uint32_t timeoutMs);
 
 struct State {

@@ -191,15 +191,17 @@ static File openLog(unsigned boot) {
     return SD.open(s_path, FILE_APPEND);
 }
 
-void flush() {
-    if (!s_lock) return;
+bool flush() {
+    if (!s_lock) return true;
     lock();
     bool any = s_count > 0 || s_dropped > 0;
     unlock();
-    if (!any || !storage::mounted()) return;  // kept until there is a card
+    if (!any) return true;
+    if (!storage::mounted()) return false;  // kept until there is a card
     unsigned boot = sakura_files::bootNumber();  // can read the card: no lock held
     File f        = openLog(boot);
-    if (!f) return;  // the queue keeps the events; the next call tries again
+    if (!f) return false;  // the queue keeps the events; the next call tries again
+    bool ok = true;
 
     // An event leaves the queue only once its row is written. If the card
     // fails, it stays, and new events past the queue's size are counted in
@@ -220,7 +222,10 @@ void flush() {
             snprintf(n, sizeof(n), "%u", (unsigned)dropped);
             Row r{boot, (uint32_t)millis(), utcNow(), "events_dropped", n, FW_VERSION_NAME, "", ""};
             int len = formatRow(line, sizeof(line), r);
-            if (len && f.print(line) != (size_t)len) break;
+            if (len && f.print(line) != (size_t)len) {
+                ok = false;
+                break;
+            }
             lock();
             s_dropped -= dropped;  // more may have been dropped meanwhile
             unlock();
@@ -228,7 +233,10 @@ void flush() {
         if (have) {
             Row r{boot, e.ms, e.utc, e.name, e.detail, FW_VERSION_NAME, e.activity, e.appVersion};
             int len = formatRow(line, sizeof(line), r);
-            if (len && f.print(line) != (size_t)len) break;
+            if (len && f.print(line) != (size_t)len) {
+                ok = false;
+                break;
+            }
             // Only flush() takes entries out, so the head is still `e`.
             lock();
             s_head = (s_head + 1) % kQueue;
@@ -237,6 +245,7 @@ void flush() {
         }
     }
     f.close();
+    return ok;
 }
 
 }  // namespace events

@@ -60,6 +60,12 @@ void leave() {
     wake();
 }
 
+void leaveForMessage() {
+    if (!s_logic.isOff()) return;
+    s_logic.leave(millis(), false);
+    wake();
+}
+
 void toggle() { isOff() ? leave() : enter(); }
 
 bool tick() {

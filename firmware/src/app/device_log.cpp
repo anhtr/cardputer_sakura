@@ -75,8 +75,8 @@ const char *wireless() {
     return bt ? "bt" : "none";
 }
 
-void writeRow(const char *line, unsigned boot) {
-    if (!storage::mounted()) return;
+bool writeRow(const char *line, unsigned boot) {
+    if (!storage::mounted()) return false;
     if (!s_path.length()) {
         // First row of this boot: a new file, never one that exists.
         char date[16];
@@ -86,7 +86,7 @@ void writeRow(const char *line, unsigned boot) {
         if (!SD.exists(sakura_files::kDeviceLogs)) storage::makeDirs(sakura_files::kDeviceLogs);
         String path = sakura_files::freshName(base, ".csv");
         File f      = SD.open(path, FILE_WRITE);
-        if (!f) return;
+        if (!f) return false;
         f.print("boot,uptime_s,utc,avg_mv,min_mv,max_mv,bad_reads,pct,phase,drain_pct_h,"
                 "drain_level,charging,batt_off,usb_host,wireless,fw_version,activity,"
                 "app_version,heap_free,heap_min_minute,heap_min_boot,heap_largest,backlight_avg\n");
@@ -94,9 +94,11 @@ void writeRow(const char *line, unsigned boot) {
         s_path = path;
     }
     File f = SD.open(s_path, FILE_APPEND);
-    if (!f) return;
-    f.print(line);
+    if (!f) return false;
+    size_t len = strlen(line);
+    bool ok    = f.print(line) == len;
     f.close();
+    return ok;
 }
 
 }  // namespace
@@ -200,8 +202,8 @@ void sample(uint32_t now) {
     }
 }
 
-void writeMinute(const Battery &b) {
-    if (!s_lock) return;
+bool writeMinute(const Battery &b) {
+    if (!s_lock) return true;
     lock();
     Minute m = s_min;
     s_min    = Minute();
@@ -209,7 +211,7 @@ void writeMinute(const Battery &b) {
     memcpy(activity, s_activity, sizeof(activity));
     memcpy(appVersion, s_appVersion, sizeof(appVersion));
     unlock();
-    if (!s_logging) return;
+    if (!s_logging) return true;  // nothing to write
 
     unsigned boot = sakura_files::bootNumber();  // can read the SD card
     char utc[24], rate[12];
@@ -228,7 +230,7 @@ void writeMinute(const Battery &b) {
              b.percent, b.phase, rate, b.drainLevel, b.charging ? 1 : 0, b.noBatt ? 1 : 0,
              m.usbHost ? 1 : 0, wireless(), FW_VERSION_NAME, activity, appVersion,
              (unsigned)q.free, (unsigned)m.heapLow, (unsigned)q.minBoot, (unsigned)q.largest, backlight);
-    writeRow(line, boot);
+    return writeRow(line, boot);
 }
 
 }  // namespace device_log

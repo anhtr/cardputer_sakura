@@ -29,8 +29,11 @@ path.
   USB): the voltage then says nothing about the charge.
 - **Warning:** a full screen, "Battery low", over whatever runs (home screen,
   app or system screen), shown once each time the level gets there, closed by
-  any key or after 8 s. It wakes the screen if it was off. The key that closes
-  it does not reach the app. Logged as `battery_low`.
+  any key or after 8 s. It wakes the screen if it was off, without the 1 s
+  wait after waking (no key woke it, so the first key closes it). The key
+  that closes it does not reach the app. Afterwards the home screen redraws,
+  and an app that draws to a buffer (`screen.buffered(true)`) gets its frame
+  put back. Logged as `battery_low`.
 - **Power-off:** a 10 s "Battery empty" screen, then Wi-Fi off, LED off,
   panel asleep, backlight pin held low, and deep sleep with no wake-up
   source. Deep sleep clears RAM, so first the battery task writes the
@@ -47,6 +50,9 @@ path.
 - The cell stays well above 3.0 V, including the small drain while asleep.
 - An app is stopped without `on_exit`; apps must save as they go (issue #6).
   `docs/APP_API.md` says so.
+- An app that draws straight to the screen and only on a key keeps showing
+  the warning until its next key. Telling every app to redraw would need a
+  change in the protected app runner (`lua_host.cpp`).
 - Turning the device back on without charging boots the launcher and Sakura,
   which turns off again a minute later. The launcher itself has no
   protection (it is upstream code; a patch would need USB to fix if wrong).

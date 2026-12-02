@@ -45,11 +45,13 @@ public:
         prev_  = keysHeld;
         prevAllowedOnly_ = false;
     }
-    // Back on, from code. The embargo after waking applies here too.
-    void leave(uint32_t now) {
+    // Back on, from code. The embargo after waking applies here too, unless
+    // embargo is false: a system message that woke the screen itself should
+    // take the first key (nobody pressed one to wake it).
+    void leave(uint32_t now, bool embargo = true) {
         off_     = false;
         wokeAt_  = now;
-        waking_  = true;
+        waking_  = embargo;
     }
 
     Output tick(const Input &in) {

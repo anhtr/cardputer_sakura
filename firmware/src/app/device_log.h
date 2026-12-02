@@ -48,6 +48,7 @@ struct Battery {
 
 // Called once a minute by the battery task, holding no lock (it may write the
 // SD card). Ends the minute, and writes its row when logging is on.
-void writeMinute(const Battery &b);
+// True if written, or if the log is off (nothing to write).
+bool writeMinute(const Battery &b);
 
 }  // namespace device_log

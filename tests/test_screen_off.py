@@ -13,7 +13,8 @@ import unittest
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 CXX = shutil.which("c++") or shutil.which("g++") or shutil.which("clang++")
 
-# Input lines: "enter <now> <keys>", "leave <now>", or
+# Input lines: "enter <now> <keys>", "leave <now>", "message <now>" (leave
+# with no embargo), or
 # "tick <now> <keys> <allowedOnly> <g0Pressed> <g0Settled>".
 # Each tick prints "<wake> <keysForApp> <g0Free> <isOff>".
 # "code <name>" prints the key code or -1.
@@ -33,6 +34,10 @@ int main() {
             unsigned now;
             scanf("%u", &now);
             l.leave(now);
+        } else if (!strcmp(cmd, "message")) {
+            unsigned now;
+            scanf("%u", &now);
+            l.leave(now, false);
         } else if (!strcmp(cmd, "code")) {
             scanf("%31s", name);
             uint8_t c;
@@ -144,6 +149,11 @@ class ScreenOffTest(unittest.TestCase):
     def test_leave_from_code(self):
         r = self.run_script(["enter 0 0", "leave 5", "tick 10 1 0 0 1", "tick 1100 0 0 0 1"])
         self.assertEqual(r, [(0, 0, 0, 0), self.ON])
+
+    def test_leave_for_a_message_takes_the_first_key(self):
+        # Woken by the system (low battery), not by a key: no 1 s wait.
+        r = self.run_script(["enter 0 0", "message 5", "tick 10 1 0 0 1"])
+        self.assertEqual(r[0][:2], (0, 1))
 
     def test_millis_wrap(self):
         r = self.run_script(["enter 4294967000 0", "tick 100 1 0 0 1"])  # 396 ms later
