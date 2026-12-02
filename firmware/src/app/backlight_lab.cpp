@@ -43,12 +43,32 @@ uint8_t attachedBits() {
 
 bool fading() { return s_fadeEnd && (int32_t)(millis() - s_fadeEnd) < 0; }
 
+// Ends a running fade where it is: s_duty becomes the duty it stopped at, so
+// anything that rewrites s_duty later (a refused change rolling back, resume)
+// doesn't jump to a target the fade never reached.
 void stopFade() {
     if (!s_fadeEnd) return;
     ledc_mode_t g;
     ledc_channel_t c;
-    if (fading() && channel(g, c)) ledc_fade_stop(g, c);
+    if (fading() && channel(g, c)) {
+        ledc_fade_stop(g, c);
+        s_duty = ledc_get_duty(g, c);
+    }
     s_fadeEnd = 0;
+}
+
+// Arduino uninstalls the LEDC fade service when the last channel is
+// detached, so after any detach it must be installed again before a fade.
+void detach() {
+    ledcDetach(kPin);
+    s_fadeInstalled = false;
+}
+
+// The duty the LEDC outputs now (moves during a fade).
+uint32_t currentDuty() {
+    ledc_mode_t g;
+    ledc_channel_t c;
+    return channel(g, c) ? ledc_get_duty(g, c) : s_duty;
 }
 
 // The IDF call, not ledcWrite(): it takes the phase too, and 2^bits as
@@ -64,7 +84,7 @@ void writeDuty(uint32_t duty, uint32_t hpoint) {
 // The pin back to M5GFX's own PWM (256 Hz, 9 bits), lit at the level the
 // rest of the firmware set, or dark while the screen is off.
 void defaultPin() {
-    ledcDetach(kPin);
+    detach();
     if (auto *light = M5.Display.light()) light->init(screen_off::isOff() ? 0 : M5.Display.getBrightness());
 }
 
@@ -74,8 +94,10 @@ void describe(char *d, size_t n) {
     case Mode::High: snprintf(d, n, "high"); break;
     case Mode::Low: snprintf(d, n, "low"); break;
     case Mode::Pwm:
+        // Mid-fade (a row flushed by restore()), the duty it had reached.
         snprintf(d, n, "pwm %luHz %ub %lu/%lu h%lu", (unsigned long)ledcReadFreq(kPin), (unsigned)s_bits,
-                 (unsigned long)s_duty, (unsigned long)(1ul << s_bits), (unsigned long)s_hpoint);
+                 (unsigned long)(fading() ? currentDuty() : s_duty), (unsigned long)(1ul << s_bits),
+                 (unsigned long)s_hpoint);
         break;
     }
 }
@@ -105,7 +127,7 @@ bool setPwm(uint32_t freq, uint8_t bits, uint32_t duty, uint32_t hpoint, uint32_
     if (hpoint >= full) hpoint = full - 1;
     stopFade();
     if (s_mode != Mode::Pwm || freq != s_freq || bits != s_bits) {
-        ledcDetach(kPin);  // M5GFX's channel, ours, or nothing (plain GPIO)
+        detach();  // M5GFX's channel, ours, or nothing (plain GPIO)
         if (!ledcAttach(kPin, freq, bits)) {
             err = "LEDC can't make this frequency";
             // Put back what was there.
@@ -170,7 +192,7 @@ bool fade(uint32_t target, uint32_t ms, const char *&err) {
 
 void setGpio(bool high) {
     stopFade();
-    ledcDetach(kPin);
+    detach();
     pinMode(kPin, OUTPUT);
     digitalWrite(kPin, high && !s_suspended ? HIGH : LOW);
     s_mode = high ? Mode::High : Mode::Low;
@@ -217,9 +239,12 @@ void restore() {
 }
 
 void suspend() {
-    if (s_mode == Mode::Default || s_suspended) return;
+    if (s_suspended) return;
+    // Also in Default mode (M5GFX's pin, left alone): a backlight.* call
+    // while the screen is off must not light it.
     s_suspended = true;
-    stopFade();  // s_duty already holds where it was going
+    if (s_mode == Mode::Default) return;
+    stopFade();  // first: M5GFX's duty write would wait for a running fade
     if (s_mode == Mode::Pwm) writeDuty(0, s_hpoint);
     else digitalWrite(kPin, LOW);
 }
@@ -248,7 +273,8 @@ uint8_t litLevel() {
 }
 
 void tick() {
-    if (!s_log.pending()) return;
+    // A running fade is logged once it ends, with the duty it reached.
+    if (!s_log.pending() || fading()) return;
     char d[settle_log::kTextMax];
     describe(d, sizeof(d));
     if (s_log.due(millis(), d)) events::log("backlight_lab", d);

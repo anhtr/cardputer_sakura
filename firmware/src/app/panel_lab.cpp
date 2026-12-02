@@ -26,7 +26,7 @@ constexpr uint16_t kPartialStart = 100, kPartialEnd = 219;
 bool s_changed      = false;  // anything to undo
 uint32_t s_lastSleep = 0;     // millis() of the last sleep command (init's too)
 uint32_t s_spiDefault = 0;    // the clock M5GFX set up (40 MHz), read on first change
-int s_rate = 15, s_porch = 12;
+int s_rate = 15, s_porchBack = 12, s_porchFront = 12;
 settle_log::SettleLog s_timingLog;
 bool s_timingStarted = false;
 
@@ -47,7 +47,8 @@ void logPanel(const char *what, bool on) {
 lgfx::IBus *bus() { return M5.Display.getPanel()->getBus(); }
 
 void describeTiming(char *d, size_t n) {
-    snprintf(d, n, "rate %d porch %d spi %lu", s_rate, s_porch, (unsigned long)bus()->getClock());
+    snprintf(d, n, "rate %d porch %d/%d spi %lu", s_rate, s_porchBack, s_porchFront,
+             (unsigned long)bus()->getClock());
 }
 
 void timingChanged() {
@@ -133,7 +134,7 @@ void frameRate(int rtna) {
 void porch(int back, int front) {
     timingChanged();
     back = constrain(back, 1, 127), front = constrain(front, 1, 127);
-    s_porch = back;
+    s_porchBack = back, s_porchFront = front;
     // Idle and partial porches keep their power-on value (0x33).
     const uint8_t args[] = {(uint8_t)back, (uint8_t)front, 0x00, 0x33, 0x33};
     command(kPorctrl, args, sizeof(args));
@@ -204,7 +205,7 @@ void reset() {
     } else {
         disp.setBrightness(disp.getBrightness());
     }
-    s_rate = 15, s_porch = 12;
+    s_rate = 15, s_porchBack = 12, s_porchFront = 12;
     s_changed = false;
     describeTiming(d, sizeof(d));
     s_timingLog.baseline(d);

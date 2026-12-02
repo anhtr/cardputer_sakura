@@ -60,8 +60,10 @@ void enter() {
     uint8_t pending;
     if (s_brightnessLog.flush(pending)) logBrightness(pending);  // before screen_off
     s_level = M5.Display.getBrightness();
+    // An app's own PWM or steady level goes dark too. First: it stops a
+    // running hardware fade, which M5GFX's duty write would wait for.
+    backlight_lab::suspend();
     M5.Display.sleep();  // backlight 0, then panel sleep-in
-    backlight_lab::suspend();  // an app's own PWM or steady level goes dark too
     s_lit = 0;
     s_logic.enter(millis(), M5Cardputer.Keyboard.keyList().size());
     events::log("screen_off");

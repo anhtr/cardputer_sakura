@@ -42,7 +42,9 @@ local FREQS = { 100, 128, 200, 256, 400, 500, 1000, 2000, 4000, 5000, 8000, 1000
 local FADES = { 0, 50, 100, 200, 300, 500, 1000, 2000, 3000, 5000, 10000 }
 -- SPI write clock: 80 MHz / n. The panel's spec ends near 62 MHz, so 80 needs
 -- the limit break.
-local SPI = { 10000000, 13333333, 16000000, 20000000, 26666667, 40000000, 80000000 }
+-- Each is asked a hair above 80/n so the divider (which rounds the clock
+-- down) picks n; the clock really used comes back from lcd.spi_clock().
+local SPI = { 10000000, 13333334, 16000000, 20000000, 26666667, 40000000, 80000000 }
 local SPI_OVER_SPEC = 7
 -- FRCTRL2 frame rate by RTNA 0..31 (datasheet table, at the power-on porch).
 local RATE_HZ = { 119, 111, 105, 99, 94, 90, 86, 82, 78, 75, 72, 69, 67, 64, 62, 60, 58, 57, 55,
@@ -66,7 +68,7 @@ local SHIFTED = { ["!"] = "1", ["@"] = "2", ["#"] = "3", ["$"] = "4", ["%"] = "5
 local D = {
   own = false, -- false: the firmware still drives the backlight its own way
   mode = "pwm", freq = 256, bits = 9, duty = 512, floor = 16, hpoint = 0, fadeMs = 500,
-  faded = false, spi = 6, rate = 15, porch = 12,
+  faded = false, spi = 6, spiHz = 40000000, rate = 15, porch = 12,
   sleep = false, disp = true, idle = false, inv = false, depth = 16, gamma = 1, partial = false,
   led = LED_SAFE, color = 1, ledOn = true, limit = false, sound = true,
 }
@@ -271,7 +273,7 @@ SL.spi = {
     local new = s.spi + dir
     if new < 1 or new > #SPI or (new == SPI_OVER_SPEC and not s.limit) then return false end
     s.spi = new
-    lcd.spi_clock(SPI[new])
+    s.spiHz = lcd.spi_clock(SPI[new])
     return true
   end,
   frac = function() return (s.spi - 1) / (#SPI - 1) end,
@@ -372,7 +374,7 @@ local TOGGLES = {
       play({ { 1000, 60 }, { 700, 60 }, { 1000, 60 }, { 700, 60 } })
       return
     end
-    if s.spi == SPI_OVER_SPEC then s.spi = SPI_OVER_SPEC - 1; lcd.spi_clock(SPI[s.spi]) end
+    if s.spi == SPI_OVER_SPEC then s.spi = SPI_OVER_SPEC - 1; s.spiHz = lcd.spi_clock(SPI[s.spi]) end
     if s.led > LED_SAFE then s.led = LED_SAFE; applyLed() end
     toggled(false)
   end,
@@ -424,7 +426,7 @@ local function writeRow(why)
     sys.boot or 0, sys.millis(), sys.utc and sys.utc() or "", why,
     mv and math.floor(mv + 0.5) or "", dr and string.format("%.2f", dr) or "", f1(temp),
     blMode(), s.freq, info.freq, s.bits, s.duty, info.duty, s.floor, s.hpoint, s.fadeMs, b(s.faded),
-    SPI[s.spi], s.rate, s.porch, b(s.sleep), b(s.disp), b(s.idle), b(s.inv), s.depth, s.gamma,
+    s.spiHz, s.rate, s.porch, b(s.sleep), b(s.disp), b(s.idle), b(s.inv), s.depth, s.gamma,
     b(s.partial), status and string.format("%08X", status) or "", refresh and string.format("%.1f", refresh) or "",
     f1(drawMs), s.led, COLORS[s.color][1], b(s.ledOn), b(s.limit),
   }
@@ -555,7 +557,7 @@ local function drawSettings()
       string.format("min %.1f%%", floorDuty() * 100 / f) },
     { C.bl, "5/t", "Phase", tostring(s.hpoint), SL.hpoint.frac(), s.hpoint ~= D.hpoint, "hpoint" },
     { C.bl, "6/y", "Fade", s.fadeMs .. "ms", SL.fade.frac(), s.fadeMs ~= D.fadeMs, "for s" },
-    { C.pn, "0/p", "SPI", fmtMhz(SPI[s.spi]), SL.spi.frac(), s.spi ~= D.spi, spiNote },
+    { C.pn, "0/p", "SPI", fmtMhz(s.spiHz), SL.spi.frac(), s.spi ~= D.spi, spiNote },
     { C.pn, "7/u", "Rate", RATE_HZ[s.rate + 1] .. "Hz", SL.rate.frac(), s.rate ~= D.rate, "rtna " .. s.rate },
     { C.pn, "-/[", "Porch", s.porch .. "/" .. s.porch, SL.porch.frac(), s.porch ~= D.porch, "back/front" },
   }
@@ -640,7 +642,7 @@ local function drawReadings()
       { "Panel", panelLine, panelNote, panelCol },
       { "Format", formatLine, panelNote, panelCol },
       { "Refresh", refresh and string.format("%.1f Hz", refresh) or "--", "scanline" },
-      { "Draw", drawMs and string.format("%.1f ms/frame", drawMs) or "--", "at " .. fmtMhz(SPI[s.spi]) },
+      { "Draw", drawMs and string.format("%.1f ms/frame", drawMs) or "--", "at " .. fmtMhz(s.spiHz) },
     } },
     { C.lg, {
       { "Log", rows .. " rows", string.format("next %d:%02d", math.max(0, logAt - sys.millis()) // 60000,
