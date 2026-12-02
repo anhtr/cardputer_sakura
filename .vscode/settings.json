@@ -1,0 +1,26 @@
+{
+  "files.eol": "\n",
+  "files.insertFinalNewline": true,
+  "files.trimTrailingWhitespace": true,
+  "files.exclude": {
+    "**/.pio": true,
+    "launcher/.build": true
+  },
+  "search.exclude": {
+    "launcher/upstream": true,
+    "firmware/lib/lua": true
+  },
+
+  // C++: clangd reads firmware/compile_commands.json
+  // (made by tools/setup_wsl.sh or the "Firmware: refresh compile DB" task).
+  "clangd.arguments": [
+    "--compile-commands-dir=firmware",
+    "--query-driver=**/xtensa-esp32s3-elf-*",
+    "--header-insertion=never"
+  ],
+
+  // Python: the host tests.
+  "python.testing.unittestEnabled": true,
+  "python.testing.pytestEnabled": false,
+  "python.testing.unittestArgs": ["-s", "tests", "-p", "test_*.py"]
+}

@@ -1,0 +1,58 @@
+{
+  // Same steps as CI (.github/workflows/firmware.yml), run from WSL.
+  // There is deliberately no upload task: `pio run -t upload` writes over the
+  // launcher. Install local firmware from the SD card (docs/DEV_SETUP.md).
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Host tests",
+      "type": "shell",
+      "command": "uv run -p 3.12 --no-project python -m unittest discover -s tests",
+      "group": "test",
+      "problemMatcher": []
+    },
+    {
+      "label": "Check apps",
+      "type": "shell",
+      "command": "tools/check_apps.sh",
+      "group": { "kind": "test", "isDefault": true },
+      "problemMatcher": []
+    },
+    {
+      "label": "Simulate one app",
+      "type": "shell",
+      "command": "{ [ -x build/lua_run ] || tools/check_apps.sh >/dev/null; } && build/lua_run tools/app_sim.lua apps/${input:app}",
+      "problemMatcher": []
+    },
+    {
+      "label": "Firmware: build",
+      "type": "shell",
+      "command": "pio run -d firmware -e cardputer && f=firmware/.pio/build/cardputer/firmware.bin && s=$(stat -c%s $f) && echo \"firmware.bin: $s bytes (limit 3145728)\" && [ $s -le 3145728 ]",
+      "group": { "kind": "build", "isDefault": true },
+      "problemMatcher": []
+    },
+    {
+      "label": "Firmware: refresh compile DB",
+      "type": "shell",
+      "command": "pio run -d firmware -e cardputer -t compiledb",
+      "problemMatcher": []
+    },
+    {
+      "label": "Launcher: build",
+      "type": "shell",
+      "command": "launcher/build.sh",
+      "group": "build",
+      "problemMatcher": []
+    },
+    {
+      "label": "Firmware: copy to SD card",
+      "type": "shell",
+      "command": "cp firmware/.pio/build/cardputer/firmware.bin '${input:sdcard}/firmware.bin' && sync && echo 'Copied. Install it from the SD card in the launcher.'",
+      "problemMatcher": []
+    }
+  ],
+  "inputs": [
+    { "id": "app", "type": "promptString", "description": "App folder name in apps/", "default": "hello" },
+    { "id": "sdcard", "type": "promptString", "description": "SD card mount in WSL", "default": "/mnt/e" }
+  ]
+}

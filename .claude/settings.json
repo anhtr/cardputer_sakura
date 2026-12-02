@@ -1,0 +1,32 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(tools/check_apps.sh:*)",
+      "Bash(build/lua_run tools/app_sim.lua:*)",
+      "Bash(python3 -m unittest:*)",
+      "Bash(uv run -p 3.12 --no-project python -m unittest:*)",
+      "Bash(pio run -d firmware -e cardputer)",
+      "Bash(pio run -d firmware -e cardputer -t compiledb)",
+      "Bash(launcher/build.sh)",
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(git show:*)",
+      "Bash(git branch:*)",
+      "Bash(git fetch:*)",
+      "Bash(gh pr view:*)",
+      "Bash(gh pr list:*)",
+      "Bash(gh pr checks:*)",
+      "Bash(gh run view:*)",
+      "Bash(gh run list:*)"
+    ],
+    "deny": [
+      "Bash(pio run *upload*)",
+      "Bash(pio *upload*)",
+      "Bash(*esptool*)"
+    ],
+    "ask": [
+      "Bash(git push *main*)"
+    ]
+  }
+}

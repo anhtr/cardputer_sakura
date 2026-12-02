@@ -1,0 +1,8 @@
+# Everything is stored and checked out with LF, also on Windows: the bash
+# scripts and launcher/patches/*.patch break with CRLF.
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.bin binary
+*.pak binary

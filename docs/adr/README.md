@@ -36,6 +36,7 @@ add a new record and mark the old one "Superseded by ADR-NNNN".
 | [0028](0028-brightness-events-logged-once-settled.md) | `brightness` events logged once the level settles for 1 s (at least every 10 s while it keeps changing) | Accepted |
 | [0029](0029-home-screen-tile-grid.md) | Home screen as a 3-column tile grid (Favorites, All apps, Settings, categories); type to search, Alt + letter opens a tile; black/yellow, inverted selection | Accepted |
 | [0030](0030-led-off-logged-once-settled.md) | `led_off` logged once the LED has stayed dark for 1 s, so blinking is one `led_on` row | Accepted |
+| [0031](0031-local-dev-in-wsl.md) | Build and check in WSL (as CI); Windows only for USB; local firmware installed from the SD card, never `pio run -t upload` (it erases the launcher) | Accepted |
 
 ## Writing a new one
 

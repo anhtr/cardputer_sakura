@@ -1,0 +1,10 @@
+{
+  "$schema": "https://raw.githubusercontent.com/LuaLS/vscode-lua/master/setting/schema.json",
+  "runtime.version": "Lua 5.4",
+  "workspace.library": [],
+  "workspace.ignoreDir": [".pio", "build", "dist", "launcher", "firmware/lib"],
+  "diagnostics.globals": [
+    "screen", "keys", "sound", "led", "net", "storage", "sys",
+    "on_start", "on_frame", "on_key", "on_exit"
+  ]
+}

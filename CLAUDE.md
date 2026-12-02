@@ -103,6 +103,7 @@ New features are almost always a new folder in `apps/`. Read
 | `docs/APP_API.md` | Keep in sync when the API changes. |
 | `docs/adr/` | **You.** Add a record for each new decision (see above). |
 | `firmware/src/runtime/memory_policy.h` | RAM limits for apps (max, reserve, minimum). Tuning numbers; measure before lowering the reserve. |
+| `.vscode/`, `.claude/settings.json`, `.gitattributes`, `.luarc.json`, `docs/DEV_SETUP.md`, `tools/setup_wsl.sh` | **You.** Dev environment: builds run in WSL, as in CI ([ADR 0031](docs/adr/0031-local-dev-in-wsl.md)). |
 | `tools/app_categories.txt` | The allowed app categories. Add one when nothing fits; update `docs/APP_API.md` too. |
 | `tests/` | **You.** Host tests (Python 3, git, a C++ compiler). Run `python3 -m unittest discover -s tests`. CI runs them. Add tests here for logic that can run without a device. |
 | `firmware/src/runtime/api.cpp` | Add new app abilities here (see the end of APP_API.md). Also add a stub in `tools/app_sim.lua`. Don't change existing functions' behavior: apps depend on them. |
@@ -144,6 +145,9 @@ plain tuning or policy, propose moving the safe part into an unprotected file
   waiting for input in `app_setup()`.
 - Never call `M5Cardputer.update()` from `firmware/src/app/`; `main.cpp` does it.
 - Do not call `ESP.restart()`, `esp_ota_*`, or `Update.*` outside `firmware/src/system/`.
+- Never run `pio run -t upload` (or flash `firmware.bin` over USB in any way):
+  it writes over the launcher at 0x10000. Install local builds from the SD card
+  (`docs/DEV_SETUP.md`).
 - The firmware must stay under 3 MB (`firmware.bin`); CI fails above that. The
   launcher grows Sakura's slot when an update needs more room.
 - The launcher must fit its slot (`app0` in `launcher/partitions.csv`, now
