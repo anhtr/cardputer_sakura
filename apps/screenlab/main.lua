@@ -19,7 +19,10 @@
 -- screen (screen.direct, firmware 0.17), not through the 8-bit off-screen
 -- buffer the other pages use: the pattern is drawn once and only the moving
 -- things each frame. Older firmware draws it through the buffer.
--- All keys keep working while G0 has the screen off. Nothing is saved: the
+-- G0 works as everywhere else: it turns the screen off, and any key turns it
+-- back on at the app's backlight setting (that key does nothing else). A
+-- screen made dark by a setting (sleep, display off, LOW, duty 0) is a
+-- different thing: every key still works then. Nothing is saved: the
 -- app starts at the firmware's defaults, and Fn+` puts them back on exit.
 --
 -- Log rows (Enter, and every 60 s) go to log_b<boot>.csv in the app's data
@@ -888,10 +891,6 @@ end
 
 -- lifecycle -----------------------------------------------------------------------
 
-local OFF_KEYS = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "-", "q", "w", "e", "r", "t",
-  "y", "u", "i", "o", "p", "[", "a", "s", "d", "f", "g", "h", "j", "k", "l", "z", "x", "m",
-  "backspace", "enter", "space", "tab", "shift" }
-
 function on_start()
   s = copy(D)
   screen.buffered(true)
@@ -901,7 +900,6 @@ function on_start()
     screen.show()
     return
   end
-  if screen.off_keys then screen.off_keys(OFF_KEYS) end
   applyLed() -- the first LED call puts the backlight at full (ADR 0023)
   local i = backlight.info()
   if i.mode == "default" and i.bits == D.bits then D.duty = i.duty end
