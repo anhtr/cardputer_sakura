@@ -132,6 +132,14 @@ CYAN MAGENTA ORANGE GREY DARKGREY NAVY`, or `screen.rgb(r, g, b)` (0 to 255 each
 | `screen.brightness(0..255)` | Backlight; restored when the app exits. While the screen is off (G0), the level is kept for when it comes back on. Below 255 it also dims or cuts the LED's power once the app uses `led.*` (see LED) |
 | `screen.off_keys({names})` | Keys that still reach the app while the screen is off (G0), without turning it on. Names as in `keys.down()`, e.g. `{"up", "down", "enter"}`; `"up"` means the `;` key it is printed on. Replaces the earlier list; `nil` or `{}` clears it; cleared when the app exits. `nil` on firmware older than this function |
 
+Text uses the 6x8 font as code page 437: each byte of the string is one glyph,
+so all 256 glyphs can be drawn, not only ASCII. Write them as Lua byte escapes:
+`"\24"` up, `"\25"` down, `"\26"` right, `"\27"` left, `"\248"` degree sign,
+`"\3"` heart, `"\219"` full block, and the box-drawing glyphs at 179 to 218.
+UTF-8 text (`"→"`, `"°"`) is not decoded: each of its bytes shows as a
+separate glyph, so use the byte escapes instead. Each glyph is one character
+wide in `screen.text_width`.
+
 ## Sound
 
 | Function | |
