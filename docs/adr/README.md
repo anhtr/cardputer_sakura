@@ -38,6 +38,7 @@ add a new record and mark the old one "Superseded by ADR-NNNN".
 | [0030](0030-led-off-logged-once-settled.md) | `led_off` logged once the LED has stayed dark for 1 s, so blinking is one `led_on` row | Accepted |
 | [0031](0031-local-dev-in-wsl.md) | Build and check in WSL (as CI); Windows only for USB; local firmware installed from the SD card, never `pio run -t upload` (it erases the launcher) | Accepted |
 | [0032](0032-low-level-backlight-and-panel-for-apps.md) | Apps may drive the backlight PWM and the ST7789 panel directly (`backlight.*`, `lcd.*`); undone on exit by handing the pin back to M5GFX and a hardware reset of the panel; out-of-spec values gated in the app, not the firmware | Accepted |
+| [0033](0033-cpu-clock-and-light-sleep-for-apps.md) | Apps may set the CPU clock (`cpu.freq`) and light-sleep between frames (`cpu.light_sleep`); 240 MHz is put back first thing on exit; below 80 MHz refused while Wi-Fi is on, and gated in the app; automatic light sleep not available (framework built without power management) | Accepted |
 
 ## Writing a new one
 
