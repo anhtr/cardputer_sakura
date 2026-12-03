@@ -14,8 +14,8 @@
 --   2 / w  light sleep in every frame: off, 1 .. 100 ms
 --   3 / e  pace: how often the app does its work (draws), 33 ms .. 1 s
 --   d      load: idle (redraw once a second) or draw (whole screen every
---          paced frame, with a moving block)
---   l      limit break      m  sound on/off
+--          paced frame, with a block moving along the LOAD row)
+--   l      limit break      m  key beeps on/off
 --   b      benchmark: a Lua loop and one full screen push
 --   x      SD card test: write, read back and check a 4 KB file
 --   n      a 440 Hz tone, to hear whether the pitch holds
@@ -59,7 +59,7 @@ local keyCount, lastKey = 0, "-"
 local rows, logAt, readAt = 0, 0, 0
 local logName = "log_b" .. tostring(sys.boot or 0) .. ".csv"
 local acc, drawAt = 0, 0     -- pacing
-local block, blockDir = 150, 1
+local block, blockDir = 132, 1
 
 local function copy(t)
   local r = {}
@@ -110,7 +110,7 @@ local function changeClock(dir)
   local n = step(CLOCKS, s.clock, dir)
   if not n then buzz(); return end
   if n < SAFE_CLOCK and not s.limit then
-    say("below 80 MHz needs the limit break (l)", C.orange)
+    say("below 80 MHz needs LIMIT on", C.orange)
     buzz()
     return
   end
@@ -132,7 +132,7 @@ local function resetAll()
   s = copy(D)
   help = false
   bench, sd = nil, nil
-  say("reset: 240 MHz, no sleep, 33 ms, idle")
+  say("reset to defaults")
   settingChanged()
   beep(500, 80)
 end
@@ -151,7 +151,7 @@ local function runBench()
   screen.show()
   local pushUs = sys.micros() - t0
   bench = { lua_ms = luaUs / 1000, push_ms = pushUs / 1000, mhz = cpu.info().mhz }
-  say(string.format("bench at %d MHz: %d loops/ms", bench.mhz, math.floor(BENCH_N / math.max(bench.lua_ms, 0.001))))
+  say(string.format("bench: %d loops/ms", math.floor(BENCH_N / math.max(bench.lua_ms, 0.001))))
   beep(1200, 40)
 end
 
@@ -170,7 +170,7 @@ local function runSd()
   local t2 = sys.micros()
   local ok = okW and back == data
   sd = { ok = ok, write_ms = (t1 - t0) / 1000, read_ms = (t2 - t1) / 1000 }
-  say(ok and "SD: 4 KB written and read back" or "SD: test failed", ok and C.green or C.red)
+  say(ok and "SD: 4 KB read back ok" or "SD: test failed", ok and C.green or C.red)
   if ok then beep(1200, 40) else buzz() end
 end
 
@@ -255,15 +255,16 @@ local function tag(x, y, str, bg)
   return x + #str * 6 + 1
 end
 
-local function header()
+-- The battery on the right, or for 5 s the last message (31 characters fit).
+local function header(now)
   screen.rect(0, 0, 240, 10, C.navy, true)
   text(2, 1, "CPU Lab", C.white)
-  local mv = batteryAvg()
-  local right = mv and string.format("%dmV", math.floor(mv + 0.5)) or "--mV"
-  local lim = s.limit and " LIM ON " or " LIM off"
-  local x = 240 - 2 - 6 * (#right + #lim)
-  x = text(x, 1, right, C.white)
-  text(x, 1, lim, s.limit and C.red or C.lgrey)
+  local right, color = msg, msgColor
+  if now >= msgUntil then
+    local mv = batteryAvg()
+    right, color = mv and string.format("%dmV", math.floor(mv + 0.5)) or "--mV", C.white
+  end
+  text(240 - 2 - 6 * #right, 1, right, color)
 end
 
 local function footer()
@@ -289,80 +290,73 @@ local function fmtK(b) return string.format("%dk", b // 1024) end
 
 local function mmss(sec) return string.format("%d:%02d", sec // 60, sec % 60) end
 
--- One item of the toggle row; the cursor's item gets a grey background.
-local function toggleItem(x, key, label, value, color, sel)
-  local w = (#key + #label + #value) * 6 + 10
-  if sel then screen.rect(x - 2, 42, w + 4, 9, C.dim, true) end
-  x = text(x, 43, key, C.yellow)
-  x = text(x + 4, 43, label, sel and C.white or C.lgrey)
-  return text(x + 6, 43, value, color)
-end
+-- One row per item, in the order the arrow keys walk them (ITEMS).
+local ROW_Y = 12           -- first row; then every 10 px
+local STATS_Y = 104        -- the two rows of readings, below a line
+
+local function rowY(n) return ROW_Y + (n - 1) * 10 end
 
 local function drawMain(now)
   local i = info or cpu.info()
   local mhz = CLOCKS[s.clock]
   local real = i.mhz ~= mhz and (" real " .. i.mhz) or ""
-  row(12, "1/q", "CLOCK", mhz .. " MHz" .. real, s.clock ~= D.clock,
+  row(rowY(1), "1/q", "CLOCK", mhz .. " MHz" .. real, s.clock ~= D.clock,
     "APB " .. (i.apb_hz // 1000000) .. " MHz", cursor == 1)
   local sl = SLEEPS[s.sleep]
-  row(22, "2/w", "SLEEP", sl == 0 and "off" or (sl .. " ms"), s.sleep ~= D.sleep,
+  row(rowY(2), "2/w", "SLEEP", sl == 0 and "off" or (sl .. " ms"), s.sleep ~= D.sleep,
     "asleep " .. asleepPct .. "%", cursor == 2)
-  row(32, "3/e", "PACE", PACES[s.pace] .. " ms", s.pace ~= D.pace,
+  row(rowY(3), "3/e", "PACE", PACES[s.pace] .. " ms", s.pace ~= D.pace,
     "busy " .. string.format("%.1f", busyUs / 1000) .. " ms", cursor == 3)
-  local x = toggleItem(4, "d", "LOAD", s.load, s.load ~= D.load and C.orange or C.white, cursor == 4)
-  x = toggleItem(x + 12, "l", "LIM", s.limit and "ON" or "off", s.limit and C.red or C.white, cursor == 5)
-  toggleItem(x + 12, "m", "SND", s.sound and "on" or "off", s.sound and C.white or C.orange, cursor == 6)
-
-  if bench then
-    row(55, "b", "BENCH", string.format("lua %.1f ms", bench.lua_ms), false,
-      string.format("push %.1f ms @%d", bench.push_ms, bench.mhz), cursor == 7)
-  else
-    row(55, "b", "BENCH", "-", false, "loop + push", cursor == 7)
-  end
-  if sd then
-    row(65, "x", "SD", sd.ok and "ok" or "FAILED", not sd.ok,
-      string.format("w %.1f r %.1f ms", sd.write_ms, sd.read_ms), cursor == 8)
-  else
-    row(65, "x", "SD", "-", false, "write + read 4 KB", cursor == 8)
-  end
-  row(75, "n", "TONE", "440 Hz", false, "pitch holds?", cursor == 9)
-
-  local dr = drain()
-  x = text(2, 87, "DRAIN", C.lgrey)
-  x = text(x + 6, 87, dr and string.format("%.2f mV/min", dr) or "wait 1 min", C.cyan)
-  text(math.max(x + 6, 150), 87, "since " .. mmss(sinceS()), C.grey)
-  x = text(2, 97, "TEMP", C.lgrey)
-  x = text(x + 6, 97, temp and string.format("%.1fC", temp) or "-", C.white)
-  x = text(x + 12, 97, "KEYS", C.lgrey)
-  text(x + 6, 97, keyCount .. " " .. lastKey, C.white)
-  local free, largest = 0, 0
-  if sys.heap then free, largest = sys.heap() end
-  x = text(2, 107, "HEAP", C.lgrey)
-  x = text(x + 6, 107, fmtK(free) .. "/" .. fmtK(largest), C.white)
-  x = text(x + 12, 107, "LUA", C.lgrey)
-  text(x + 6, 107, fmtK(sys.memory()), C.white)
-  if now < msgUntil then
-    text(2, 116, msg, msgColor)
-  else
-    text(2, 116, "log " .. rows .. " rows  " .. logName, C.grey)
-  end
+  row(rowY(4), "d", "LOAD", s.load, s.load ~= D.load, s.load == "idle" and "redraw 1/s" or nil, cursor == 4)
   if s.load == "draw" then -- something that moves, so the screen really changes each frame
     block = block + blockDir * 6
-    if block > 230 or block < 150 then blockDir = -blockDir end
-    screen.rect(block, 98, 8, 16, C.green, true)
+    if block > 226 or block < 132 then blockDir = -blockDir end
+    screen.rect(block, rowY(4), 10, 7, C.green, true)
   end
+  row(rowY(5), "l", "LIMIT", s.limit and "ON" or "off", s.limit, "allows 40-10 MHz", cursor == 5)
+  row(rowY(6), "m", "SOUND", s.sound and "on" or "off", not s.sound, "key beeps", cursor == 6)
+  if bench then
+    row(rowY(7), "b", "BENCH", string.format("lua %.1f ms", bench.lua_ms), false,
+      string.format("push %.1f ms @%d", bench.push_ms, bench.mhz), cursor == 7)
+  else
+    row(rowY(7), "b", "BENCH", "-", false, "loop + push", cursor == 7)
+  end
+  if sd then
+    row(rowY(8), "x", "SD", sd.ok and "ok" or "FAILED", not sd.ok,
+      string.format("w %.1f r %.1f ms", sd.write_ms, sd.read_ms), cursor == 8)
+  else
+    row(rowY(8), "x", "SD", "-", false, "write + read 4 KB", cursor == 8)
+  end
+  row(rowY(9), "n", "TONE", "440 Hz", false, "pitch holds?", cursor == 9)
+
+  screen.rect(0, STATS_Y - 3, 240, 1, C.dim, true)
+  local dr = drain()
+  local x = text(2, STATS_Y, "DRAIN", C.lgrey)
+  x = text(x + 6, STATS_Y, dr and string.format("%.2f mV/min", dr) or "wait 1 min", C.cyan)
+  text(x + 6, STATS_Y, "over " .. mmss(sinceS()), C.grey)
+  local t = temp and string.format("%.1fC", temp) or "-C"
+  text(238 - 6 * #t, STATS_Y, t, C.white)
+  local free, largest = 0, 0
+  if sys.heap then free, largest = sys.heap() end
+  local y = STATS_Y + 10
+  x = text(2, y, "HEAP", C.lgrey)
+  x = text(x + 6, y, fmtK(free) .. "/" .. fmtK(largest), C.white)
+  x = text(x + 12, y, "LUA", C.lgrey)
+  x = text(x + 6, y, fmtK(sys.memory()), C.white)
+  x = text(x + 12, y, "KEYS", C.lgrey)
+  text(x + 6, y, keyCount .. " " .. lastKey, C.white)
 end
 
 local HELP = {
   "\24\25 pick a row, \27\26 change or run it",
   "1/q clock  2/w sleep  3/e pace",
-  "Below 80 MHz (l first) the bus clock",
+  "Below 80 MHz (LIMIT on) the bus clock",
   "slows too: screen SPI, backlight PWM.",
   "Sleep: light sleep in every frame;",
   "keys pressed then may be missed.",
   "Pace: how often the app draws.",
-  "d idle/draw load   b bench   x SD",
-  "n tone   m sound   Del reset",
+  "d load  l limit  m sound  b bench",
+  "x SD check  n tone  Del reset",
   "Enter log row (also every 60 s).",
   "Drain restarts at each change:",
   "wait 1 min, 5+ for a good reading.",
@@ -378,7 +372,7 @@ drawScreen = function(now)
   if help then
     drawHelp()
   else
-    header()
+    header(now)
     drawMain(now)
     footer()
   end
@@ -471,7 +465,7 @@ function on_key(k)
     help = not help
   elseif k.enter then
     writeRow("mark")
-    say("log row " .. (rows) .. " written")
+    say("log row " .. rows .. " written")
     beep(880, 200)
   else
     local arrow = k.up and "up" or k.down and "down" or k.left and "left" or k.right and "right"
