@@ -78,7 +78,11 @@ local function toggled(on) beep(on and 900 or 600, 60) end
 
 local function settingChanged()
   changedAt = sys.millis()
-  mvHist, histAt = {}, 0
+  -- The drain starts again with readings taken after the change only: the
+  -- ring is emptied too, and the first point waits until it has filled again
+  -- (32 readings take 1 s at 30 frames a second, about 4 s with 100 ms sleep).
+  mvRing, mvAt = {}, 1
+  mvHist, histAt = {}, changedAt + 5000
   winStart, winSlept = sys.micros(), 0
 end
 
