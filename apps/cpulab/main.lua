@@ -278,10 +278,7 @@ local function footer()
 end
 
 local function row(y, key, label, value, changed, note, sel)
-  if sel then
-    screen.rect(0, y - 1, 240, 9, C.dim, true)
-    screen.rect(0, y - 1, 2, 9, C.yellow, true)
-  end
+  if sel then screen.rect(0, y - 1, 240, 9, C.dim, true) end
   text(2, y, key, C.yellow)
   text(26, y, label, sel and C.white or C.lgrey)
   local x = text(66, y, value, changed and C.orange or C.white)
