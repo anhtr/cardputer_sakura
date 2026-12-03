@@ -51,8 +51,18 @@ struct Info {
     int bandwidth;               // 20 or 40, 0 when off
     int listen;                  // beacons (3 when the config says 0, the default)
     uint32_t ip, gateway;
+    // The link since the app started (resetStats()), from Wi-Fi events:
+    uint32_t drops;       // disconnects, not counting the device leaving on purpose
+    uint32_t joins;       // connections that got an address
+    int lastReason;       // the last disconnect's reason code (802.11), 0 if none
+    uint32_t rejoinMs;    // the last time from losing the link (or the radio
+                          // starting) to having an address again, 0 if none yet
 };
 Info info();
+
+// Zeroes the link counters; api::registerAll() calls it as each app starts.
+// The first call also starts listening to Wi-Fi events.
+void resetStats();
 
 // Scan without leaving the network (connected only). start: false with
 // `err` if not connected or a scan is running. result: -1 while running,

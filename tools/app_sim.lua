@@ -235,8 +235,10 @@ function wifi.listen_interval(n)
 end
 function wifi.reconnect() if not wf.on then return wifi_off() end return true end
 function wifi.info()
-  if not wf.on then return { on = false, connected = false } end
-  return { on = true, connected = true, ssid = "SimNet", rssi = -50 - math.random(0, 20), channel = 6,
+  local drops = now_ms // 120000
+  if not wf.on then return { on = false, connected = false, drops = drops, joins = 0, last_reason = 0, rejoin_ms = 0 } end
+  return { on = true, connected = true, drops = drops, joins = drops + 1, last_reason = drops > 0 and 200 or 0,
+    rejoin_ms = drops > 0 and 1500 or 0, ssid = "SimNet", rssi = -50 - math.random(0, 20), channel = 6,
     link_bw = wf.bw, phy = wf.proto:sub(-1), tx_dbm = wf.tx, power_save = wf.ps, protocol = wf.proto,
     bandwidth = wf.bw, listen_interval = wf.listen, ip = "192.168.1.50", gateway = "192.168.1.1" }
 end

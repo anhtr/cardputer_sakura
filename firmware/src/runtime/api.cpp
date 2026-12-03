@@ -588,16 +588,25 @@ void setIp(lua_State *L, const char *key, uint32_t ip) {
 }
 
 // wifi.info() -> {on, connected, ssid, rssi, channel, link_bw, phy,
-//                 tx_dbm, power_save, protocol, bandwidth, listen_interval, ip, gateway}
+//                 tx_dbm, power_save, protocol, bandwidth, listen_interval, ip, gateway,
+//                 drops, joins, last_reason, rejoin_ms}
 int l_wifiInfo(lua_State *L) {
     static const char *const ps[]    = {"none", "min", "max"};
     static const char *const proto[] = {"b", "bg", "bgn"};
     wifi_lab::Info i = wifi_lab::info();
-    lua_createtable(L, 0, 14);
+    lua_createtable(L, 0, 18);
     lua_pushboolean(L, i.on);
     lua_setfield(L, -2, "on");
     lua_pushboolean(L, i.connected);
     lua_setfield(L, -2, "connected");
+    lua_pushinteger(L, i.drops);
+    lua_setfield(L, -2, "drops");
+    lua_pushinteger(L, i.joins);
+    lua_setfield(L, -2, "joins");
+    lua_pushinteger(L, i.lastReason);
+    lua_setfield(L, -2, "last_reason");
+    lua_pushinteger(L, i.rejoinMs);
+    lua_setfield(L, -2, "rejoin_ms");
     if (i.on) {
         if (i.txQuarterDbm >= 0) {
             lua_pushnumber(L, i.txQuarterDbm / 4.0);
@@ -1063,6 +1072,7 @@ void registerAll(lua_State *L) {
         {"scan_result", l_wifiScanResult}, {"ping", l_wifiPing},     {"tcp", l_wifiTcp},
         {"download", l_wifiDownload}, {"default", l_wifiDefault},    {nullptr, nullptr}};
     newLib(L, "wifi", wifi);
+    wifi_lab::resetStats();  // link counters count from this app's start
 
     static const luaL_Reg net[] = {{"connected", l_connected}, {"get", l_get}, {nullptr, nullptr}};
     newLib(L, "net", net);

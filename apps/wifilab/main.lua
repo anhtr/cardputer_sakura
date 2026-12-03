@@ -18,12 +18,16 @@
 --   4 / r  protocol: b, bg, bgn      5 / t  bandwidth: 20 or 40 MHz
 --          (the listen interval, protocol and bandwidth rejoin the network)
 --   d      load: idle, or download 64 KB over and over
---   s      scan (Tab shows the list)   p  ping the router, and time a
---          connection to github.com    g  speed: download 256 KB of the
---          latest firmware.bin from this repo's releases
+--   s      scan (Tab shows the list)
+--   p      ping the router 20 times, one per frame: loss, average, jitter
+--          and the first ping (slow when power save let the radio sleep);
+--          then time a connection to github.com
+--   g      speed: download 256 KB of the latest firmware.bin from this
+--          repo's releases
 --   l      limit break     m  key beeps on/off
 --   Del    reset everything (the radio restarts)   Enter  write a log row
---   Tab    the networks found, then help
+--   Tab    the link (drops, rejoin time, ping details) and the networks
+--          found, then help
 -- The drain resets when a setting changes, so it reads "since the change".
 -- Log rows (Enter, and every 60 s) go to log_b<boot>.csv in the app's data
 -- folder. Nothing is saved: leaving the app (Fn+`) restarts the radio with
@@ -47,6 +51,7 @@ local SPEED_URL = "https://github.com/anhtr/cardputer_sakura/releases/latest/dow
 local SPEED_BYTES = 256 * 1024
 local LOAD_BYTES = 64 * 1024
 local TCP_HOST = "github.com"
+local PING_COUNT = 20
 local LOG_EVERY_MS = 60000
 
 -- The defaults are what the firmware set (read in on_start), so Del and the
@@ -63,7 +68,8 @@ local mvHist, histAt = {}, 0 -- one average every 10 s, the last 10 minutes
 local changedAt = 0          -- the last setting change (the drain starts again)
 local temp, info = nil, nil
 local nets, scanning = nil, false
-local ping, dnsMs, tcpMs = nil, nil, nil
+local ping, dnsMs, tcpMs = nil, nil, nil -- ping: the last burst's summary (pingSummary)
+local burst = nil            -- the burst running: { times = {ms or false, ...} }
 local speed = nil            -- { kbps, head_ms, bytes }
 local loadN, loadBytes, loadMs, loadAt = 0, 0, 0, 0
 local keyCount = 0
@@ -213,7 +219,7 @@ local function toggleRadio()
   local keep = { load = s.load, limit = s.limit, sound = s.sound }
   s = copy(D)
   for k, v in pairs(keep) do s[k] = v end
-  nets, ping, dnsMs, tcpMs, speed = nil, nil, nil, nil, nil
+  nets, ping, dnsMs, tcpMs, speed, burst = nil, nil, nil, nil, nil, nil
   say(on and "radio on: joining..." or "radio off")
   info = wifi.info()
   settingChanged()
@@ -225,7 +231,7 @@ local function resetAll()
   s = copy(D)
   s.sound = snd
   page = "main"
-  nets, ping, dnsMs, tcpMs, speed = nil, nil, nil, nil, nil
+  nets, ping, dnsMs, tcpMs, speed, burst = nil, nil, nil, nil, nil, nil
   say("reset: the radio restarts")
   info = wifi.info()
   settingChanged()
@@ -243,14 +249,52 @@ local function runScan()
 end
 
 local function runPing()
-  local ms, err = wifi.ping()
-  ping = ms
-  if not ms then failed("ping", err) end
+  if burst then return end
+  burst = { times = {} }
+  say("pinging the router...")
+end
+
+-- Over a finished burst: the first ping (after a quiet spell, power save may
+-- have the radio asleep), then the rest: min, average, max, and jitter (the
+-- average change between one ping and the next).
+local function pingSummary(times)
+  local r = { lost = 0, first = times[1] or nil }
+  local warm, prev, jsum, jn = {}, nil, 0, 0
+  for k, t in ipairs(times) do
+    if not t then
+      r.lost = r.lost + 1
+      prev = nil
+    else
+      if k > 1 then -- the first is the wake-up delay, kept apart
+        warm[#warm + 1] = t
+        if prev then jsum, jn = jsum + math.abs(t - prev), jn + 1 end
+        prev = t
+      end
+    end
+  end
+  r.loss = r.lost * 100 // #times
+  if #warm > 0 then
+    local sum, lo, hi = 0, math.huge, 0
+    for _, t in ipairs(warm) do sum, lo, hi = sum + t, math.min(lo, t), math.max(hi, t) end
+    r.avg, r.min, r.max = sum / #warm, lo, hi
+  end
+  if jn > 0 then r.jitter = jsum / jn end
+  return r
+end
+
+-- One ping per frame, so the screen keeps moving; then the github.com timing.
+local function pingStep()
+  local ms = wifi.ping(nil, 1000)
+  burst.times[#burst.times + 1] = ms or false
+  if #burst.times < PING_COUNT then return end
+  ping, burst = pingSummary(burst.times), nil
   local d, t = wifi.tcp(TCP_HOST)
   dnsMs, tcpMs = d, t
   if not d then failed("tcp", t) end
-  if ms and d then
-    say(string.format("router %.1f ms, github %.0f ms", ms, t))
+  if ping.lost == PING_COUNT then
+    failed("ping", "no answers")
+  else
+    say(string.format("%d%% lost, avg %.1f ms", ping.loss, ping.avg or ping.first))
     beep(1200, 40)
   end
 end
@@ -327,8 +371,9 @@ local function writeRow(why)
   if not storage.exists(logName) then
     storage.write(logName, "boot,uptime_ms,utc,why,bat_mv,drain_mv_min,since_s,temp_c,radio,connected,"
       .. "rssi,channel,phy,link_bw,tx_set_dbm,tx_dbm,power_save,listen,protocol,bandwidth,load,"
-      .. "load_count,load_kbps,ping_ms,dns_ms,tcp_ms,speed_kbps,speed_head_ms,nets,best_rssi,"
-      .. "heap_free,keys,limit\n")
+      .. "load_count,load_kbps,ping_first_ms,ping_avg_ms,ping_min_ms,ping_max_ms,ping_jitter_ms,"
+      .. "ping_loss_pct,dns_ms,tcp_ms,speed_kbps,speed_head_ms,nets,best_rssi,drops,joins,"
+      .. "last_reason,rejoin_ms,heap_free,keys,limit\n")
   end
   local i = info or wifi.info()
   local mv, dr = batteryAvg(), drain()
@@ -342,8 +387,11 @@ local function writeRow(why)
     i.on and 1 or 0, i.connected and 1 or 0, i.rssi or "", i.channel or "", i.phy or "", i.link_bw or "",
     i.on and TXS[s.tx] or "", i.tx_dbm or "", i.power_save or "", i.listen_interval or "", i.protocol or "",
     i.bandwidth or "", s.load, loadN, loadN > 0 and f1(kbps(loadBytes, loadMs)) or "",
-    f2(ping), f1(dnsMs), f1(tcpMs), speed and f1(speed.kbps) or "", speed and speed.head_ms or "",
-    nets and #nets or "", nets and nets[1] and nets[1].rssi or "", free, keyCount, s.limit and 1 or 0,
+    ping and f2(ping.first) or "", ping and f2(ping.avg) or "", ping and f2(ping.min) or "",
+    ping and f2(ping.max) or "", ping and f2(ping.jitter) or "", ping and ping.loss or "",
+    f1(dnsMs), f1(tcpMs), speed and f1(speed.kbps) or "", speed and speed.head_ms or "",
+    nets and #nets or "", nets and nets[1] and nets[1].rssi or "",
+    i.drops or "", i.joins or "", i.last_reason or "", i.rejoin_ms or "", free, keyCount, s.limit and 1 or 0,
   }
   for k, v in ipairs(fields) do fields[k] = tostring(v) end
   storage.append(logName, table.concat(fields, ",") .. "\n")
@@ -427,8 +475,15 @@ local function drawMain(now)
   local best = nets and nets[1] and string.format("best %d dBm", nets[1].rssi) or "Tab: list"
   row(rowY(9), "s", "SCAN", scanning and "..." or (nets and (#nets .. " nets") or "-"), false,
     nets and best or "every channel", cursor == 9)
-  row(rowY(10), "p", "PING", ping and string.format("%.1f ms", ping) or "-", false,
-    tcpMs and string.format("github %.0f ms", tcpMs) or "router, github", cursor == 10)
+  local pv, pn = "-", "router x" .. PING_COUNT
+  if burst then
+    pv, pn = "...", #burst.times .. "/" .. PING_COUNT
+  elseif ping then
+    pv = ping.avg and string.format("%.1f ms", ping.avg) or "-"
+    pn = string.format("%d%% 1st %s jit %s", ping.loss, ping.first and string.format("%.0f", ping.first) or "-",
+      ping.jitter and string.format("%.1f", ping.jitter) or "-")
+  end
+  row(rowY(10), "p", "PING", pv, ping and ping.lost > 0, pn, cursor == 10)
   row(rowY(11), "g", "SPEED", speed and string.format("%.0f KB/s", speed.kbps) or "-", false,
     speed and string.format("+%d ms to start", speed.head_ms) or "256 KB release", cursor == 11)
 
@@ -436,26 +491,45 @@ local function drawMain(now)
   local dr = drain()
   local x = text(2, STATS_Y, "DRAIN", C.lgrey)
   x = text(x + 6, STATS_Y, dr and string.format("%.2f mV/min", dr) or "wait 1 min", C.cyan)
-  text(x + 6, STATS_Y, "over " .. mmss(sinceS()), C.grey)
+  x = text(x + 6, STATS_Y, mmss(sinceS()), C.grey)
+  local drops = i.drops or 0
+  x = text(x + 12, STATS_Y, "DROPS", C.lgrey)
+  text(x + 6, STATS_Y, tostring(drops), drops > 0 and C.orange or C.white)
   local t = temp and string.format("%.1fC", temp) or "-C"
   text(238 - 6 * #t, STATS_Y, t, C.white)
 end
 
+local function ms(v, fmt) return v and string.format(fmt or "%.1f", v) or "-" end
+
 local function drawNets()
   header(sys.millis())
-  if not nets or #nets == 0 then
-    text(4, 16, scanning and "scanning..." or "no scan yet: press s", C.white)
+  local i = info or wifi.info()
+  text(2, 13, "LINK", C.yellow)
+  text(32, 13, string.format("drops %d  joins %d  reason %d", i.drops or 0, i.joins or 0, i.last_reason or 0),
+    C.white)
+  text(32, 23, "last rejoin " .. ((i.rejoin_ms or 0) > 0 and (i.rejoin_ms .. " ms") or "-"), C.white)
+  text(2, 33, "PING", C.yellow)
+  if ping then
+    text(32, 33, string.format("1st %s avg %s min %s max %s", ms(ping.first, "%.0f"), ms(ping.avg),
+      ms(ping.min), ms(ping.max, "%.0f")), C.white)
+    text(32, 43, string.format("jitter %s ms  lost %d/%d", ms(ping.jitter), ping.lost, PING_COUNT), C.white)
   else
-    text(2, 13, "SSID", C.lgrey)
-    text(180, 13, "dBm", C.lgrey)
-    text(210, 13, "ch", C.lgrey)
-    for k = 1, math.min(#nets, 11) do
-      local n, y = nets[k], 13 + k * 10
+    text(32, 33, "none yet: press p", C.grey)
+  end
+  text(2, 53, "WEB", C.yellow)
+  text(32, 53, tcpMs and string.format("%s dns %s ms  tcp %s ms", TCP_HOST, ms(dnsMs, "%.0f"), ms(tcpMs, "%.0f"))
+    or "-", C.white)
+  screen.rect(0, 63, 240, 1, C.dim, true)
+  if not nets or #nets == 0 then
+    text(2, 67, scanning and "scanning..." or "no scan yet: press s", C.grey)
+  else
+    for k = 1, math.min(#nets, 5) do
+      local n, y = nets[k], 57 + k * 10
       local name = n.ssid ~= "" and n.ssid or "(hidden)"
       local mine = info and info.ssid == n.ssid
       text(2, y, name:sub(1, 28), mine and C.green or C.white)
       text(180, y, tostring(n.rssi), C.cyan)
-      text(210, y, tostring(n.channel), C.white)
+      text(210, y, "ch" .. n.channel, C.white)
     end
   end
 end
@@ -467,7 +541,7 @@ local HELP = {
   "Listen, protocol, bandwidth rejoin.",
   "Listen counts only with save max.",
   "d load  l limit  m sound",
-  "s scan  p ping  g speed (blocks 1-5 s)",
+  "s scan  p ping x20  g speed (blocks)",
   "Del reset (radio restarts)",
   "Enter log row (also every 60 s).",
   "Drain restarts at each change:",
@@ -613,7 +687,8 @@ function on_frame(dt)
   sample(now)
   if now >= logAt then writeRow("auto") end
   -- Load: one 64 KB download about every 2 s, while connected.
-  if s.load == "dl" and now >= loadAt and info and info.connected then
+  if burst then pingStep() end
+  if s.load == "dl" and not burst and now >= loadAt and info and info.connected then
     local r = wifi.download(SPEED_URL, LOAD_BYTES)
     if r and r.status == 200 then
       loadN, loadBytes, loadMs = loadN + 1, loadBytes + r.bytes, loadMs + r.body_ms
@@ -621,6 +696,7 @@ function on_frame(dt)
     loadAt = sys.millis() + 2000
     drawAt = 0
   end
+  if burst then drawAt = 0 end -- show the count going up
   if now >= drawAt then
     drawScreen(now)
     screen.show()

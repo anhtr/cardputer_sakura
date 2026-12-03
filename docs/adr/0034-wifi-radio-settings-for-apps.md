@@ -76,6 +76,16 @@ What the platform does (Arduino-ESP32 3.3.13 on ESP-IDF 5.5, as pinned in
   the redirect to the asset host) and the time for the body separately; it
   blocks for at most 10 s and does not count toward the 3 s limit. The app
   downloads 256 KB of the latest `firmware.bin` from this repo's releases.
+  The app pings the router 20 times, one ping per frame so the screen keeps
+  moving, and reports the loss, the average, minimum and maximum, the jitter,
+  and the first ping apart from the rest: with power save the radio may be
+  asleep when it is sent, so it shows the wake-up delay.
+- **Link counters.** `wifi_lab` listens to Wi-Fi events (`WiFi.onEvent`, as
+  the event log does) and counts, from each app's start, the disconnects
+  (not counting the device leaving on purpose), the joins, the last
+  disconnect reason and the last time to get an address again. `wifi.info()`
+  returns them, so the app can show when a setting makes the link unstable
+  before downloads fail.
 - **Logging** (ADR 0021, 0028). One `wifi_radio` event with the settings
   (`"tx 8.50 ps max li 10 bgn 20"`) once a run of changes settles
   (`settle_log.h`), and `wifi_radio` `"reset"` when the exit restarts the

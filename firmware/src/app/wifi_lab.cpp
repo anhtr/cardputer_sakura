@@ -73,6 +73,31 @@ bool needOn(const char *&err) {
     return false;
 }
 
+// Link counters, written by the Wi-Fi event task (onWifi), read by the app.
+volatile uint32_t s_drops = 0, s_joins = 0, s_rejoinMs = 0, s_downAt = 0;
+volatile int s_lastReason = 0;
+bool s_listening = false;
+
+void onWifi(arduino_event_id_t id, arduino_event_info_t info) {
+    uint32_t now = millis();
+    switch (id) {
+        case ARDUINO_EVENT_WIFI_STA_START: s_downAt = now ? now : 1; break;
+        case ARDUINO_EVENT_WIFI_STA_DISCONNECTED: {
+            uint8_t reason = info.wifi_sta_disconnected.reason;
+            s_lastReason   = reason;
+            if (reason != WIFI_REASON_ASSOC_LEAVE) s_drops = s_drops + 1;  // not a reconnect() of ours
+            if (!s_downAt) s_downAt = now ? now : 1;  // the first of a run of failed attempts
+            break;
+        }
+        case ARDUINO_EVENT_WIFI_STA_GOT_IP:
+            s_joins = s_joins + 1;
+            if (s_downAt) s_rejoinMs = now - s_downAt;
+            s_downAt = 0;
+            break;
+        default: break;
+    }
+}
+
 uint32_t elapsedUs(int64_t t0) { return (uint32_t)(esp_timer_get_time() - t0); }
 
 }  // namespace
@@ -160,8 +185,23 @@ void radioOff() {
     s_dirty = false;
 }
 
+void resetStats() {
+    if (!s_listening) {
+        WiFi.onEvent(onWifi);
+        s_listening = true;
+    }
+    s_drops      = 0;
+    s_joins      = 0;
+    s_rejoinMs   = 0;
+    s_lastReason = 0;
+}
+
 Info info() {
     Info i{};
+    i.drops      = s_drops;
+    i.joins      = s_joins;
+    i.lastReason = s_lastReason;
+    i.rejoinMs   = s_rejoinMs;
     i.txQuarterDbm = i.ps = i.protocol = -1;
     i.on           = wifi_setup::isOn();
     i.connected    = wifi_setup::isConnected();
