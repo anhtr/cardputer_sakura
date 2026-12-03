@@ -5,6 +5,9 @@
 -- see what each does to battery drain, temperature and speed (issue #51,
 -- ADR 0033).
 --
+-- Arrow keys (with or without Fn): up/down pick a row, left/right change it
+-- (or run it, on the three test rows). The letter keys below are shortcuts
+-- that do the same and move the cursor to their row.
 -- Keys (each one beeps; the beep's pitch is itself a test at low clocks):
 --   1 / q  clock up / down: 240, 160, 80 MHz; 40, 20, 10 MHz need the
 --          limit break (l), because the bus clock slows down with them
@@ -26,7 +29,7 @@ local C = {
   white = screen.WHITE, black = screen.BLACK, navy = screen.NAVY,
   yellow = screen.rgb(255, 255, 0), red = screen.rgb(255, 0, 0), orange = screen.rgb(255, 165, 0),
   grey = screen.rgb(128, 128, 128), lgrey = screen.rgb(170, 170, 170), green = screen.rgb(64, 224, 96),
-  darkred = screen.rgb(72, 16, 16), dim = screen.rgb(60, 60, 60), cyan = screen.rgb(0, 255, 255),
+  darkred = screen.rgb(72, 16, 16), dim = screen.rgb(73, 73, 85), cyan = screen.rgb(0, 255, 255), -- dim: grey in the 8-bit buffer
 }
 
 local CLOCKS = { 10, 20, 40, 80, 160, 240 }   -- MHz, low to high
@@ -40,6 +43,7 @@ local LOG_EVERY_MS = 60000
 local D = { clock = 6, sleep = 1, pace = 1, load = "idle", limit = false, sound = true }
 local s = {}
 local help = false
+local cursor = 1             -- the row the arrow keys work on (ITEMS below)
 local msg, msgColor, msgUntil = "", C.white, 0
 
 -- readings
@@ -266,57 +270,65 @@ local function footer()
   screen.rect(0, 125, 240, 10, C.darkred, true)
   local x = tag(2, 127, "DEL", C.red)
   x = text(x + 3, 127, "reset", C.white)
-  for _, kv in ipairs({ { "TAB", "help" }, { "ENT", "mark" } }) do
-    x = tag(x + 8, 127, kv[1], C.yellow)
+  -- Font0 has arrows at 0x18..0x1B: up, down, right, left.
+  for _, kv in ipairs({ { "\24\25", "pick" }, { "\27\26", "set" }, { "ENT", "log" }, { "TAB", "help" } }) do
+    x = tag(x + 5, 127, kv[1], C.yellow)
     x = text(x + 3, 127, kv[2], C.white)
   end
 end
 
-local function row(y, key, label, value, changed, note)
+local function row(y, key, label, value, changed, note, sel)
+  if sel then
+    screen.rect(0, y - 1, 240, 9, C.dim, true)
+    screen.rect(0, y - 1, 2, 9, C.yellow, true)
+  end
   text(2, y, key, C.yellow)
-  text(26, y, label, C.lgrey)
+  text(26, y, label, sel and C.white or C.lgrey)
   local x = text(66, y, value, changed and C.orange or C.white)
-  if note then text(math.max(x + 6, 132), y, note, C.grey) end
+  if note then text(math.max(x + 6, 132), y, note, sel and C.lgrey or C.grey) end
 end
 
 local function fmtK(b) return string.format("%dk", b // 1024) end
 
 local function mmss(sec) return string.format("%d:%02d", sec // 60, sec % 60) end
 
+-- One item of the toggle row; the cursor's item gets a grey background.
+local function toggleItem(x, key, label, value, color, sel)
+  local w = (#key + #label + #value) * 6 + 10
+  if sel then screen.rect(x - 2, 42, w + 4, 9, C.dim, true) end
+  x = text(x, 43, key, C.yellow)
+  x = text(x + 4, 43, label, sel and C.white or C.lgrey)
+  return text(x + 6, 43, value, color)
+end
+
 local function drawMain(now)
   local i = info or cpu.info()
   local mhz = CLOCKS[s.clock]
   local real = i.mhz ~= mhz and (" real " .. i.mhz) or ""
   row(12, "1/q", "CLOCK", mhz .. " MHz" .. real, s.clock ~= D.clock,
-    "APB " .. (i.apb_hz // 1000000) .. " MHz")
+    "APB " .. (i.apb_hz // 1000000) .. " MHz", cursor == 1)
   local sl = SLEEPS[s.sleep]
   row(22, "2/w", "SLEEP", sl == 0 and "off" or (sl .. " ms"), s.sleep ~= D.sleep,
-    "asleep " .. asleepPct .. "%")
+    "asleep " .. asleepPct .. "%", cursor == 2)
   row(32, "3/e", "PACE", PACES[s.pace] .. " ms", s.pace ~= D.pace,
-    "busy " .. string.format("%.1f", busyUs / 1000) .. " ms")
-  local x = text(2, 43, "d", C.yellow)
-  x = text(x + 4, 43, "LOAD", C.lgrey)
-  x = text(x + 6, 43, s.load, s.load ~= D.load and C.orange or C.white)
-  x = text(x + 12, 43, "l", C.yellow)
-  x = text(x + 4, 43, "LIM", C.lgrey)
-  x = text(x + 6, 43, s.limit and "ON" or "off", s.limit and C.red or C.white)
-  x = text(x + 12, 43, "m", C.yellow)
-  x = text(x + 4, 43, "SND", C.lgrey)
-  text(x + 6, 43, s.sound and "on" or "off", s.sound and C.white or C.orange)
+    "busy " .. string.format("%.1f", busyUs / 1000) .. " ms", cursor == 3)
+  local x = toggleItem(4, "d", "LOAD", s.load, s.load ~= D.load and C.orange or C.white, cursor == 4)
+  x = toggleItem(x + 12, "l", "LIM", s.limit and "ON" or "off", s.limit and C.red or C.white, cursor == 5)
+  toggleItem(x + 12, "m", "SND", s.sound and "on" or "off", s.sound and C.white or C.orange, cursor == 6)
 
   if bench then
     row(55, "b", "BENCH", string.format("lua %.1f ms", bench.lua_ms), false,
-      string.format("push %.1f ms @%d", bench.push_ms, bench.mhz))
+      string.format("push %.1f ms @%d", bench.push_ms, bench.mhz), cursor == 7)
   else
-    row(55, "b", "BENCH", "-", false, "loop + push")
+    row(55, "b", "BENCH", "-", false, "loop + push", cursor == 7)
   end
   if sd then
     row(65, "x", "SD", sd.ok and "ok" or "FAILED", not sd.ok,
-      string.format("w %.1f r %.1f ms", sd.write_ms, sd.read_ms))
+      string.format("w %.1f r %.1f ms", sd.write_ms, sd.read_ms), cursor == 8)
   else
-    row(65, "x", "SD", "-", false, "write + read 4 KB")
+    row(65, "x", "SD", "-", false, "write + read 4 KB", cursor == 8)
   end
-  row(75, "n", "TONE", "440 Hz", false, "pitch holds?")
+  row(75, "n", "TONE", "440 Hz", false, "pitch holds?", cursor == 9)
 
   local dr = drain()
   x = text(2, 87, "DRAIN", C.lgrey)
@@ -345,6 +357,7 @@ local function drawMain(now)
 end
 
 local HELP = {
+  "\24\25 pick a row, \27\26 change or run it",
   "1/q clock  2/w sleep  3/e pace",
   "Below 80 MHz (l first) the bus clock",
   "slows too: screen SPI, backlight PWM.",
@@ -355,7 +368,7 @@ local HELP = {
   "n tone   m sound   Del reset",
   "Enter log row (also every 60 s).",
   "Drain restarts at each change:",
-  "wait 1 min, best 5+ for a reading.",
+  "wait 1 min, 5+ for a good reading.",
   "Fn+` leaves and puts 240 MHz back.",
 }
 
@@ -391,6 +404,50 @@ function on_start()
   logAt = sys.millis() + LOG_EVERY_MS
 end
 
+local function toggleLoad()
+  s.load = s.load == "idle" and "draw" or "idle"
+  toggled(s.load == "draw")
+  settingChanged()
+end
+
+local function toggleLimit()
+  s.limit = not s.limit
+  toggled(s.limit)
+  if not s.limit and s.clock < SAFE_CLOCK then
+    s.clock = SAFE_CLOCK
+    applyClock()
+    settingChanged()
+  end
+end
+
+local function toggleSound()
+  s.sound = not s.sound
+  sound.tone(s.sound and 900 or 600, 60) -- always heard, so muting is noticed
+end
+
+local function tone() sound.tone(440, 400) end
+
+-- The rows the arrow keys move over, in screen order. `set(dir)` is what
+-- left (-1) and right (+1) do; toggles and tests ignore the direction.
+local ITEMS = {
+  { key = "1", set = changeClock },
+  { key = "2", set = function(dir) changeList("sleep", SLEEPS, dir) end },
+  { key = "3", set = function(dir) changeList("pace", PACES, dir) end },
+  { key = "d", set = toggleLoad },
+  { key = "l", set = toggleLimit },
+  { key = "m", set = toggleSound },
+  { key = "b", set = runBench },
+  { key = "x", set = runSd },
+  { key = "n", set = tone },
+}
+local SHORTCUT_ROW = { ["1"] = 1, q = 1, ["2"] = 2, w = 2, ["3"] = 3, e = 3, d = 4, l = 5, m = 6,
+  b = 7, x = 8, n = 9 }
+
+local function moveCursor(dir)
+  cursor = (cursor - 1 + dir) % #ITEMS + 1
+  beep(700 + 60 * cursor, 15)
+end
+
 local ACTIONS = {
   ["1"] = function() changeClock(1) end,
   q = function() changeClock(-1) end,
@@ -398,34 +455,19 @@ local ACTIONS = {
   w = function() changeList("sleep", SLEEPS, -1) end,
   ["3"] = function() changeList("pace", PACES, 1) end,
   e = function() changeList("pace", PACES, -1) end,
-  d = function()
-    s.load = s.load == "idle" and "draw" or "idle"
-    toggled(s.load == "draw")
-    settingChanged()
-  end,
-  l = function()
-    s.limit = not s.limit
-    toggled(s.limit)
-    if not s.limit and s.clock < SAFE_CLOCK then
-      s.clock = SAFE_CLOCK
-      applyClock()
-      settingChanged()
-    end
-  end,
-  m = function()
-    s.sound = not s.sound
-    sound.tone(s.sound and 900 or 600, 60) -- always heard, so muting is noticed
-  end,
-  b = runBench,
-  x = runSd,
-  n = function() sound.tone(440, 400) end,
+  d = toggleLoad, l = toggleLimit, m = toggleSound,
+  b = runBench, x = runSd, n = tone,
 }
+
+-- Arrow keys arrive as k.up.. with Fn, or as the plain ; . , / characters.
+local ARROWS = { [";"] = "up", ["."] = "down", [","] = "left", ["/"] = "right" }
 
 function on_key(k)
   if not cpu then return end
   keyCount = keyCount + 1
   local c = k.char
-  lastKey = c or (k.enter and "ent" or k.tab and "tab" or (k.backspace or k.delete) and "del" or "?")
+  lastKey = c or (k.enter and "ent" or k.tab and "tab" or (k.backspace or k.delete) and "del"
+    or k.up and "\24" or k.down and "\25" or k.left and "\27" or k.right and "\26" or "?")
   if k.backspace or k.delete then
     resetAll()
   elseif k.tab then
@@ -434,10 +476,24 @@ function on_key(k)
     writeRow("mark")
     say("log row " .. (rows) .. " written")
     beep(880, 200)
-  elseif c then
+  else
+    local arrow = k.up and "up" or k.down and "down" or k.left and "left" or k.right and "right"
+      or (c and ARROWS[c])
     help = false -- any key closes help, and still does its job
-    local a = ACTIONS[c:lower()]
-    if a then a() end
+    if arrow == "up" then
+      moveCursor(-1)
+    elseif arrow == "down" then
+      moveCursor(1)
+    elseif arrow then
+      ITEMS[cursor].set(arrow == "right" and 1 or -1)
+    elseif c then
+      local base = c:lower()
+      local a = ACTIONS[base]
+      if a then
+        a()
+        cursor = SHORTCUT_ROW[base] or cursor
+      end
+    end
   end
   drawAt = 0 -- show the change at once
 end
