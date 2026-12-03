@@ -44,7 +44,7 @@ struct Info {
     bool on, connected;
     char ssid[33];
     int rssi, channel, linkBw;  // the link: dBm, channel, 20 or 40 MHz
-    char phy[4];                 // the link: "n", "g", "b" or ""
+    char phy[4];                 // negotiated: "b", "g", "n", "ax", "?" or ""
     int txQuarterDbm;            // the setting, in 0.25 dBm (-1 when off)
     int ps;                      // -1 when off
     int protocol;                // -1 when off, or a mix the app can't set
@@ -81,7 +81,9 @@ bool ping(uint32_t ip, uint32_t timeoutMs, uint32_t &us, const char *&err);
 bool tcpConnect(const char *host, uint16_t port, uint32_t &dnsUs, uint32_t &tcpUs, const char *&err);
 
 // GET `url` (redirects followed) and read up to `maxBytes` of the body,
-// throwing it away; stops after kDownloadMs. headMs: until the headers (DNS,
+// throwing it away; the body stops kDownloadMs after the start. Before the
+// body, at most one redirect and per hop 2 s to connect, 3 s for TLS and
+// 2.5 s for a reply: about 15 s in the worst case. headMs: until the headers (DNS,
 // TLS, redirects); bodyMs: reading the body.
 struct Download {
     int status;

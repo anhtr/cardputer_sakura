@@ -82,6 +82,7 @@ void onWifi(arduino_event_id_t id, arduino_event_info_t info) {
     uint32_t now = millis();
     switch (id) {
         case ARDUINO_EVENT_WIFI_STA_START: s_downAt = now ? now : 1; break;
+        case ARDUINO_EVENT_WIFI_STA_STOP: s_downAt = 0; break;  // no join pending any more
         case ARDUINO_EVENT_WIFI_STA_DISCONNECTED: {
             uint8_t reason = info.wifi_sta_disconnected.reason;
             s_lastReason   = reason;
@@ -194,6 +195,9 @@ void resetStats() {
     s_joins      = 0;
     s_rejoinMs   = 0;
     s_lastReason = 0;
+    // A join still pending counts from this app's start, not from before it.
+    uint32_t now = millis();
+    s_downAt     = wifi_setup::isOn() && !wifi_setup::isConnected() ? (now ? now : 1) : 0;
 }
 
 Info info() {
@@ -228,8 +232,23 @@ Info info() {
         i.ssid[32] = 0;
         i.rssi     = ap.rssi;
         i.channel  = ap.primary;
-        i.linkBw   = ap.second == WIFI_SECOND_CHAN_NONE ? 20 : 40;
-        strcpy(i.phy, ap.phy_11n ? "n" : ap.phy_11g ? "g" : ap.phy_11b ? "b" : "");
+        // What this link negotiated (the phy_11* flags in `ap` are only what
+        // the router supports).
+        wifi_phy_mode_t mode;
+        i.linkBw = 20;
+        if (esp_wifi_sta_get_negotiated_phymode(&mode) == ESP_OK) {
+            switch (mode) {
+                case WIFI_PHY_MODE_11B: strcpy(i.phy, "b"); break;
+                case WIFI_PHY_MODE_11G: strcpy(i.phy, "g"); break;
+                case WIFI_PHY_MODE_HT20: strcpy(i.phy, "n"); break;
+                case WIFI_PHY_MODE_HT40:
+                    strcpy(i.phy, "n");
+                    i.linkBw = 40;
+                    break;
+                case WIFI_PHY_MODE_HE20: strcpy(i.phy, "ax"); break;
+                default: strcpy(i.phy, "?"); break;
+            }
+        }
         i.ip      = (uint32_t)WiFi.localIP();
         i.gateway = (uint32_t)WiFi.gatewayIP();
     }
@@ -363,8 +382,15 @@ bool download(const char *url, uint32_t maxBytes, Download &out, const char *&er
     NetworkClient plain;
     HTTPClient http;
     secure.useBuiltinCACertBundle();
-    http.setFollowRedirects(HTTPC_FORCE_FOLLOW_REDIRECTS);  // github.com -> the asset host
-    http.setTimeout(5000);
+    // Bounds on the request before the body (HTTPClient has no overall
+    // deadline): per hop 2 s to connect, 3 s for TLS, 2.5 s for a reply,
+    // and at most 2 hops (github.com -> the asset host). Worst case about
+    // 15 s; then the body loop stops kDownloadMs after the start.
+    secure.setHandshakeTimeout(3);  // seconds; the default is 120
+    http.setConnectTimeout(2000);
+    http.setTimeout(2500);
+    http.setFollowRedirects(HTTPC_FORCE_FOLLOW_REDIRECTS);
+    http.setRedirectLimit(1);
     http.setUserAgent(String("cardputer-fw/") + FW_VERSION);
     bool https = strncmp(url, "https://", 8) == 0;
     if (!(https ? http.begin(secure, url) : http.begin(plain, url))) {

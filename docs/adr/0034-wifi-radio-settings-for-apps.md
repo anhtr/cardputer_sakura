@@ -73,8 +73,11 @@ What the platform does (Arduino-ESP32 3.3.13 on ESP-IDF 5.5, as pinned in
   link; `wifi.tcp` times the DNS lookup and a TCP connection (to github.com in
   the app), which times the path to the release host. `wifi.download` reads up
   to 1 MB and throws it away, reporting the time until the headers (DNS, TLS,
-  the redirect to the asset host) and the time for the body separately; it
-  blocks for at most 10 s and does not count toward the 3 s limit. The app
+  the redirect to the asset host) and the time for the body separately. It
+  does not count toward the 3 s limit. HTTPClient has no overall deadline,
+  so each step has its own: one redirect at most, and per hop 2 s to
+  connect, 3 s for TLS (the default is 120 s) and 2.5 s for a reply, about
+  15 s in the worst case; the body stops 10 s after the start. The app
   downloads 256 KB of the latest `firmware.bin` from this repo's releases.
   The app pings the router 20 times, one ping per frame so the screen keeps
   moving, and reports the loss, the average, minimum and maximum, the jitter,
@@ -105,7 +108,8 @@ What the platform does (Arduino-ESP32 3.3.13 on ESP-IDF 5.5, as pinned in
   working and shows "joining..."; the exit restarts the radio at the
   firmware's power. This is what the app is for (question 2).
 - `wifi.download` and `wifi.tcp` block the app's loop: no keys are read and
-  the screen does not change until they return (up to 10 s and 5 s).
+  the screen does not change until they return (a download about 15 s
+  at worst, a connection about 5 s).
 - Answers to check on the device (the app's log has the numbers):
   1. Espressif's figures for the ESP32-S3 (datasheet, "Current Consumption
      in Active Mode": about 280 to 340 mA transmitting at 18 to 21 dBm,
