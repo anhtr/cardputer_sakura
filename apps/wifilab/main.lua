@@ -73,6 +73,9 @@ local burst = nil            -- the burst running: { times = {ms or false, ...} 
 local speed = nil            -- { kbps, head_ms, bytes }
 local loadN, loadBytes, loadMs, loadAt = 0, 0, 0, 0
 local keyCount = 0
+-- The signal over each log row's window, read once a second: the radio-on
+-- seconds, the seconds with a link, and the RSSI over those.
+local win = { on = 0, up = 0, sum = 0, lo = nil, hi = nil }
 local rows, logAt, readAt = 0, 0, 0
 local logName = "log_b" .. tostring(sys.boot or 0) .. ".csv"
 local drawAt = 0
@@ -349,6 +352,14 @@ local function sample(now)
     temp = sys.temp and sys.temp() or nil
     local was = info and info.on
     info = wifi.info()
+    if info.on then
+      win.on = win.on + 1
+      if info.connected and info.rssi then
+        win.up, win.sum = win.up + 1, win.sum + info.rssi
+        win.lo = math.min(win.lo or info.rssi, info.rssi)
+        win.hi = math.max(win.hi or info.rssi, info.rssi)
+      end
+    end
     -- A rejoin by the firmware (another saved network, out of range) writes
     -- a fresh config: show the listen interval the radio really has.
     if info.on and info.listen_interval then s.listen = nearest(LISTENS, info.listen_interval) end
@@ -373,7 +384,7 @@ local function writeRow(why)
       .. "rssi,channel,phy,link_bw,tx_set_dbm,tx_dbm,power_save,listen,protocol,bandwidth,load,"
       .. "load_count,load_kbps,ping_first_ms,ping_avg_ms,ping_min_ms,ping_max_ms,ping_jitter_ms,"
       .. "ping_loss_pct,dns_ms,tcp_ms,speed_kbps,speed_head_ms,nets,best_rssi,drops,joins,"
-      .. "last_reason,rejoin_ms,heap_free,keys,limit\n")
+      .. "last_reason,rejoin_ms,rssi_min,rssi_avg,rssi_max,link_up_pct,heap_free,keys,limit\n")
   end
   local i = info or wifi.info()
   local mv, dr = batteryAvg(), drain()
@@ -391,12 +402,15 @@ local function writeRow(why)
     ping and f2(ping.max) or "", ping and f2(ping.jitter) or "", ping and ping.loss or "",
     f1(dnsMs), f1(tcpMs), speed and f1(speed.kbps) or "", speed and speed.head_ms or "",
     nets and #nets or "", nets and nets[1] and nets[1].rssi or "",
-    i.drops or "", i.joins or "", i.last_reason or "", i.rejoin_ms or "", free, keyCount, s.limit and 1 or 0,
+    i.drops or "", i.joins or "", i.last_reason or "", i.rejoin_ms or "",
+    win.lo or "", win.up > 0 and f1(win.sum / win.up) or "", win.hi or "",
+    win.on > 0 and (win.up * 100 // win.on) or "", free, keyCount, s.limit and 1 or 0,
   }
   for k, v in ipairs(fields) do fields[k] = tostring(v) end
   storage.append(logName, table.concat(fields, ",") .. "\n")
   rows = rows + 1
   logAt = sys.millis() + LOG_EVERY_MS
+  win = { on = 0, up = 0, sum = 0, lo = nil, hi = nil } -- the next row's window starts
 end
 
 -- drawing (Font0 is 6 x 8; 40 characters a line) ----------------------------------
@@ -508,6 +522,10 @@ local function drawNets()
   text(32, 13, string.format("drops %d  joins %d  reason %d", i.drops or 0, i.joins or 0, i.last_reason or 0),
     C.white)
   text(32, 23, "last rejoin " .. ((i.rejoin_ms or 0) > 0 and (i.rejoin_ms .. " ms") or "-"), C.white)
+  if win.up > 0 then -- since the last log row
+    text(176, 23, string.format("up %d%%", win.up * 100 // math.max(1, win.on)),
+      win.up < win.on and C.orange or C.white)
+  end
   text(2, 33, "PING", C.yellow)
   if ping then
     text(32, 33, string.format("1st %s avg %s min %s max %s", ms(ping.first, "%.0f"), ms(ping.avg),
@@ -519,12 +537,15 @@ local function drawNets()
   text(2, 53, "WEB", C.yellow)
   text(32, 53, tcpMs and string.format("%s dns %s ms  tcp %s ms", TCP_HOST, ms(dnsMs, "%.0f"), ms(tcpMs, "%.0f"))
     or "-", C.white)
-  screen.rect(0, 63, 240, 1, C.dim, true)
+  text(2, 63, "RSSI", C.yellow) -- over the seconds since the last log row
+  text(32, 63, win.up > 0 and string.format("min %d avg %.0f max %d over %ds", win.lo, win.sum / win.up,
+    win.hi, win.on) or "-", C.white)
+  screen.rect(0, 73, 240, 1, C.dim, true)
   if not nets or #nets == 0 then
-    text(2, 67, scanning and "scanning..." or "no scan yet: press s", C.grey)
+    text(2, 77, scanning and "scanning..." or "no scan yet: press s", C.grey)
   else
-    for k = 1, math.min(#nets, 5) do
-      local n, y = nets[k], 57 + k * 10
+    for k = 1, math.min(#nets, 4) do
+      local n, y = nets[k], 67 + k * 10
       local name = n.ssid ~= "" and n.ssid or "(hidden)"
       local mine = info and info.ssid == n.ssid
       text(2, y, name:sub(1, 28), mine and C.green or C.white)
