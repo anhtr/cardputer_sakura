@@ -36,7 +36,7 @@ An optional line among the first ones says what the app needs from the network
 
 An app with no network line gets more memory, because Wi-Fi is turned off
 while it runs. If Wi-Fi was off when an app that needs it starts, the launcher
-shows "Connecting to Wi-Fi..." first (up to 12 s; Fn+` skips). If that fails
+shows "Connecting to Wi-Fi..." first (up to 12 s; Fn+Esc skips). If that fails
 the app starts anyway: `net.connected()` is false and `net.get` returns
 `nil, error`. `net.get("https://...")` from an app not declared `https`
 returns `nil, "https not declared"` at once. The packer writes the level to
@@ -74,7 +74,7 @@ function on_key(k) end          -- once per key press (see below)
 function on_exit() end          -- when the app is closing
 ```
 
-- **Fn + `** (Esc) always closes the app. Apps never see it.
+- **Fn+Esc** (Fn + the `` ` `` key, whose Fn legend is Esc) always closes the app. Apps never see it.
 - A **single click on G0** turns the screen off. The app is not told and keeps
   running (`on_frame` still runs, drawing still works, and the latest frame
   shows when the screen comes back on), but it gets **no keys**: `on_key` is
@@ -131,6 +131,14 @@ CYAN MAGENTA ORANGE GREY DARKGREY NAVY`, or `screen.rgb(r, g, b)` (0 to 255 each
 | `screen.overdrawn()` | `true` once after the system drew over the screen (the low-battery warning) and could not put the app's frame back: the app draws straight to the screen (not buffered, or `screen.direct(true)`). Redraw everything. Buffered apps get their frame back by themselves. `nil` on older firmware |
 | `screen.brightness(0..255)` | Backlight; restored when the app exits. While the screen is off (G0), the level is kept for when it comes back on. Below 255 it also dims or cuts the LED's power once the app uses `led.*` (see LED) |
 | `screen.off_keys({names})` | Keys that still reach the app while the screen is off (G0), without turning it on. Names as in `keys.down()`, e.g. `{"up", "down", "enter"}`; `"up"` means the `;` key it is printed on. Replaces the earlier list; `nil` or `{}` clears it; cleared when the app exits. `nil` on firmware older than this function |
+
+Text uses the 6x8 font as code page 437: each byte of the string is one glyph,
+so all 256 glyphs can be drawn, not only ASCII. Write them as Lua byte escapes:
+`"\24"` up, `"\25"` down, `"\26"` right, `"\27"` left, `"\248"` degree sign,
+`"\3"` heart, `"\219"` full block, and the box-drawing glyphs at 179 to 218.
+UTF-8 text (`"→"`, `"°"`) is not decoded: each of its bytes shows as a
+separate glyph, so use the byte escapes instead. Each glyph is one character
+wide in `screen.text_width`.
 
 ## Sound
 

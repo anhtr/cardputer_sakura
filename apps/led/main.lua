@@ -251,7 +251,7 @@ local HELP = {
   { "Space", "LED off / on" },
   { "L", "limit breaker: 0..255" },
   { "H", "this help" },
-  { "Fn + `", "back (settings are kept)" },
+  { "Fn+Esc", "back (settings are kept)" },
 }
 
 local function drawHelp()

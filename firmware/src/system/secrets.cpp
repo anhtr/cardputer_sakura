@@ -465,7 +465,7 @@ void settings() {
         ui::line(0, status, color);
         for (int i = 0; i < n; i++)
             ui::line(2 + i, (i == sel ? "> " : "  ") + items[i], i == sel ? TFT_CYAN : TFT_WHITE);
-        ui::footer("Enter choose   Fn+` back");
+        ui::footer("Enter choose   Fn+Esc back");
 
         while (!ui::pollKey()) delay(10);
         auto &kb = M5Cardputer.Keyboard;

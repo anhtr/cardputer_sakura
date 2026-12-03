@@ -236,7 +236,7 @@ void run() {
     s_cancel = false;
     device_log::setActivity("memreport");
     ui::screen("Memory report");
-    ui::footer("Fn+` stop");
+    ui::footer("Fn+Esc stop");
     if (!storage::mounted()) {
         status(0, "No SD card.", TFT_YELLOW);
         ui::footer("Any key to continue");
@@ -325,7 +325,7 @@ void run() {
         for (int i = 0; i < 3 && !s_cancel; i++) {
             appMin[i] = appStep(levels[i], names[i], steps[i], haveWifi, appLimit[i]);
             ui::screen("Memory report");
-            ui::footer("Fn+` stop");
+            ui::footer("Fn+Esc stop");
             status(0, String("5/6 Test app, ") + names[i] + ": min " + kb(appMin[i]));
         }
     } else if (go) {

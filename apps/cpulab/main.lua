@@ -364,7 +364,7 @@ local HELP = {
   "Enter log row (also every 60 s).",
   "Drain restarts at each change:",
   "wait 1 min, 5+ for a good reading.",
-  "Fn+` leaves and puts 240 MHz back.",
+  "Fn+Esc leaves and puts 240 MHz back.",
 }
 
 local function drawHelp()

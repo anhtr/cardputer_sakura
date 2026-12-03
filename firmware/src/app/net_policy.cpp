@@ -111,7 +111,7 @@ void beforeApp(memory_policy::Network need) {
     } else if (!wifi_setup::isConnected() && wifi_setup::hasSaved()) {
         ui::screen("Wi-Fi");
         ui::line(0, "Connecting to Wi-Fi...");
-        ui::footer("Fn+` skip");
+        ui::footer("Fn+Esc skip");
         if (!wifi_setup::on(kAppConnectMs, cancelConnect)) {
             ui::line(1, "Not connected; starting anyway", TFT_YELLOW);
             delay(1000);

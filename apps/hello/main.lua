@@ -17,7 +17,7 @@ local function draw()
   screen.text(8, 86, string.format("Battery %d%%   Lua memory %dK of %dK",
     sys.battery(), used // 1024, limit // 1024), screen.GREY, 1)
   screen.text(8, 98, "Wi-Fi: " .. (net.connected() and "connected" or "offline"), screen.GREY, 1)
-  screen.text(8, 122, "Fn+` to go back", screen.DARKGREY, 1)
+  screen.text(8, 122, "Fn+Esc to go back", screen.DARKGREY, 1)
 end
 
 function on_start()

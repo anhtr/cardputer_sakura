@@ -1091,7 +1091,7 @@ void settings() {
             int k = scroll + i;
             ui::line(1 + i, (k == sel ? "> " : "  ") + items[k], k == sel ? TFT_CYAN : TFT_WHITE);
         }
-        ui::footer("Enter choose   Fn+` back");
+        ui::footer("Enter choose   Fn+Esc back");
 
         while (!ui::pollKey()) delay(10);
         auto &kb = M5Cardputer.Keyboard;

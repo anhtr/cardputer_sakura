@@ -57,28 +57,43 @@ int l_clear(lua_State *L) {
     return 0;
 }
 
+// App text is Font0 read as code page 437: each byte of the string is one of
+// its 256 glyphs, so "\24" is an up arrow and "\248" a degree sign. M5GFX
+// decodes UTF-8 by default, which drops every byte below 0x20 and every byte
+// above 0x7F (Font0 has no glyphs past 255), so those glyphs never showed.
+// The switches are put back after each call; the home screen expects defaults.
+struct Cp437Text {
+    lgfx::LGFXBase &t;
+    explicit Cp437Text(lgfx::LGFXBase &gfx, int scale) : t(gfx) {
+        t.setFont(&fonts::Font0);
+        t.setTextSize(constrain(scale, 1, 6));
+        t.setAttribute(lgfx::utf8_switch, false);
+        t.setAttribute(lgfx::cp437_switch, true);
+    }
+    ~Cp437Text() {
+        t.setAttribute(lgfx::utf8_switch, true);
+        t.setAttribute(lgfx::cp437_switch, false);
+    }
+};
+
 int l_text(lua_State *L) {
     int x            = luaL_checkinteger(L, 1);
     int y            = luaL_checkinteger(L, 2);
     const char *str  = luaL_checkstring(L, 3);
     uint16_t color   = colorArg(L, 4, TFT_WHITE);
     int scale        = luaL_optinteger(L, 5, 2);
-    auto &t          = target();
-    t.setFont(&fonts::Font0);
-    t.setTextSize(constrain(scale, 1, 6));
-    t.setTextDatum(top_left);
-    t.setTextColor(color);  // transparent background
-    t.drawString(str, x, y);
+    Cp437Text text(target(), scale);
+    text.t.setTextDatum(top_left);
+    text.t.setTextColor(color);  // transparent background
+    text.t.drawString(str, x, y);
     return 0;
 }
 
 int l_textWidth(lua_State *L) {
     const char *str = luaL_checkstring(L, 1);
     int scale       = luaL_optinteger(L, 2, 2);
-    auto &t         = target();
-    t.setFont(&fonts::Font0);
-    t.setTextSize(constrain(scale, 1, 6));
-    lua_pushinteger(L, t.textWidth(str));
+    Cp437Text text(target(), scale);
+    lua_pushinteger(L, text.t.textWidth(str));
     return 1;
 }
 

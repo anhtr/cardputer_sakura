@@ -200,7 +200,7 @@ bool tryConnect(const wifi_list::Network &n, uint32_t timeoutMs) {
     ui::screen("Wi-Fi");
     ui::line(0, "Connecting to");
     ui::line(1, n.ssid.c_str(), TFT_YELLOW);
-    ui::footer("Fn+` cancel");
+    ui::footer("Fn+Esc cancel");
     join(n);
     uint32_t t0 = millis();
     while (!isConnected() && millis() - t0 < timeoutMs) {
@@ -363,7 +363,7 @@ void drawSettings(int sel, int scroll) {
         }
         ui::line(r, (i == sel ? "> " : "  ") + text, i == sel ? TFT_CYAN : color);
     }
-    ui::footer(sel == 0 ? "Enter add   Fn+` back" : "Enter join  Del forget  Fn+` back");
+    ui::footer(sel == 0 ? "Enter add   Fn+Esc back" : "Enter join  Del forget  Fn+Esc back");
 }
 
 }  // namespace
@@ -441,7 +441,7 @@ bool connect(bool interactive) {
     if (hasSaved()) {
         ui::screen("Wi-Fi");
         ui::line(0, "Connecting to Wi-Fi...");
-        ui::footer("Fn+` cancel");
+        ui::footer("Fn+Esc cancel");
         if (on(15000, escPressed)) return true;
         ui::line(1, "Could not connect", TFT_RED);
         delay(1200);
