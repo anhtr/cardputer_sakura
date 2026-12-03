@@ -186,6 +186,95 @@ do
   end
 end
 
+local now_ms, exit_requested = 0, false
+
+-- Wi-Fi radio settings (ADR 0034): argument checks and made-up readings. The
+-- simulated radio is on and connected when the app declares a network.
+local wifi = {}
+local wf = { on = network ~= "none", tx = 20, ps = "min", proto = "bgn", bw = 20, listen = 3, scan = nil }
+local function wifi_off() if not wf.on then return nil, "wi-fi is off" end end
+local function wifi_offline() if not wf.on then return nil, "not connected" end end
+local function option(v, list, name, fn)
+  str(v, name, fn)
+  for _, o in ipairs(list) do if v == o then return end end
+  fail(3, ("bad argument '%s' to '%s' (invalid option '%s')"):format(name, fn, tostring(v)))
+end
+function wifi.radio(on)
+  if network == "none" then return nil, "network not declared" end
+  wf = { on = on and true or false, tx = 20, ps = "min", proto = "bgn", bw = 20, listen = 3 }
+  return true
+end
+function wifi.tx_power(dbm)
+  if type(dbm) ~= "number" then fail(2, "bad argument #1 to 'tx_power' (number expected)") end
+  if not wf.on then return wifi_off() end
+  if dbm < 2 or dbm > 21 then return nil, "out of range" end
+  wf.tx = math.floor(dbm * 4 + 0.5) / 4
+  return wf.tx
+end
+function wifi.power_save(m)
+  option(m, { "none", "min", "max" }, "mode", "wifi.power_save")
+  if not wf.on then return wifi_off() end
+  wf.ps = m; return true
+end
+function wifi.protocol(p)
+  option(p, { "b", "bg", "bgn" }, "proto", "wifi.protocol")
+  if not wf.on then return wifi_off() end
+  wf.proto = p; return true
+end
+function wifi.bandwidth(mhz)
+  int(mhz, "mhz", "wifi.bandwidth")
+  if mhz ~= 20 and mhz ~= 40 then fail(2, "bad argument 'mhz' to 'wifi.bandwidth' (20 or 40)") end
+  if not wf.on then return wifi_off() end
+  wf.bw = mhz; return true
+end
+function wifi.listen_interval(n)
+  int(n, "beacons", "wifi.listen_interval")
+  if n < 1 or n > 100 then fail(2, "bad argument 'beacons' to 'wifi.listen_interval' (1..100)") end
+  if not wf.on then return wifi_off() end
+  wf.listen = n; return true
+end
+function wifi.reconnect() if not wf.on then return wifi_off() end return true end
+function wifi.info()
+  if not wf.on then return { on = false, connected = false } end
+  return { on = true, connected = true, ssid = "SimNet", rssi = -50 - math.random(0, 20), channel = 6,
+    link_bw = wf.bw, phy = wf.proto:sub(-1), tx_dbm = wf.tx, power_save = wf.ps, protocol = wf.proto,
+    bandwidth = wf.bw, listen_interval = wf.listen, ip = "192.168.1.50", gateway = "192.168.1.1" }
+end
+function wifi.scan()
+  if not wf.on then return wifi_offline() end
+  wf.scan = now_ms + 2000
+  return true
+end
+function wifi.scan_result()
+  if not wf.scan then return nil, "no scan" end
+  if now_ms < wf.scan then return nil, "running" end
+  wf.scan = nil
+  local list = {}
+  for k = 1, math.random(0, 16) do list[k] = { ssid = "net" .. k, rssi = -30 - 4 * k, channel = 1 + k % 11 } end
+  return list
+end
+function wifi.ping(ip, timeout)
+  str(ip, "ip", "wifi.ping", true); int(timeout, "timeout_ms", "wifi.ping", true)
+  if not wf.on then return wifi_offline() end
+  if math.random() < 0.1 then return nil, "timeout" end
+  return 2 + math.random() * 5
+end
+function wifi.tcp(host, port)
+  str(host, "host", "wifi.tcp"); int(port, "port", "wifi.tcp", true)
+  if not wf.on then return wifi_offline() end
+  return 10 + math.random() * 20, 30 + math.random() * 40
+end
+function wifi.download(url, max)
+  str(url, "url", "wifi.download"); int(max, "max_bytes", "wifi.download", true)
+  if max and (max < 1 or max > 1048576) then fail(2, "bad argument 'max_bytes' to 'wifi.download' (1..1048576)") end
+  if url:sub(1, 8) == "https://" and network ~= "https" then return nil, "https not declared" end
+  if not wf.on then return wifi_offline() end
+  local bytes = max or 262144
+  now_ms = now_ms + 300
+  return { status = 200, bytes = bytes, head_ms = 900, body_ms = 300 + bytes // 500 }
+end
+function wifi.default() wf = { on = network ~= "none", tx = 20, ps = "min", proto = "bgn", bw = 20, listen = 3 } end
+
 local net = {}
 function net.connected() return false end
 function net.get(url, max) str(url, "url", "net.get"); int(max, "max_bytes", "net.get", true)
@@ -209,7 +298,6 @@ function storage.append(n, d) str(d, "data", "storage.append"); n = fname(n, "st
 function storage.exists(n) return files[fname(n, "storage.exists")] ~= nil end
 
 local app_memory -- defined below, once the simulator's own memory is known
-local now_ms, exit_requested = 0, false
 local sys = { version = 0, version_name = "0.0.0", app_version = "0.0.0",
   app = app_dir:match("([^/]+)/?$"), app_dir = "/sd/apps/x", data_dir = "/sd/files_sakura/apps/x",
   boot = 42 }
@@ -245,7 +333,7 @@ local fake_os = { clock = function() return now_ms / 1000 end, time = function()
 -- sandbox ---------------------------------------------------------------------
 local env = setmetatable({
   screen = screen, keys = keys, sound = sound, led = led, net = net, storage = storage, sys = sys, os = fake_os,
-  backlight = backlight, lcd = lcd, cpu = cpu,
+  backlight = backlight, lcd = lcd, cpu = cpu, wifi = wifi,
   print = function() end,
 }, { __index = _G })
 env._G = env
