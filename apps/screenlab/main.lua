@@ -1,5 +1,5 @@
 -- Screen Lab
--- version: 0.1
+-- version: 0.2
 -- category: hardware
 -- Try backlight and panel settings and see what they do to the screen, the
 -- RGB LED and the battery (issue #37, ADR 0032). The LED's power is switched
@@ -11,8 +11,13 @@
 --   Sliders: the number-row key goes up, the key below it goes down, in
 --   screen order: 1..6 backlight, 7..9 panel, 0 and - the LED. Shift
 --   for fine steps; hold to repeat. Toggles: one key each. Del resets
---   everything (also a hardware reset of the panel). Space switches between
---   the Settings and Readings pages, Tab shows help, Enter writes a log row.
+--   everything (also a hardware reset of the panel). Space cycles the
+--   Settings, Readings and Test pages, Tab shows help, Enter writes a log row.
+-- The Test page shows the setting of the last key pressed above a still
+-- pattern (color bars, grey and R/G/B ramps) and a moving ball and bar, to see
+-- what each setting does to colors and motion. It draws straight to the
+-- screen, not through the 8-bit off-screen buffer the other pages use: the
+-- pattern is drawn once and only the moving things are redrawn each frame.
 -- All keys keep working while G0 has the screen off. Nothing is saved: the
 -- app starts at the firmware's defaults, and Fn+` puts them back on exit.
 --
@@ -77,6 +82,10 @@ local s = {}
 local page, help = 1, false
 local dirty, drawAt = true, 0
 local held, heldMs = nil, 0
+local lastKey = "3"            -- the Test page's first row: the last setting key pressed
+local buffered = true          -- screen.buffered() is on (every page but Test)
+local testShown = false        -- the Test page's still pattern is on the screen
+local patternDirty = false     -- draw it again (after a toggle, Del, ...)
 
 -- readings
 local mvRing, mvAt = {}, 1     -- the last 32 good battery readings
@@ -544,12 +553,12 @@ end
 
 local function onOff(v) return v and "on" or "off" end
 
-local function drawSettings()
-  header("1/2 SETTINGS")
-  local f, y = full(), 12
+-- The nine slider rows of the Settings page, top to bottom.
+local function sliderRows()
+  local f = full()
   local pct = s.duty * 100 / f
   local spiNote = s.spi == SPI_OVER_SPEC and "over spec" or (s.limit and "80 ok (L)" or "80 needs L")
-  local list = {
+  return {
     { C.bl, "1/q", "Freq", fmtHz(s.freq), SL.freq.frac(), s.freq ~= D.freq, "max " .. shortHz(maxFreq()) },
     { C.bl, "2/w", "Bits", tostring(s.bits), SL.bits.frac(), s.bits ~= D.bits, "1..14" },
     { C.bl, "3/e", "Duty", s.duty .. "/" .. f, SL.duty.frac(), s.duty * (1 << D.bits) ~= D.duty * f,
@@ -562,11 +571,9 @@ local function drawSettings()
     { C.pn, "8/i", "Rate", RATE_HZ[s.rate + 1] .. "Hz", SL.rate.frac(), s.rate ~= D.rate, "rtna " .. s.rate },
     { C.pn, "9/o", "Porch", s.porch .. "/" .. s.porch, SL.porch.frac(), s.porch ~= D.porch, "back/front" },
   }
-  for _, r in ipairs(list) do
-    sliderRow(y, r[1], r[2], r[3], r[4], r[5], r[6], r[7])
-    y = y + 8
-  end
-  -- LED row
+end
+
+local function ledRow(y)
   screen.rect(0, y - 1, 2, 8, C.ld, true)
   text(4, y, "0/p", C.yellow)
   text(26, y, "LED", C.lgrey)
@@ -576,32 +583,47 @@ local function drawSettings()
   text(108, y, c[1], s.color ~= D.color and C.orange or C.white)
   screen.rect(142, y, 9, 7, screen.rgb(c[2], c[3], c[4]), true)
   text(176, y, s.limit and "L: to 255" or "L for >64", C.grey)
-  y = y + 11
+end
+
+-- Each toggle's item for toggleRow(), by key.
+local function toggleItems()
   local fadeState = (info and info.fading) and "run" or (s.faded and "down" or "idle")
-  toggleRow(y, {
-    { "a", "", string.upper(s.mode), s.mode ~= "pwm" },
-    { "s", "fade", fadeState, s.faded },
-    { "k", "LED", onOff(s.ledOn), not s.ledOn },
-    { "l", "LIM", s.limit and "ON" or "off", s.limit, C.pink },
-  })
+  return {
+    a = { "a", "", string.upper(s.mode), s.mode ~= "pwm" },
+    s = { "s", "fade", fadeState, s.faded },
+    k = { "k", "LED", onOff(s.ledOn), not s.ledOn },
+    l = { "l", "LIM", s.limit and "ON" or "off", s.limit, C.pink },
+    d = { "d", "Sleep", onOff(s.sleep), s.sleep },
+    f = { "f", "Disp", onOff(s.disp), not s.disp },
+    g = { "g", "Idle", onOff(s.idle), s.idle },
+    h = { "h", "Inv", onOff(s.inv), s.inv },
+    j = { "j", "", s.depth .. "bit", s.depth ~= 16 },
+    z = { "z", "Gam", tostring(s.gamma), s.gamma ~= 1 },
+    x = { "x", "Part", onOff(s.partial), s.partial },
+    m = { "m", "Sound", onOff(s.sound), not s.sound },
+  }
+end
+
+local function drawSettings()
+  header("1/3 SETTINGS")
+  local y = 12
+  for _, r in ipairs(sliderRows()) do
+    sliderRow(y, r[1], r[2], r[3], r[4], r[5], r[6], r[7])
+    y = y + 8
+  end
+  ledRow(y)
+  y = y + 11
+  local t = toggleItems()
+  toggleRow(y, { t.a, t.s, t.k, t.l })
   y = y + 9
-  toggleRow(y, {
-    { "d", "Sleep", onOff(s.sleep), s.sleep },
-    { "f", "Disp", onOff(s.disp), not s.disp },
-    { "g", "Idle", onOff(s.idle), s.idle },
-  })
+  toggleRow(y, { t.d, t.f, t.g })
   y = y + 9
-  toggleRow(y, {
-    { "h", "Inv", onOff(s.inv), s.inv },
-    { "j", "", s.depth .. "bit", s.depth ~= 16 },
-    { "z", "Gam", tostring(s.gamma), s.gamma ~= 1 },
-    { "x", "Part", onOff(s.partial), s.partial },
-  })
+  toggleRow(y, { t.h, t.j, t.z, t.x })
   footer()
 end
 
 local function drawReadings()
-  header("2/2 READINGS")
+  header("2/3 READINGS")
   local mv, dr = batteryAvg(), drain()
   local match = statusMatches()
   local panelNote, panelCol
@@ -706,9 +728,121 @@ local function drawHelp()
   text(x + 6, y, "page", C.white)
 end
 
+-- The Test page (layout as in the mockup) ---------------------------------------
+-- Rows: header 0-9, last setting 12, color bars 21-60, grey ramp 62-69, R/G/B
+-- ramps 71-94, motion lane 96-123, footer 125.
+
+local BARS = { { 255, 255, 255 }, { 255, 255, 0 }, { 0, 255, 255 }, { 0, 255, 0 }, { 255, 0, 255 },
+  { 255, 0, 0 }, { 0, 0, 255 }, { 0, 0, 0 } }
+local LANE_Y, LANE_H = 96, 28
+local LANE_W = 206          -- the ball and bar stay left of the checkerboard (x 208-239)
+local LANE_BG = screen.rgb(8, 8, 16)
+local BALL_R, BAR_W = 8, 3
+
+-- The ball bounces, the bar sweeps left to right; speeds in pixels a second.
+local mo = { bx = 70, by = 110, vx = 110, vy = 37, sx = 150, vs = 150,
+  ox = nil, oy = nil, osx = nil, frames = 0, fpsAt = 0, fps = nil }
+
+-- Which row of the Settings page each slider key belongs to ("led": the LED row).
+local KEY_ROW = { ["1"] = 1, q = 1, ["2"] = 2, w = 2, ["3"] = 3, e = 3, ["4"] = 4, r = 4,
+  ["5"] = 5, t = 5, ["6"] = 6, y = 6, ["7"] = 7, u = 7, ["8"] = 8, i = 8, ["9"] = 9, o = 9,
+  ["0"] = "led", p = "led", ["-"] = "led", ["["] = "led" }
+
+local function lastRow(y)
+  local row = KEY_ROW[lastKey]
+  if row == "led" then
+    ledRow(y)
+  elseif row then
+    local r = sliderRows()[row]
+    sliderRow(y, r[1], r[2], r[3], r[4], r[5], r[6], r[7])
+  else
+    local it = toggleItems()[lastKey]
+    if it then toggleRow(y, { it }) end
+  end
+end
+
+local function drawPattern()
+  for i, c in ipairs(BARS) do screen.rect((i - 1) * 30, 21, 30, 40, screen.rgb(c[1], c[2], c[3]), true) end
+  for i = 0, 15 do
+    local v = i * 255 // 15
+    screen.rect(i * 15, 62, 15, 8, screen.rgb(v, v, v), true)
+  end
+  for x = 0, 239 do -- one step per column: the panel's own color steps show as bands
+    local v = x * 255 // 239
+    screen.line(x, 71, x, 78, screen.rgb(v, 0, 0))
+    screen.line(x, 79, x, 86, screen.rgb(0, v, 0))
+    screen.line(x, 87, x, 94, screen.rgb(0, 0, v))
+  end
+  screen.rect(0, LANE_Y, 240, LANE_H, LANE_BG, true)
+  for y = LANE_Y, LANE_Y + LANE_H - 1 do -- 1 px checkerboard: flicker and crosstalk
+    for x = 208 + (y % 2), 239, 2 do screen.pixel(x, y, C.white) end
+  end
+  mo.ox, mo.osx = nil, nil
+end
+
+-- The top two rows, drawn over what was there (no buffer to clear).
+local function drawTestTop()
+  header("3/3 TEST " .. (mo.fps and string.format("%dfps", mo.fps) or ""))
+  screen.rect(0, 10, 240, 10, C.black, true)
+  lastRow(12)
+end
+
+local function drawTest()
+  if not testShown or patternDirty then
+    screen.clear(C.black)
+    drawPattern()
+    footer()
+    testShown, patternDirty = true, false
+  end
+  drawTestTop()
+end
+
+local function bounce(p, v, lo, hi)
+  if p < lo then return lo + (lo - p), -v end
+  if p > hi then return hi - (p - hi), -v end
+  return p, v
+end
+
+-- Once a frame on the Test page: move the ball and bar, and count frames.
+local function moveLane(now, dt)
+  local t = math.min(dt, 100) / 1000
+  mo.bx, mo.vx = bounce(mo.bx + mo.vx * t, mo.vx, BALL_R, LANE_W - 1 - BALL_R)
+  mo.by, mo.vy = bounce(mo.by + mo.vy * t, mo.vy, LANE_Y + BALL_R, LANE_Y + LANE_H - 1 - BALL_R)
+  mo.sx = (mo.sx + mo.vs * t) % (LANE_W - BAR_W)
+  local bx, by, sx = math.floor(mo.bx + 0.5), math.floor(mo.by + 0.5), math.floor(mo.sx)
+  -- Rub both out, then draw both, so neither leaves a hole in the other.
+  if mo.ox then screen.circle(mo.ox, mo.oy, BALL_R, LANE_BG, true) end
+  if mo.osx then screen.rect(mo.osx, LANE_Y, BAR_W, LANE_H, LANE_BG, true) end
+  screen.rect(sx, LANE_Y, BAR_W, LANE_H, C.white, true)
+  screen.circle(bx, by, BALL_R, C.orange, true)
+  mo.ox, mo.oy, mo.osx = bx, by, sx
+  mo.frames = mo.frames + 1
+  if now >= mo.fpsAt + 1000 then
+    if mo.fpsAt > 0 then mo.fps = math.floor(mo.frames * 1000 / (now - mo.fpsAt) + 0.5) end
+    mo.frames, mo.fpsAt = 0, now
+    dirty = true
+  end
+end
+
+local function testPage() return page == 3 and not help end
+
+-- The Test page draws straight to the screen; every other page uses the
+-- buffer. If the buffer can't be had back (no memory), pages draw straight to
+-- the screen too, with some flicker.
+local function setBuffered(on)
+  if on == buffered then return end
+  if on then buffered = screen.buffered(true) == true
+  else screen.buffered(false); buffered = false end
+end
+
 local function draw()
+  setBuffered(not testPage())
+  if testPage() then drawTest() return end
+  testShown = false
+  mo.fps, mo.fpsAt = nil, 0
   screen.clear(C.black)
   if help then drawHelp() elseif page == 1 then drawSettings() else drawReadings() end
+  if not buffered then return end
   local t0 = sys.millis()
   screen.show()
   local dt = sys.millis() - t0
@@ -750,7 +884,7 @@ function on_key(k)
     writeRow("mark")
     play({ { 880, 300 } })
   elseif k.space or c == " " then
-    page = 3 - page
+    page = page % 3 + 1
   elseif c then
     local base = SHIFTED[c] or c:lower()
     help = false -- any key closes help, and still does its job
@@ -758,10 +892,16 @@ function on_key(k)
     if a then
       doSlider(a, k.shift)
       held, heldMs = base, 0
+      lastKey = base
     elseif TOGGLES[base] then
       TOGGLES[base]()
+      lastKey = base
     end
   end
+  -- A slider only changes the Test page's first row. Anything else may have
+  -- reset or reformatted the panel (Del, depth, sleep...), so the still
+  -- pattern is drawn again.
+  if not (c and SLIDER_KEYS[SHIFTED[c] or c:lower()]) then patternDirty = true end
   dirty = true
 end
 
@@ -786,4 +926,5 @@ function on_frame(dt)
     draw()
     dirty, drawAt = false, now + 250
   end
+  if testPage() then moveLane(now, dt) end
 end
