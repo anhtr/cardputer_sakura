@@ -871,6 +871,7 @@ local function drawTest(now, dt)
     return
   end
   setDirect(true)
+  if screen.overdrawn() then patternDirty = true end -- the low-battery warning was over it
   if not testShown or patternDirty then
     screen.clear(C.black)
     drawPattern()

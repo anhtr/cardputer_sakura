@@ -75,6 +75,7 @@ function screen.height() return H end
 function screen.buffered(on) return true end
 function screen.show() end
 function screen.direct(on) end
+function screen.overdrawn() return false end
 function screen.brightness(v) int(v, "level", "screen.brightness") end
 
 local keys = {}
