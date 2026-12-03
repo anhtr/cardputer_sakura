@@ -2,7 +2,8 @@
 // off/on, backlight level, Wi-Fi on/off/connect/disconnect, a USB host
 // appearing or going away, the clock being set, an app starting or exiting,
 // the LED going on or off (ADR 0027), battery_low and power_off (ADR 0026),
-// an app's low-level backlight and panel changes (ADR 0032).
+// an app's low-level backlight and panel changes (ADR 0032), and its CPU
+// clock and light sleep (`cpu`, ADR 0033).
 // Only events the firmware sees happen, never states or guesses: charging is
 // not logged, because the Cardputer can only guess it from the voltage
 // (battery_detect.h). ADR 0021.

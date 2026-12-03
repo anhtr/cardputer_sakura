@@ -8,9 +8,11 @@
 #include <NetworkClientSecure.h>
 #include <WiFi.h>
 #include <esp_heap_caps.h>
+#include <esp_timer.h>
 
 #include "../app/backlight_lab.h"
 #include "../app/battery.h"
+#include "../app/cpu_lab.h"
 #include "../app/events.h"
 #include "../app/panel_lab.h"
 #include "../app/sakura_files.h"
@@ -439,6 +441,53 @@ int l_lcdReset(lua_State *L) {
     return 0;
 }
 
+// ------------------------------------------------------------------- cpu ---
+// The CPU clock and timed light sleep, for apps/cpulab (issue #51, ADR 0033).
+// cleanup() puts 240 MHz back before anything else.
+
+// cpu.freq(mhz) -> mhz | nil, err
+int l_cpuFreq(lua_State *L) {
+    lua_Integer mhz = luaL_checkinteger(L, 1);
+    if (mhz < 1 || mhz > 1000) return pushErr(L, "not supported");
+    const char *err = "";
+    if (!cpu_lab::setFreq((uint32_t)mhz, err)) return pushErr(L, err);
+    lua_pushinteger(L, (lua_Integer)cpu_lab::freqMhz());
+    return 1;
+}
+
+// cpu.info() -> {mhz, apb_hz, xtal_mhz, supported}
+int l_cpuInfo(lua_State *L) {
+    lua_createtable(L, 0, 4);
+    lua_pushinteger(L, (lua_Integer)cpu_lab::freqMhz());
+    lua_setfield(L, -2, "mhz");
+    lua_pushinteger(L, (lua_Integer)cpu_lab::apbHz());
+    lua_setfield(L, -2, "apb_hz");
+    lua_pushinteger(L, (lua_Integer)cpu_lab::xtalMhz());
+    lua_setfield(L, -2, "xtal_mhz");
+    lua_pushstring(L, cpu_lab::supported());
+    lua_setfield(L, -2, "supported");
+    return 1;
+}
+
+// cpu.light_sleep(ms) -> slept_us | nil, err
+int l_cpuLightSleep(lua_State *L) {
+    lua_Integer ms = luaL_checkinteger(L, 1);
+    if (ms < 1 || ms > (lua_Integer)cpu_lab::kMaxSleepMs) return luaL_argerror(L, 1, "1..1000");
+    uint32_t slept  = 0;
+    const char *err = "";
+    bool ok         = cpu_lab::lightSleep((uint32_t)ms, slept, err);
+    boot_guard::tick();
+    lua_host::touch();  // the sleep doesn't count toward the 3 s limit
+    if (!ok) return pushErr(L, err);
+    lua_pushinteger(L, (lua_Integer)slept);
+    return 1;
+}
+
+int l_cpuDefault(lua_State *L) {
+    cpu_lab::restore();
+    return 0;
+}
+
 // ------------------------------------------------------------------- net ---
 
 // Collects a response body, refusing to grow past `max` bytes.
@@ -588,6 +637,13 @@ int l_exists(lua_State *L) {
 
 int l_millis(lua_State *L) {
     lua_pushinteger(L, (lua_Integer)millis());
+    return 1;
+}
+
+// Microseconds since power-on, wrapping (32-bit): subtract two readings, as
+// the difference stays right across the wrap for up to 35 minutes.
+int l_micros(lua_State *L) {
+    lua_pushinteger(L, (lua_Integer)(int32_t)(uint32_t)esp_timer_get_time());
     return 1;
 }
 
@@ -758,6 +814,11 @@ void registerAll(lua_State *L) {
         {"reset", l_lcdReset},       {nullptr, nullptr}};
     newLib(L, "lcd", lcd);
 
+    static const luaL_Reg cpu[] = {
+        {"freq", l_cpuFreq}, {"info", l_cpuInfo}, {"light_sleep", l_cpuLightSleep},
+        {"default", l_cpuDefault}, {nullptr, nullptr}};
+    newLib(L, "cpu", cpu);
+
     static const luaL_Reg net[] = {{"connected", l_connected}, {"get", l_get}, {nullptr, nullptr}};
     newLib(L, "net", net);
 
@@ -767,7 +828,7 @@ void registerAll(lua_State *L) {
     newLib(L, "storage", store);
 
     static const luaL_Reg sys[] = {
-        {"millis", l_millis}, {"sleep", l_sleep},   {"exit", l_exit},
+        {"millis", l_millis}, {"micros", l_micros}, {"sleep", l_sleep},   {"exit", l_exit},
         {"battery", l_battery}, {"battery_mv", l_batteryMv}, {"memory", l_memory},
         {"heap", l_heap}, {"temp", l_temp},
         {"utc", l_utc}, {nullptr, nullptr}};
@@ -791,6 +852,7 @@ void tick() {
     if (s_ledLog.due(millis())) events::log("led_off");
     backlight_lab::tick();  // settled low-level changes (ADR 0032)
     panel_lab::tick();
+    cpu_lab::tick();  // ADR 0033
 }
 
 bool repaint() {
@@ -803,6 +865,9 @@ bool repaint() {
 }
 
 void cleanup() {
+    // The CPU clock first (ADR 0033): below 80 MHz the bus clock is slow too,
+    // and everything after this, and the updater after the app, expects 240.
+    cpu_lab::restore();
     s_direct = s_overdrawn = false;
     if (s_canvas) {
         s_canvas->deleteSprite();

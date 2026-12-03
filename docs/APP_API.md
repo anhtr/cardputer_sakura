@@ -221,6 +221,29 @@ The ST7789 panel's own settings. Each takes effect at once.
 Changes show in the event log (if it is on) as `backlight_lab`, `panel` and
 `panel_timing` rows, a slider's run of changes as one row once it settles.
 
+## CPU clock and light sleep
+
+For measuring what the clock and sleeping do to drain, heat and speed
+(`apps/cpulab`, ADR 0033). Most apps want neither. `cpu` is `nil` on firmware
+older than 0.18: check `if cpu then`.
+
+The firmware runs at 240 MHz. Everything here is undone when the app exits:
+the clock goes back to 240 MHz before anything else, so the updater, app sync
+and Wi-Fi (which run only outside apps) never see a lower clock.
+
+| Function | |
+|---|---|
+| `cpu.freq(mhz)` | Sets the CPU clock. 240, 160 and 80 MHz change only the CPU. 40, 20, 10 (and 8, 5, 4, 2, 1) MHz run from the 40 MHz crystal, and the **bus clock follows**: the screen's SPI clock, the backlight PWM frequency, the speaker and other peripherals slow down by the same factor (the SD card adjusts). Returns the clock now, or `nil, error`: `"not supported"`, or `"wi-fi is on"` below 80 MHz (Wi-Fi needs 80; only apps with a `-- network:` line have it on). Everything gets slower, and the 3 s limit per call still counts real time |
+| `cpu.info()` | `{mhz, apb_hz, xtal_mhz, supported}`: the clock now, the bus clock (80000000 unless the CPU is below 80 MHz), the crystal, and the clocks the chip accepts as text (`"240, 160, 80, 40, 20, 10, 8, 5, 4, 2, 1 MHz"`) |
+| `cpu.light_sleep(ms)` | Light sleep for `ms` (1 to 1000): the CPU stops and peripheral clocks pause, then everything carries on where it was. Returns the microseconds that really passed, or `nil, error` (`"wi-fi is on"`, or the chip refused). Does not count toward the 3 s limit. While asleep no keys are read (a short press may be missed), the backlight PWM may stop high or low, sound stops, and the USB serial log may drop |
+| `cpu.default()` | Back to 240 MHz |
+
+Automatic light sleep (ESP-IDF power management, `esp_pm_configure`) is not
+available: the Arduino core this firmware is built on is compiled without it.
+
+Changes show in the event log (if it is on) as `cpu` rows (`"80 MHz sleep 20
+ms"`), once a run of changes settles.
+
 ## Network
 
 | Function | |
@@ -259,6 +282,7 @@ The standard `io` library also works with full paths like `sys.data_dir .. "/fil
 | | |
 |---|---|
 | `sys.millis()` | Milliseconds since power-on |
+| `sys.micros()` | Microseconds since power-on, for timing short things. It wraps (32 bits) and can be negative: subtract two readings (`b - a`), which stays right for up to 35 minutes. Its clock is the same at any CPU clock. `nil` on firmware older than 0.18 |
 | `sys.sleep(ms)` | Pause up to 1000 ms (prefer `on_frame` timing) |
 | `sys.exit()` | Close the app after the current call |
 | `sys.battery()` | Battery percent (rough: a straight-line guess from one voltage reading) |

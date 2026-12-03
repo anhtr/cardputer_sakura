@@ -155,6 +155,22 @@ function lcd.status() return math.random(0, 1) == 0 and 0x00000000 or -0x7FF9FC0
 function lcd.refresh_hz() if math.random() < 0.2 then return nil end return 60.1 end
 function lcd.reset() end
 
+-- CPU clock and light sleep (ADR 0033). Light sleep moves the clock on.
+local cpu = {}
+local CPU_FREQS = { [240] = 1, [160] = 1, [80] = 1, [40] = 1, [20] = 1, [10] = 1, [8] = 1, [5] = 1,
+  [4] = 1, [2] = 1, [1] = 1 }
+local cpu_mhz = 240
+function cpu.freq(mhz)
+  int(mhz, "mhz", "cpu.freq")
+  if not CPU_FREQS[mhz] then return nil, "not supported" end
+  cpu_mhz = mhz
+  return mhz
+end
+function cpu.info()
+  return { mhz = cpu_mhz, apb_hz = math.min(cpu_mhz, 80) * 1000000, xtal_mhz = 40,
+    supported = "240, 160, 80, 40, 20, 10, 8, 5, 4, 2, 1 MHz" }
+end
+
 -- What the app declared: its "-- network: wifi|https" header line (ADR 0017).
 local network = "none"
 do
@@ -198,6 +214,14 @@ local sys = { version = 0, version_name = "0.0.0", app_version = "0.0.0",
   app = app_dir:match("([^/]+)/?$"), app_dir = "/sd/apps/x", data_dir = "/sd/files_sakura/apps/x",
   boot = 42 }
 function sys.millis() return now_ms end
+function sys.micros() return (now_ms * 1000) & 0xFFFFFFFF end
+function cpu.light_sleep(ms)
+  int(ms, "ms", "cpu.light_sleep")
+  if ms < 1 or ms > 1000 then fail(2, "bad argument 'ms' to 'cpu.light_sleep' (1..1000)") end
+  now_ms = now_ms + ms
+  return ms * 1000
+end
+function cpu.default() cpu_mhz = 240 end
 function sys.sleep(ms) int(ms, "ms", "sys.sleep"); now_ms = now_ms + math.min(ms, 1000) end
 function sys.exit() exit_requested = true end
 function sys.battery() return 80 end
@@ -221,7 +245,7 @@ local fake_os = { clock = function() return now_ms / 1000 end, time = function()
 -- sandbox ---------------------------------------------------------------------
 local env = setmetatable({
   screen = screen, keys = keys, sound = sound, led = led, net = net, storage = storage, sys = sys, os = fake_os,
-  backlight = backlight, lcd = lcd,
+  backlight = backlight, lcd = lcd, cpu = cpu,
   print = function() end,
 }, { __index = _G })
 env._G = env
