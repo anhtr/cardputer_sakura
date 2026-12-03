@@ -36,11 +36,13 @@ namespace {
 // ---------------------------------------------------------------- screen ---
 
 M5Canvas *s_canvas = nullptr;  // set while the app uses screen.buffered(true)
+bool s_direct = false;          // screen.direct(true): draw on the screen, keep the buffer
+bool s_overdrawn = false;       // the firmware drew over the app's screen and couldn't put it back
 uint8_t s_brightness = 128;     // restored when the app exits
 bool s_ledUsed = false;         // this app touched the LED (see the led section)
 
 lgfx::LGFXBase &target() {
-    if (s_canvas) return *s_canvas;
+    if (s_canvas && !s_direct) return *s_canvas;
     return M5Cardputer.Display;
 }
 
@@ -146,8 +148,27 @@ int l_buffered(lua_State *L) {
 }
 
 int l_show(lua_State *L) {
-    if (s_canvas) s_canvas->pushSprite(0, 0);
+    if (s_canvas && !s_direct) s_canvas->pushSprite(0, 0);
     return 0;
+}
+
+// screen.direct(on): while on, drawing goes straight to the screen in full
+// 16-bit color even if the app is buffered, and the buffer is kept for when
+// it is turned off again. Freeing the buffer (screen.buffered(false)) to draw
+// directly is no good for switching back and forth: the heap fragments and
+// the 32 KB can't be had back.
+int l_direct(lua_State *L) {
+    s_direct = lua_toboolean(L, 1);
+    return 0;
+}
+
+// screen.overdrawn(): true once after the firmware drew over the screen (the
+// low-battery warning) and could not put the app's frame back, because the
+// app draws straight to the screen. The app should redraw all of it.
+int l_overdrawn(lua_State *L) {
+    lua_pushboolean(L, s_overdrawn);
+    s_overdrawn = false;
+    return 1;
 }
 
 // screen.off_keys({names}): keys that reach the app while the screen is off,
@@ -699,7 +720,8 @@ void registerAll(lua_State *L) {
         {"clear", l_clear},   {"text", l_text},     {"text_width", l_textWidth},
         {"rect", l_rect},     {"circle", l_circle}, {"line", l_line},
         {"pixel", l_pixel},   {"rgb", l_rgb},       {"width", l_width},
-        {"height", l_height}, {"buffered", l_buffered}, {"show", l_show},
+        {"height", l_height}, {"buffered", l_buffered}, {"show", l_show}, {"direct", l_direct},
+        {"overdrawn", l_overdrawn},
         {"brightness", l_brightness}, {"off_keys", l_offKeys}, {nullptr, nullptr},
     };
     newLib(L, "screen", screen);
@@ -772,12 +794,16 @@ void tick() {
 }
 
 bool repaint() {
-    if (!s_canvas) return false;
+    if (!s_canvas || s_direct) {  // drawn straight to the screen: only the app can redraw it
+        s_overdrawn = true;
+        return false;
+    }
     s_canvas->pushSprite(0, 0);
     return true;
 }
 
 void cleanup() {
+    s_direct = s_overdrawn = false;
     if (s_canvas) {
         s_canvas->deleteSprite();
         delete s_canvas;
