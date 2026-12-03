@@ -87,7 +87,7 @@ bool prompt(const String &title, const String &label, String &value, bool mask) 
         }
         if (shown.length() > 26) shown = shown.substring(shown.length() - 26);
         line(2, "> " + shown + "_", reveal ? TFT_YELLOW : TFT_GREEN);
-        if (!mask) footer("Enter=OK  Fn+`=cancel");
+        if (!mask) footer("Enter=OK  Fn+Esc=cancel");
         else footer(sticky ? "Enter=OK  Alt x2=hide" : "Enter=OK  Alt=show  Alt x2=keep");
     };
     redraw();

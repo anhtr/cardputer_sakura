@@ -36,7 +36,7 @@ An optional line among the first ones says what the app needs from the network
 
 An app with no network line gets more memory, because Wi-Fi is turned off
 while it runs. If Wi-Fi was off when an app that needs it starts, the launcher
-shows "Connecting to Wi-Fi..." first (up to 12 s; Fn+` skips). If that fails
+shows "Connecting to Wi-Fi..." first (up to 12 s; Fn+Esc skips). If that fails
 the app starts anyway: `net.connected()` is false and `net.get` returns
 `nil, error`. `net.get("https://...")` from an app not declared `https`
 returns `nil, "https not declared"` at once. The packer writes the level to
@@ -74,7 +74,7 @@ function on_key(k) end          -- once per key press (see below)
 function on_exit() end          -- when the app is closing
 ```
 
-- **Fn + `** (Esc) always closes the app. Apps never see it.
+- **Fn+Esc** (Fn + the `` ` `` key, whose Fn legend is Esc) always closes the app. Apps never see it.
 - A **single click on G0** turns the screen off. The app is not told and keeps
   running (`on_frame` still runs, drawing still works, and the latest frame
   shows when the screen comes back on), but it gets **no keys**: `on_key` is
