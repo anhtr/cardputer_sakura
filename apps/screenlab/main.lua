@@ -16,8 +16,9 @@
 -- The Test page shows the setting of the last key pressed above a still
 -- pattern (color bars, grey and R/G/B ramps) and a moving ball and bar, to see
 -- what each setting does to colors and motion. It draws straight to the
--- screen, not through the 8-bit off-screen buffer the other pages use: the
--- pattern is drawn once and only the moving things are redrawn each frame.
+-- screen (screen.direct, firmware 0.17), not through the 8-bit off-screen
+-- buffer the other pages use: the pattern is drawn once and only the moving
+-- things each frame. Older firmware draws it through the buffer.
 -- All keys keep working while G0 has the screen off. Nothing is saved: the
 -- app starts at the firmware's defaults, and Fn+` puts them back on exit.
 --
@@ -83,8 +84,9 @@ local page, help = 1, false
 local dirty, drawAt = true, 0
 local held, heldMs = nil, 0
 local lastKey = "3"            -- the Test page's first row: the last setting key pressed
-local buffered = true          -- screen.buffered() is on (every page but Test)
+local direct = false           -- screen.direct() is on (the Test page)
 local testShown = false        -- the Test page's still pattern is on the screen
+local topShown = nil           -- what the Test page's top rows show (topText())
 local patternDirty = false     -- draw it again (after a toggle, Del, ...)
 
 -- readings
@@ -787,14 +789,22 @@ local function drawTestTop()
   lastRow(12)
 end
 
-local function drawTest()
-  if not testShown or patternDirty then
-    screen.clear(C.black)
-    drawPattern()
-    footer()
-    testShown, patternDirty = true, false
+-- What the top two rows show, to redraw them only when it changes: drawn
+-- straight to the screen, each redraw is a blink.
+local function topText()
+  local mv = batteryAvg()
+  local parts = { tostring(mo.fps), mv and math.floor(mv + 0.5) or "-", tostring(s.limit), lastKey }
+  local row = KEY_ROW[lastKey]
+  if row == "led" then
+    parts[#parts + 1] = s.led .. "/" .. s.color
+  elseif row then
+    local r = sliderRows()[row]
+    parts[#parts + 1] = r[4] .. "/" .. r[7] .. "/" .. tostring(r[6])
+  else
+    local it = toggleItems()[lastKey]
+    if it then parts[#parts + 1] = it[3] end
   end
-  drawTestTop()
+  return table.concat(parts, "|")
 end
 
 local function bounce(p, v, lo, hi)
@@ -826,27 +836,53 @@ end
 
 local function testPage() return page == 3 and not help end
 
--- The Test page draws straight to the screen; every other page uses the
--- buffer. If the buffer can't be had back (no memory), pages draw straight to
--- the screen too, with some flicker.
-local function setBuffered(on)
-  if on == buffered then return end
-  if on then buffered = screen.buffered(true) == true
-  else screen.buffered(false); buffered = false end
+-- The Test page draws straight to the screen (screen.direct) and keeps the
+-- buffer the other pages use. Freeing the buffer instead (0.2) fragmented the
+-- heap so it could not be had back, and the other pages then flickered.
+local function setDirect(on)
+  if on ~= direct then screen.direct(on); direct = on end
 end
 
-local function draw()
-  setBuffered(not testPage())
-  if testPage() then drawTest() return end
+-- Settings, Readings or help: the whole page through the buffer.
+local function drawPage()
+  if screen.direct then setDirect(false) end
   testShown = false
   mo.fps, mo.fpsAt = nil, 0
   screen.clear(C.black)
   if help then drawHelp() elseif page == 1 then drawSettings() else drawReadings() end
-  if not buffered then return end
   local t0 = sys.millis()
   screen.show()
   local dt = sys.millis() - t0
   drawMs = drawMs and drawMs * 0.9 + dt * 0.1 or dt
+end
+
+-- The Test page, once a frame. Straight to the screen: the pattern once, the
+-- top rows when they change, the ball and bar each frame. On firmware without
+-- screen.direct: the whole page through the 8-bit buffer each frame (no
+-- flicker, but the ramps lose most of their steps).
+local function drawTest(now, dt)
+  if not screen.direct then
+    screen.clear(C.black)
+    drawPattern()
+    footer()
+    drawTestTop()
+    moveLane(now, dt)
+    screen.show()
+    return
+  end
+  setDirect(true)
+  if not testShown or patternDirty then
+    screen.clear(C.black)
+    drawPattern()
+    footer()
+    testShown, patternDirty, topShown = true, false, nil
+  end
+  local top = topText()
+  if top ~= topShown then
+    drawTestTop()
+    topShown = top
+  end
+  moveLane(now, dt)
 end
 
 -- lifecycle -----------------------------------------------------------------------
@@ -922,9 +958,11 @@ function on_frame(dt)
   end
   sample(now)
   if now >= logAt then writeRow("auto") end
-  if dirty or now >= drawAt then
-    draw()
+  if testPage() then
+    drawTest(now, dt)
+    dirty = false
+  elseif dirty or now >= drawAt then
+    drawPage()
     dirty, drawAt = false, now + 250
   end
-  if testPage() then moveLane(now, dt) end
 end
