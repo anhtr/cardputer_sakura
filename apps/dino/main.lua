@@ -32,7 +32,9 @@ local LEVELS = {
     file = "best_hard.txt" },
   { id = "marathon", name = "MARATHON", speed0 = 0.14, speedMax = 0.34, gain = 0.0000025,
     gapMin = 1.0, gapMax = 1.9, trio = 100, tall = 0.4, birdFrom = 250, bird = 0.3,
-    file = "best_marathon.txt", file3 = "best_marathon_3min.txt" },
+    -- _v2: scores from 0.2's first marathon rule (hits cost only the bonus) are
+    -- far higher and stay in the old files.
+    file = "best_marathon_v2.txt", file3 = "best_marathon_3min_v2.txt" },
 }
 
 -- Looks, cycled with Tab. Color first: it is the default.
@@ -138,6 +140,7 @@ local state                        -- "ready", "run", "over", "ended"
 local dinoY, dinoV, jumpKey
 local speed, dist, bonus, score, lastMilestone
 local runMs, mark3, savedBest
+local markDist                     -- distance at the last obstacle passed or hit
 local obstacles, nextGap, clouds, pebbles, popups
 local animMs, overMs, hitMs
 local toast, toastMs
@@ -170,6 +173,7 @@ local function reset()
   dinoY, dinoV, jumpKey = 0, 0, nil
   speed, dist, bonus, score, lastMilestone = L.speed0, 0, 0, 0, 0
   runMs, mark3, savedBest = 0, nil, best[L.id]
+  markDist = 0
   obstacles, nextGap, popups = {}, 120, {}
   animMs, overMs, hitMs = 0, 0, 0
   clouds = {}
@@ -194,7 +198,8 @@ end
 -- Points for getting past an obstacle (lost instead on a hit in marathon).
 local function spawn(startX)
   local o = { x = startX }
-  if score >= L.birdFrom and math.random() < L.bird then
+  local run = math.floor(dist / 12) -- unlocks go by distance: a marathon score can fall
+  if run >= L.birdFrom and math.random() < L.bird then
     o.kind, o.w, o.h, o.bonus = "bird", 24, 16, 25
     -- Low birds must be jumped; high ones fly over a running dino (and hit a
     -- jumping one).
@@ -202,7 +207,7 @@ local function spawn(startX)
   else
     o.kind = "cactus"
     local tall = math.random() < L.tall
-    o.n = math.random(1, (score >= L.trio) and 3 or 2)
+    o.n = math.random(1, (run >= L.trio) and 3 or 2)
     if tall and o.n == 3 then o.n = 2 end
     o.cw = tall and 10 or 7
     o.h = tall and 26 or 18
@@ -319,13 +324,17 @@ local function update(dt)
       if not o.done then
         if collides(o) then
           if L.id ~= "marathon" then gameOver() return end
-          o.done = true
-          bonus = bonus - o.bonus
+          -- Marathon hit: half the obstacle's bonus, and the distance points
+          -- run since the last obstacle. Tuned by simulation so a player who
+          -- never jumps nets about zero (see the app's development notes).
+          local cost = (o.bonus + 1) // 2 + math.floor((dist - markDist) / 12)
+          o.done, markDist = true, dist
+          bonus = bonus - cost
           hitMs = 700
           sound.tone(200, 120)
-          popup("-" .. o.bonus, false)
+          popup("-" .. cost, false)
         elseif o.x + o.w < DINO_X + 3 then
-          o.done = true
+          o.done, markDist = true, dist
           bonus = bonus + o.bonus
           popup("+" .. o.bonus, true)
         end
@@ -495,7 +504,7 @@ end
 function on_start()
   screen.buffered(true)
   for _, lv in ipairs(LEVELS) do best[lv.id] = readNum(lv.file) end
-  best3 = readNum("best_marathon_3min.txt")
+  best3 = readNum(LEVELS[4].file3)
   loadSettings()
   state = "ready"
   reset()
