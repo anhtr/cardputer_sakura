@@ -1,5 +1,5 @@
 -- Dino Run
--- version: 0.2
+-- version: 0.3
 -- category: games
 -- Endless runner: jump over cacti and dodge birds. Any key jumps (hold it
 -- for a higher jump) except Fn, Shift, Ctrl, Opt, Alt and Tab. Tab changes
@@ -17,21 +17,26 @@ local GRAVITY = 0.0016      -- about 0.56 s in the air: slow levels need the han
 local AIR_MS = 2 * JUMP_V / GRAVITY
 local MARATHON_MARK_MS = 3 * 60 * 1000
 
--- Difficulty. Marathon plays like normal, but a hit only costs points.
--- gapMin/gapMax scale the room left after each obstacle; trio is the score
--- from which cacti come in groups of three.
+-- Difficulty. gapMin/gapMax scale the room left after each obstacle; trio is
+-- the distance (in points) from which cacti come in groups of three; tallMax
+-- caps a group of tall cacti. Tuned with a bot that jumps at a set timing
+-- error: hard survives about half the error normal does (development notes).
 local LEVELS = {
   { id = "easy", name = "EASY", speed0 = 0.11, speedMax = 0.24, gain = 0.0000015,
-    gapMin = 1.3, gapMax = 2.2, trio = 999999, tall = 0.25, birdFrom = 400, bird = 0.2,
+    gapMin = 1.3, gapMax = 2.2, trio = 999999, tall = 0.25, tallMax = 1, birdFrom = 400, bird = 0.2,
     file = "best_easy.txt" },
   { id = "normal", name = "NORMAL", speed0 = 0.14, speedMax = 0.34, gain = 0.0000025,
-    gapMin = 1.0, gapMax = 1.9, trio = 100, tall = 0.4, birdFrom = 250, bird = 0.3,
+    gapMin = 1.0, gapMax = 1.9, trio = 100, tall = 0.4, tallMax = 2, birdFrom = 250, bird = 0.3,
     file = "best.txt" },
-  { id = "hard", name = "HARD", speed0 = 0.18, speedMax = 0.42, gain = 0.0000035,
-    gapMin = 0.85, gapMax = 1.6, trio = 0, tall = 0.5, birdFrom = 100, bird = 0.4,
+  { id = "hard", name = "HARD", speed0 = 0.20, speedMax = 0.46, gain = 0.000004,
+    gapMin = 0.8, gapMax = 1.5, trio = 0, tall = 0.5, tallMax = 3, birdFrom = 100, bird = 0.4,
     file = "best_hard.txt" },
-  { id = "marathon", name = "MARATHON", speed0 = 0.14, speedMax = 0.34, gain = 0.0000025,
-    gapMin = 1.0, gapMax = 1.9, trio = 100, tall = 0.4, birdFrom = 250, bird = 0.3,
+  -- Marathon: every kind of obstacle, and a hit only costs points. Its speed
+  -- moves to a random level between easy's start and hard's top every 15 to
+  -- 25 s, and the gaps follow it: easy's when slow, hard's when fast.
+  { id = "marathon", name = "MARATHON", speed0 = 0.14, speedMax = 0.46, gain = 0,
+    gapMin = 1.0, gapMax = 1.9, trio = 0, tall = 0.45, tallMax = 3, birdFrom = 100, bird = 0.35,
+    vary = { lo = 0.11, hi = 0.46, minMs = 15000, maxMs = 25000, rate = 0.00005 },
     file = "best_marathon.txt", file3 = "best_marathon_3min.txt" },
 }
 
@@ -138,6 +143,8 @@ local state                        -- "ready", "run", "over", "ended"
 local dinoY, dinoV, jumpKey
 local speed, dist, bonus, score, lastMilestone
 local runMs, mark3, savedBest
+local speedTarget, shiftMs          -- marathon: where the speed is heading, and when it next changes
+local markDist                     -- distance at the last obstacle passed or hit
 local obstacles, nextGap, clouds, pebbles, popups
 local animMs, overMs, hitMs
 local toast, toastMs
@@ -170,6 +177,9 @@ local function reset()
   dinoY, dinoV, jumpKey = 0, 0, nil
   speed, dist, bonus, score, lastMilestone = L.speed0, 0, 0, 0, 0
   runMs, mark3, savedBest = 0, nil, best[L.id]
+  markDist = 0
+  speedTarget = L.speed0
+  shiftMs = L.vary and L.vary.minMs or 0
   obstacles, nextGap, popups = {}, 120, {}
   animMs, overMs, hitMs = 0, 0, 0
   clouds = {}
@@ -194,7 +204,8 @@ end
 -- Points for getting past an obstacle (lost instead on a hit in marathon).
 local function spawn(startX)
   local o = { x = startX }
-  if score >= L.birdFrom and math.random() < L.bird then
+  local run = math.floor(dist / 12) -- unlocks go by distance: a marathon score can fall
+  if run >= L.birdFrom and math.random() < L.bird then
     o.kind, o.w, o.h, o.bonus = "bird", 24, 16, 25
     -- Low birds must be jumped; high ones fly over a running dino (and hit a
     -- jumping one).
@@ -202,8 +213,8 @@ local function spawn(startX)
   else
     o.kind = "cactus"
     local tall = math.random() < L.tall
-    o.n = math.random(1, (score >= L.trio) and 3 or 2)
-    if tall and o.n == 3 then o.n = 2 end
+    o.n = math.random(1, (run >= L.trio) and 3 or 2)
+    if tall and o.n > L.tallMax then o.n = L.tallMax end
     o.cw = tall and 10 or 7
     o.h = tall and 26 or 18
     o.w = o.n * o.cw + (o.n - 1) * 2
@@ -212,8 +223,16 @@ local function spawn(startX)
   end
   obstacles[#obstacles + 1] = o
   -- Room to land and jump again; more of it at higher speed.
-  local minGap = math.floor(speed * AIR_MS * 0.9 * L.gapMin) + o.w + 20
-  nextGap = math.random(minGap, math.floor(minGap * L.gapMax / L.gapMin))
+  local gMin, gMax = L.gapMin, L.gapMax
+  local v = L.vary
+  if v then
+    -- Easy's gaps at the slowest speed, hard's at the fastest.
+    local t = math.max(0, math.min(1, (speed - v.lo) / (v.hi - v.lo)))
+    gMin = LEVELS[1].gapMin + (LEVELS[3].gapMin - LEVELS[1].gapMin) * t
+    gMax = LEVELS[1].gapMax + (LEVELS[3].gapMax - LEVELS[1].gapMax) * t
+  end
+  local minGap = math.floor(speed * AIR_MS * 0.9 * gMin) + o.w + 20
+  nextGap = math.random(minGap, math.floor(minGap * gMax / gMin))
 end
 
 local function hit(ax, ay, aw, ah, bx, by, bw, bh)
@@ -265,7 +284,21 @@ local function update(dt)
   animMs = animMs + dt
   runMs = runMs + dt
   if hitMs > 0 then hitMs = hitMs - dt end
-  speed = math.min(L.speedMax, speed + L.gain * dt)
+  local v = L.vary
+  if v then
+    shiftMs = shiftMs - dt
+    if shiftMs <= 0 then
+      shiftMs = math.random(v.minMs, v.maxMs)
+      local old = speedTarget
+      repeat speedTarget = rnd(v.lo, v.hi) until math.abs(speedTarget - old) >= 0.08
+      showToast(speedTarget > old and "Faster!" or "Slower...")
+    end
+    local step = v.rate * dt
+    if speed < speedTarget then speed = math.min(speedTarget, speed + step)
+    else speed = math.max(speedTarget, speed - step) end
+  else
+    speed = math.min(L.speedMax, speed + L.gain * dt)
+  end
   local dx = speed * dt
   dist = dist + dx
   local distPts = math.floor(dist / 12)
@@ -319,13 +352,17 @@ local function update(dt)
       if not o.done then
         if collides(o) then
           if L.id ~= "marathon" then gameOver() return end
-          o.done = true
-          bonus = bonus - o.bonus
+          -- Marathon hit: 0.57 of the obstacle's bonus, and the distance
+          -- points run since the last obstacle. Tuned by simulation so a
+          -- player who never jumps nets about zero (development notes).
+          local cost = math.floor(o.bonus * 0.57 + 0.5) + math.floor((dist - markDist) / 12)
+          o.done, markDist = true, dist
+          bonus = bonus - cost
           hitMs = 700
           sound.tone(200, 120)
-          popup("-" .. o.bonus, false)
+          popup("-" .. cost, false)
         elseif o.x + o.w < DINO_X + 3 then
-          o.done = true
+          o.done, markDist = true, dist
           bonus = bonus + o.bonus
           popup("+" .. o.bonus, true)
         end
@@ -492,10 +529,29 @@ local function cycleLevel()
   reset()
 end
 
+local function ctrlAction()
+  if state == "run" then
+    if L.id == "marathon" then endMarathon() end
+  elseif state == "ready" or overMs >= 600 then
+    cycleLevel()
+  end
+end
+
+local function clearBest()
+  best[L.id], savedBest = 0, 0
+  storage.write(L.file, "0")
+  if L.file3 then
+    best3 = 0
+    storage.write(L.file3, "0")
+  end
+  sound.tone(440, 80)
+  showToast("High score cleared")
+end
+
 function on_start()
   screen.buffered(true)
   for _, lv in ipairs(LEVELS) do best[lv.id] = readNum(lv.file) end
-  best3 = readNum("best_marathon_3min.txt")
+  best3 = readNum(LEVELS[4].file3)
   loadSettings()
   state = "ready"
   reset()
@@ -507,18 +563,17 @@ function on_key(k)
     sys.exit()
     return
   end
+  -- Hidden: Opt+Alt+Enter clears this level's best score.
+  if k.enter and k.opt and k.alt then
+    clearBest()
+    return
+  end
   -- Tab and Ctrl act once per press; held modifiers ride along on other
   -- key events, so only a fresh press counts.
   local tabNew, ctrlNew = k.tab and not tabWas, k.ctrl and not ctrlWas
   tabWas, ctrlWas = k.tab, k.ctrl
   if tabNew then cycleLook() end
-  if ctrlNew and not k.char then
-    if state == "run" then
-      if L.id == "marathon" then endMarathon() end
-    elseif state == "ready" or overMs >= 600 then
-      cycleLevel()
-    end
-  end
+  if ctrlNew and not k.char then ctrlAction() end
 
   local key = jumpKeyOf(k)
   if not key then return end
