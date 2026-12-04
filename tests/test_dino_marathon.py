@@ -3,7 +3,7 @@
 Plays the real app (apps/dino/main.lua) in marathon mode without jumping, for
 10 minutes per seed, in the host Lua runner that tools/check_apps.sh builds.
 The owner's targets for this rule: an idle run nets about zero in the long
-run and averages no more than 100 points at 3:00 (a hit costs half the
+run and averages no more than 100 points at 3:00 (a hit costs 0.57 of the
 obstacle's bonus plus the distance points since the last obstacle; see the
 app's development notes for the simulation that chose it).
 
