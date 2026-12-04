@@ -262,6 +262,40 @@ ms"`), once a run of changes settles.
 There is no JSON library built in. For small JSON replies, pick out values
 with Lua patterns, e.g. `body:match('"temp":%s*(-?[%d.]+)')`.
 
+## Wi-Fi radio settings
+
+For measuring what the radio settings do to signal, speed and drain
+(`apps/wifilab`, ADR 0034). Most apps want none of this. `wifi` is `nil` on
+firmware older than 0.19: check `if wifi then`. The app needs a `-- network:`
+line (without one the radio is off and `wifi.radio(true)` returns
+`nil, "network not declared"`).
+
+Everything here is undone when the app exits: if it changed a setting, the
+radio is turned off (the driver and its settings go) and the home screen
+starts it again with the firmware's own settings. The setters return
+`nil, "wi-fi is off"` while the radio is off.
+
+| Function | |
+|---|---|
+| `wifi.radio(on)` | Radio off, or on (starts joining a saved network in the background; `wifi.info().connected` says when it is in). Returns `true` or `nil, error`: `"network not declared"`, `"no saved network"`, `"cpu below 80 MHz"` (ADR 0033). A restarted radio has the firmware's settings |
+| `wifi.tx_power(dbm)` | Highest transmit power, 2 to 21 dBm in steps of 0.25. Returns the value set, or `nil, error` (`"out of range"`). Above 20 dBm is over the EU limit for 2.4 GHz |
+| `wifi.power_save(mode)` | `"none"` (receiver always on), `"min"` (modem sleep, wakes for every DTIM beacon: the firmware's setting) or `"max"` (sleeps for the listen interval). Returns `true` or `nil, error` |
+| `wifi.listen_interval(beacons)` | 1 to 100 beacons (a beacon is about 102 ms). Used by `"max"` power save. Sent to the router when joining: call `wifi.reconnect()`. A join by the firmware (another saved network, a lost link) puts back the default, 3 |
+| `wifi.protocol(p)` | `"b"`, `"bg"` or `"bgn"` (the default). Takes effect after `wifi.reconnect()` |
+| `wifi.bandwidth(mhz)` | 20 (the default) or 40. Takes effect after `wifi.reconnect()`; 40 needs a router that allows it |
+| `wifi.reconnect()` | Leaves the network and joins it again with the settings above. Returns `true` or `nil, error` |
+| `wifi.info()` | `{on, connected, ...}`. With the radio on also `tx_dbm`, `power_save`, `protocol` (`"other"` if none of the three), `bandwidth`, `listen_interval`; when connected also `ssid`, `rssi` (dBm), `channel`, `link_bw` (20 or 40, what the link uses), `phy` (what the link negotiated: `"b"`, `"g"`, `"n"`, or `"ax"`), `ip`, `gateway`. Always, counted since the app started: `drops` (disconnects, not counting `wifi.reconnect()` or the radio going off), `joins` (connections that got an address), `last_reason` (the last disconnect's 802.11 reason code, 0 if none), `rejoin_ms` (the last time from losing the link, or the radio starting, to having an address again; 0 if none yet) |
+| `wifi.scan()` | Starts a scan of every channel without leaving the network. Returns `true` or `nil, error` (`"not connected"`, `"scan running"`). Takes 2 to 3 s |
+| `wifi.scan_result()` | The scan's networks, strongest first, at most 16: `{{ssid, rssi, channel}, ...}`. `nil, "running"` until it is done, `nil, "no scan"` if none was started (or the result was already read) |
+| `wifi.ping([ip], [timeout_ms])` | One ICMP echo, to the router when no `ip` (`"192.168.1.10"`). Returns the round trip in ms, or `nil, error` (`"timeout"`, `"not connected"`). Default timeout 1000 ms, at most 2000. Blocks |
+| `wifi.tcp(host, [port])` | Looks up `host` and opens a TCP connection to it (port 443 by default), then closes it. Returns `dns_ms, connect_ms` or `nil, error`. Blocks up to about 5 s |
+| `wifi.download(url, [max_bytes])` | GET `url` (redirects followed), reading up to `max_bytes` (default 256 KB, at most 1 MB) and throwing it away. Returns `{status, bytes, head_ms, body_ms}`: `head_ms` until the headers (DNS, TLS, redirects), `body_ms` for the body. `https://` needs `-- network: https`. Follows one redirect at most. Blocks (does not count toward the 3 s limit): usually 1 to 3 s; the body stops 10 s after the start, and a slow server can hold the request before the body for up to about 15 s (per hop: 2 s to connect, 3 s for TLS, 2.5 s for a reply) |
+| `wifi.default()` | Back to the firmware's settings now (the radio restarts if anything changed) |
+
+Changes show in the event log (if it is on) as `wifi_radio` rows (`"tx 8.50
+ps max li 10 bgn 20"`), once a run of changes settles, and `wifi_radio`
+`"reset"` when the exit restarts the radio.
+
 ## Storage (the app's own folder on the SD card)
 
 Each app's data lives in its own folder, `/files_sakura/apps/<name>/` on the SD

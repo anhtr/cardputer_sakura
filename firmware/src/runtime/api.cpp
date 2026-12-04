@@ -19,10 +19,12 @@
 #include "../app/screen_off.h"
 #include "../app/screen_off_logic.h"
 #include "../app/sys_input.h"
+#include "../app/wifi_lab.h"
 #include "../system/app_sync.h"
 #include "../system/boot_guard.h"
 #include "../system/config.h"
 #include "../system/storage.h"
+#include "../system/wifi_setup.h"
 #include "led_log.h"
 #include "lua_host.h"
 
@@ -503,6 +505,235 @@ int l_cpuDefault(lua_State *L) {
     return 0;
 }
 
+// ------------------------------------------------------------------ wifi ---
+// Wi-Fi radio settings and readings, for apps/wifilab (issue #52, ADR 0034).
+// cleanup() turns the radio off if the app changed a setting; the home screen
+// then starts it again with the firmware's own settings.
+
+// Every function here needs a "-- network:" line: without one the radio
+// stays off, and no memory is kept back for it.
+bool needNetwork(lua_State *L) { return lua_host::network() != memory_policy::Network::None; }
+
+int pushOk(lua_State *L, bool ok, const char *err) {
+    if (!ok) return pushErr(L, err);
+    lua_pushboolean(L, true);
+    return 1;
+}
+
+// wifi.radio(on) -> true | nil, err
+int l_wifiRadio(lua_State *L) {
+    bool on = lua_toboolean(L, 1);
+    if (!needNetwork(L)) return pushErr(L, "network not declared");
+    const char *err = "";
+    if (!on) {
+        wifi_lab::radioOff();
+        return pushOk(L, true, err);
+    }
+    return pushOk(L, wifi_lab::radioOn(err), err);
+}
+
+// wifi.tx_power(dbm) -> dbm now | nil, err   (2..21, in steps of 0.25)
+int l_wifiTxPower(lua_State *L) {
+    lua_Number dbm  = luaL_checknumber(L, 1);
+    const char *err = "";
+    if (!(dbm >= 2 && dbm <= 21)) return pushErr(L, "out of range");
+    if (!wifi_lab::setTxPower((int)(dbm * 4 + 0.5), err)) return pushErr(L, err);
+    lua_pushnumber(L, wifi_lab::info().txQuarterDbm / 4.0);
+    return 1;
+}
+
+int checkOption(lua_State *L, int idx, const char *const *names) {
+    return luaL_checkoption(L, idx, nullptr, names);
+}
+
+// wifi.power_save("none" | "min" | "max") -> true | nil, err
+int l_wifiPowerSave(lua_State *L) {
+    static const char *const names[] = {"none", "min", "max", nullptr};
+    const char *err = "";
+    return pushOk(L, wifi_lab::setPowerSave(checkOption(L, 1, names), err), err);
+}
+
+// wifi.protocol("b" | "bg" | "bgn") -> true | nil, err
+int l_wifiProtocol(lua_State *L) {
+    static const char *const names[] = {"b", "bg", "bgn", nullptr};
+    const char *err = "";
+    return pushOk(L, wifi_lab::setProtocol(checkOption(L, 1, names), err), err);
+}
+
+// wifi.bandwidth(20 | 40) -> true | nil, err
+int l_wifiBandwidth(lua_State *L) {
+    lua_Integer mhz = luaL_checkinteger(L, 1);
+    if (mhz != 20 && mhz != 40) return luaL_argerror(L, 1, "20 or 40");
+    const char *err = "";
+    return pushOk(L, wifi_lab::setBandwidth((int)mhz, err), err);
+}
+
+// wifi.listen_interval(beacons) -> true | nil, err
+int l_wifiListen(lua_State *L) {
+    lua_Integer n = luaL_checkinteger(L, 1);
+    if (n < 1 || n > wifi_lab::kMaxListen) return luaL_argerror(L, 1, "1..100");
+    const char *err = "";
+    return pushOk(L, wifi_lab::setListenInterval((int)n, err), err);
+}
+
+int l_wifiReconnect(lua_State *L) {
+    const char *err = "";
+    return pushOk(L, wifi_lab::reconnect(err), err);
+}
+
+void setIp(lua_State *L, const char *key, uint32_t ip) {
+    if (!ip) return;
+    lua_pushstring(L, IPAddress(ip).toString().c_str());
+    lua_setfield(L, -2, key);
+}
+
+// wifi.info() -> {on, connected, ssid, rssi, channel, link_bw, phy,
+//                 tx_dbm, power_save, protocol, bandwidth, listen_interval, ip, gateway,
+//                 drops, joins, last_reason, rejoin_ms}
+int l_wifiInfo(lua_State *L) {
+    static const char *const ps[]    = {"none", "min", "max"};
+    static const char *const proto[] = {"b", "bg", "bgn"};
+    wifi_lab::Info i = wifi_lab::info();
+    lua_createtable(L, 0, 18);
+    lua_pushboolean(L, i.on);
+    lua_setfield(L, -2, "on");
+    lua_pushboolean(L, i.connected);
+    lua_setfield(L, -2, "connected");
+    lua_pushinteger(L, i.drops);
+    lua_setfield(L, -2, "drops");
+    lua_pushinteger(L, i.joins);
+    lua_setfield(L, -2, "joins");
+    lua_pushinteger(L, i.lastReason);
+    lua_setfield(L, -2, "last_reason");
+    lua_pushinteger(L, i.rejoinMs);
+    lua_setfield(L, -2, "rejoin_ms");
+    if (i.on) {
+        if (i.txQuarterDbm >= 0) {
+            lua_pushnumber(L, i.txQuarterDbm / 4.0);
+            lua_setfield(L, -2, "tx_dbm");
+        }
+        if (i.ps >= 0) {
+            lua_pushstring(L, ps[i.ps]);
+            lua_setfield(L, -2, "power_save");
+        }
+        lua_pushstring(L, i.protocol >= 0 ? proto[i.protocol] : "other");
+        lua_setfield(L, -2, "protocol");
+        lua_pushinteger(L, i.bandwidth);
+        lua_setfield(L, -2, "bandwidth");
+        lua_pushinteger(L, i.listen);
+        lua_setfield(L, -2, "listen_interval");
+    }
+    if (i.connected) {
+        lua_pushstring(L, i.ssid);
+        lua_setfield(L, -2, "ssid");
+        lua_pushinteger(L, i.rssi);
+        lua_setfield(L, -2, "rssi");
+        lua_pushinteger(L, i.channel);
+        lua_setfield(L, -2, "channel");
+        lua_pushinteger(L, i.linkBw);
+        lua_setfield(L, -2, "link_bw");
+        lua_pushstring(L, i.phy);
+        lua_setfield(L, -2, "phy");
+        setIp(L, "ip", i.ip);
+        setIp(L, "gateway", i.gateway);
+    }
+    return 1;
+}
+
+// wifi.scan() -> true | nil, err   (starts a scan; results from wifi.scan_result())
+int l_wifiScan(lua_State *L) {
+    const char *err = "";
+    return pushOk(L, wifi_lab::scanStart(err), err);
+}
+
+// wifi.scan_result() -> {{ssid, rssi, channel}, ...} | nil, "running" | nil, "no scan"
+int l_wifiScanResult(lua_State *L) {
+    constexpr int kMax = 16;
+    wifi_lab::Net nets[kMax];
+    int n = wifi_lab::scanResult(nets, kMax);
+    if (n == -1) return pushErr(L, "running");
+    if (n < 0) return pushErr(L, "no scan");
+    lua_createtable(L, n, 0);
+    for (int k = 0; k < n; k++) {
+        lua_createtable(L, 0, 3);
+        lua_pushstring(L, nets[k].ssid);
+        lua_setfield(L, -2, "ssid");
+        lua_pushinteger(L, nets[k].rssi);
+        lua_setfield(L, -2, "rssi");
+        lua_pushinteger(L, nets[k].channel);
+        lua_setfield(L, -2, "channel");
+        lua_rawseti(L, -2, k + 1);
+    }
+    return 1;
+}
+
+// wifi.ping([ip], [timeout_ms]) -> ms | nil, err   (the gateway when no ip)
+int l_wifiPing(lua_State *L) {
+    uint32_t ip = 0;
+    if (!lua_isnoneornil(L, 1)) {
+        IPAddress a;
+        if (!a.fromString(luaL_checkstring(L, 1))) return luaL_argerror(L, 1, "an IPv4 address");
+        ip = (uint32_t)a;
+    }
+    lua_Integer timeout = luaL_optinteger(L, 2, 1000);
+    if (timeout < 1 || timeout > wifi_lab::kMaxPingMs) return luaL_argerror(L, 2, "1..2000");
+    uint32_t us     = 0;
+    const char *err = "";
+    bool ok         = wifi_lab::ping(ip, (uint32_t)timeout, us, err);
+    lua_host::touch();
+    if (!ok) return pushErr(L, err);
+    lua_pushnumber(L, us / 1000.0);
+    return 1;
+}
+
+// wifi.tcp(host, [port]) -> dns_ms, connect_ms | nil, err
+int l_wifiTcp(lua_State *L) {
+    const char *host  = luaL_checkstring(L, 1);
+    lua_Integer port  = luaL_optinteger(L, 2, 443);
+    if (port < 1 || port > 65535) return luaL_argerror(L, 2, "1..65535");
+    uint32_t dns = 0, tcp = 0;
+    const char *err = "";
+    bool ok         = wifi_lab::tcpConnect(host, (uint16_t)port, dns, tcp, err);
+    lua_host::touch();
+    boot_guard::tick();
+    if (!ok) return pushErr(L, err);
+    lua_pushnumber(L, dns / 1000.0);
+    lua_pushnumber(L, tcp / 1000.0);
+    return 2;
+}
+
+// wifi.download(url, [max_bytes]) -> {status, bytes, head_ms, body_ms} | nil, err
+int l_wifiDownload(lua_State *L) {
+    const char *url   = luaL_checkstring(L, 1);
+    lua_Integer max   = luaL_optinteger(L, 2, 256 * 1024);
+    if (max < 1 || max > (lua_Integer)wifi_lab::kMaxDownload) return luaL_argerror(L, 2, "1..1048576");
+    if (strncmp(url, "https://", 8) == 0 && lua_host::network() != memory_policy::Network::Https)
+        return pushErr(L, "https not declared");
+    wifi_lab::Download d;
+    const char *err = "";
+    bool ok         = wifi_lab::download(url, (uint32_t)max, d, err);
+    lua_host::touch();
+    boot_guard::tick();
+    if (!ok) return pushErr(L, err);
+    lua_createtable(L, 0, 4);
+    lua_pushinteger(L, d.status);
+    lua_setfield(L, -2, "status");
+    lua_pushinteger(L, d.bytes);
+    lua_setfield(L, -2, "bytes");
+    lua_pushinteger(L, d.headMs);
+    lua_setfield(L, -2, "head_ms");
+    lua_pushinteger(L, d.bodyMs);
+    lua_setfield(L, -2, "body_ms");
+    return 1;
+}
+
+int l_wifiDefault(lua_State *L) {
+    bool wasOn = wifi_setup::isOn();
+    wifi_lab::restore();
+    if (wasOn && needNetwork(L)) wifi_setup::start();  // the app keeps its network
+    return 0;
+}
+
 // ------------------------------------------------------------------- net ---
 
 // Collects a response body, refusing to grow past `max` bytes.
@@ -834,6 +1065,15 @@ void registerAll(lua_State *L) {
         {"default", l_cpuDefault}, {nullptr, nullptr}};
     newLib(L, "cpu", cpu);
 
+    static const luaL_Reg wifi[] = {
+        {"radio", l_wifiRadio},       {"tx_power", l_wifiTxPower},   {"power_save", l_wifiPowerSave},
+        {"protocol", l_wifiProtocol}, {"bandwidth", l_wifiBandwidth}, {"listen_interval", l_wifiListen},
+        {"reconnect", l_wifiReconnect}, {"info", l_wifiInfo},        {"scan", l_wifiScan},
+        {"scan_result", l_wifiScanResult}, {"ping", l_wifiPing},     {"tcp", l_wifiTcp},
+        {"download", l_wifiDownload}, {"default", l_wifiDefault},    {nullptr, nullptr}};
+    newLib(L, "wifi", wifi);
+    wifi_lab::resetStats();  // link counters count from this app's start
+
     static const luaL_Reg net[] = {{"connected", l_connected}, {"get", l_get}, {nullptr, nullptr}};
     newLib(L, "net", net);
 
@@ -868,6 +1108,7 @@ void tick() {
     backlight_lab::tick();  // settled low-level changes (ADR 0032)
     panel_lab::tick();
     cpu_lab::tick();  // ADR 0033
+    wifi_lab::tick();  // ADR 0034
 }
 
 bool repaint() {
@@ -883,6 +1124,9 @@ void cleanup() {
     // The CPU clock first (ADR 0033): below 80 MHz the bus clock is slow too,
     // and everything after this, and the updater after the app, expects 240.
     cpu_lab::restore();
+    // The app's Wi-Fi settings (ADR 0034): the radio goes off if it changed
+    // any, and net_policy::afterApp() starts it again with the firmware's.
+    wifi_lab::restore();
     s_direct = s_overdrawn = false;
     if (s_canvas) {
         s_canvas->deleteSprite();
