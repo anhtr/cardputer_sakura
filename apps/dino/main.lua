@@ -148,8 +148,7 @@ local markDist                     -- distance at the last obstacle passed or hi
 local obstacles, nextGap, clouds, pebbles, popups
 local animMs, overMs, hitMs
 local toast, toastMs
-local tabWas = false
-local ctrlDown, ctrlClean = false, false -- Ctrl held; and nothing else pressed with it
+local tabWas, ctrlWas = false, false
 
 local function rnd(a, b) return a + math.random() * (b - a) end
 
@@ -564,25 +563,17 @@ function on_key(k)
     sys.exit()
     return
   end
-  -- Hidden: Ctrl+Opt+Alt+Enter clears this level's best score.
-  if k.enter and k.ctrl and k.opt and k.alt then
+  -- Hidden: Opt+Alt+Enter clears this level's best score.
+  if k.enter and k.opt and k.alt then
     clearBest()
-    ctrlClean = false
     return
   end
-  -- Tab acts once per press: held modifiers ride along on other key events.
-  local tabNew = k.tab and not tabWas
-  tabWas = k.tab
+  -- Tab and Ctrl act once per press; held modifiers ride along on other
+  -- key events, so only a fresh press counts.
+  local tabNew, ctrlNew = k.tab and not tabWas, k.ctrl and not ctrlWas
+  tabWas, ctrlWas = k.tab, k.ctrl
   if tabNew then cycleLook() end
-  -- Ctrl acts when it is let go, and only if nothing else was pressed while
-  -- it was held, so the shortcut above never changes the level by accident.
-  if k.ctrl then
-    if not ctrlDown then ctrlDown, ctrlClean = true, true end
-    if k.char or k.enter or k.space or k.backspace or k.delete or k.tab or k.alt
-        or k.opt or k.shift or k.fn or k.up or k.down or k.left or k.right then
-      ctrlClean = false
-    end
-  end
+  if ctrlNew and not k.char then ctrlAction() end
 
   local key = jumpKeyOf(k)
   if not key then return end
@@ -599,11 +590,7 @@ end
 
 function on_frame(dt)
   -- No key event comes when a modifier is let go: read it here.
-  tabWas = keys.down("tab")
-  if ctrlDown and not keys.down("ctrl") then
-    ctrlDown = false
-    if ctrlClean then ctrlAction() end
-  end
+  tabWas, ctrlWas = keys.down("tab"), keys.down("ctrl")
   if toast then
     toastMs = toastMs - dt
     if toastMs <= 0 then toast = nil end
