@@ -37,9 +37,7 @@ local LEVELS = {
   { id = "marathon", name = "MARATHON", speed0 = 0.14, speedMax = 0.46, gain = 0,
     gapMin = 1.0, gapMax = 1.9, trio = 0, tall = 0.45, tallMax = 3, birdFrom = 100, bird = 0.35,
     vary = { lo = 0.11, hi = 0.46, minMs = 15000, maxMs = 25000, rate = 0.00005 },
-    -- _v2: scores from 0.2's first marathon rule (hits cost only the bonus) are
-    -- far higher and stay in the old files.
-    file = "best_marathon_v2.txt", file3 = "best_marathon_3min_v2.txt" },
+    file = "best_marathon.txt", file3 = "best_marathon_3min.txt" },
 }
 
 -- Looks, cycled with Tab. Color first: it is the default.
@@ -150,7 +148,8 @@ local markDist                     -- distance at the last obstacle passed or hi
 local obstacles, nextGap, clouds, pebbles, popups
 local animMs, overMs, hitMs
 local toast, toastMs
-local tabWas, ctrlWas = false, false
+local tabWas = false
+local ctrlDown, ctrlClean = false, false -- Ctrl held; and nothing else pressed with it
 
 local function rnd(a, b) return a + math.random() * (b - a) end
 
@@ -531,6 +530,25 @@ local function cycleLevel()
   reset()
 end
 
+local function ctrlAction()
+  if state == "run" then
+    if L.id == "marathon" then endMarathon() end
+  elseif state == "ready" or overMs >= 600 then
+    cycleLevel()
+  end
+end
+
+local function clearBest()
+  best[L.id], savedBest = 0, 0
+  storage.write(L.file, "0")
+  if L.file3 then
+    best3 = 0
+    storage.write(L.file3, "0")
+  end
+  sound.tone(440, 80)
+  showToast("High score cleared")
+end
+
 function on_start()
   screen.buffered(true)
   for _, lv in ipairs(LEVELS) do best[lv.id] = readNum(lv.file) end
@@ -546,16 +564,23 @@ function on_key(k)
     sys.exit()
     return
   end
-  -- Tab and Ctrl act once per press; held modifiers ride along on other
-  -- key events, so only a fresh press counts.
-  local tabNew, ctrlNew = k.tab and not tabWas, k.ctrl and not ctrlWas
-  tabWas, ctrlWas = k.tab, k.ctrl
+  -- Hidden: Ctrl+Opt+Alt+Enter clears this level's best score.
+  if k.enter and k.ctrl and k.opt and k.alt then
+    clearBest()
+    ctrlClean = false
+    return
+  end
+  -- Tab acts once per press: held modifiers ride along on other key events.
+  local tabNew = k.tab and not tabWas
+  tabWas = k.tab
   if tabNew then cycleLook() end
-  if ctrlNew and not k.char then
-    if state == "run" then
-      if L.id == "marathon" then endMarathon() end
-    elseif state == "ready" or overMs >= 600 then
-      cycleLevel()
+  -- Ctrl acts when it is let go, and only if nothing else was pressed while
+  -- it was held, so the shortcut above never changes the level by accident.
+  if k.ctrl then
+    if not ctrlDown then ctrlDown, ctrlClean = true, true end
+    if k.char or k.enter or k.space or k.backspace or k.delete or k.tab or k.alt
+        or k.opt or k.shift or k.fn or k.up or k.down or k.left or k.right then
+      ctrlClean = false
     end
   end
 
@@ -574,7 +599,11 @@ end
 
 function on_frame(dt)
   -- No key event comes when a modifier is let go: read it here.
-  tabWas, ctrlWas = keys.down("tab"), keys.down("ctrl")
+  tabWas = keys.down("tab")
+  if ctrlDown and not keys.down("ctrl") then
+    ctrlDown = false
+    if ctrlClean then ctrlAction() end
+  end
   if toast then
     toastMs = toastMs - dt
     if toastMs <= 0 then toast = nil end
