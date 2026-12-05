@@ -14,6 +14,8 @@
 #include "../app/battery.h"
 #include "../app/cpu_lab.h"
 #include "../app/events.h"
+#include "../app/imu_lab.h"
+#include "../app/imu_logic.h"
 #include "../app/panel_lab.h"
 #include "../app/sakura_files.h"
 #include "../app/screen_off.h"
@@ -344,6 +346,12 @@ int pushErr(lua_State *L, const char *err) {
     return 2;
 }
 
+int pushOk(lua_State *L, bool ok, const char *err) {
+    if (!ok) return pushErr(L, err);
+    lua_pushboolean(L, true);
+    return 1;
+}
+
 // backlight.pwm(freq_hz, bits, duty [, hpoint]) -> actual_freq_hz | nil, err
 int l_blPwm(lua_State *L) {
     lua_Integer freq = luaL_checkinteger(L, 1), bits = luaL_checkinteger(L, 2);
@@ -505,6 +513,131 @@ int l_cpuDefault(lua_State *L) {
     return 0;
 }
 
+// ------------------------------------------------------------------- imu ---
+// The BMI270 motion sensor, for apps/imulab (issue #54, ADR 0035). cleanup()
+// sets it up again as at boot if the app changed anything.
+
+// imu.accel(odr_hz, range_g, bwp, perf) -> true | nil, err
+int l_imuAccel(lua_State *L) {
+    int odr = imu_logic::odrCode((float)luaL_checknumber(L, 1), imu_logic::kAccOdrMin, imu_logic::kAccOdrMax);
+    if (odr < 0) return luaL_argerror(L, 1, "0.78..1600 Hz");
+    int range = imu_logic::accRangeCode((int)luaL_checkinteger(L, 2));
+    if (range < 0) return luaL_argerror(L, 2, "2, 4, 8 or 16");
+    lua_Integer bwp = luaL_checkinteger(L, 3);
+    if (bwp < 0 || bwp > 7) return luaL_argerror(L, 3, "0..7");
+    const char *err = "";
+    return pushOk(L, imu_lab::setAccel(odr, range, (int)bwp, lua_toboolean(L, 4), err), err);
+}
+
+// imu.gyro(odr_hz, range_dps, bwp, perf, noise_perf) -> true | nil, err
+int l_imuGyro(lua_State *L) {
+    int odr = imu_logic::odrCode((float)luaL_checknumber(L, 1), imu_logic::kGyrOdrMin, imu_logic::kGyrOdrMax);
+    if (odr < 0) return luaL_argerror(L, 1, "25..3200 Hz");
+    int range = imu_logic::gyrRangeCode((int)luaL_checkinteger(L, 2));
+    if (range < 0) return luaL_argerror(L, 2, "125, 250, 500, 1000 or 2000");
+    lua_Integer bwp = luaL_checkinteger(L, 3);
+    if (bwp < 0 || bwp > 3) return luaL_argerror(L, 3, "0..3");
+    const char *err = "";
+    return pushOk(L, imu_lab::setGyro(odr, range, (int)bwp, lua_toboolean(L, 4), lua_toboolean(L, 5), err), err);
+}
+
+// imu.power(acc, gyro [, temp [, power_save]]) -> true | nil, err
+int l_imuPower(lua_State *L) {
+    bool temp = lua_isnoneornil(L, 3) ? true : lua_toboolean(L, 3);
+    const char *err = "";
+    return pushOk(L, imu_lab::setPower(lua_toboolean(L, 1), lua_toboolean(L, 2), temp, lua_toboolean(L, 4), err),
+                  err);
+}
+
+// imu.feature("steps" | "motion", on) -> true | nil, err
+int l_imuFeature(lua_State *L) {
+    static const char *const names[] = {"steps", "motion", nullptr};
+    int f           = luaL_checkoption(L, 1, nullptr, names);
+    const char *err = "";
+    return pushOk(L, imu_lab::setFeature((imu_lab::Feature)f, lua_toboolean(L, 2), err), err);
+}
+
+// imu.read() -> ax, ay, az, gx, gy, gz | nil, err
+int l_imuRead(lua_State *L) {
+    float a[3], g[3];
+    const char *err = "";
+    if (!imu_lab::read(a, g, err)) return pushErr(L, err);
+    for (float v : a) lua_pushnumber(L, v);
+    for (float v : g) lua_pushnumber(L, v);
+    return 6;
+}
+
+// imu.temp() -> celsius | nil
+int l_imuTemp(lua_State *L) {
+    float c;
+    if (imu_lab::temp(c)) lua_pushnumber(L, c);
+    else lua_pushnil(L);
+    return 1;
+}
+
+// imu.events() -> steps, moved, still | nil, err
+int l_imuEvents(lua_State *L) {
+    uint32_t steps;
+    bool moved, still;
+    const char *err = "";
+    if (!imu_lab::events(steps, moved, still, err)) return pushErr(L, err);
+    lua_pushinteger(L, (lua_Integer)steps);
+    lua_pushboolean(L, moved);
+    lua_pushboolean(L, still);
+    return 3;
+}
+
+void setBool(lua_State *L, const char *k, bool v) {
+    lua_pushboolean(L, v);
+    lua_setfield(L, -2, k);
+}
+
+void setInt(lua_State *L, const char *k, lua_Integer v) {
+    lua_pushinteger(L, v);
+    lua_setfield(L, -2, k);
+}
+
+// imu.info() -> {...} | nil, err (fields in docs/APP_API.md)
+int l_imuInfo(lua_State *L) {
+    imu_lab::Info i;
+    const char *err = "";
+    if (!imu_lab::info(i, err)) return pushErr(L, err);
+    lua_createtable(L, 0, 20);
+    lua_pushstring(L, "BMI270");
+    lua_setfield(L, -2, "chip");
+    setInt(L, "addr", i.addr);
+    setInt(L, "chip_id", i.chipId);
+    setBool(L, "acc", i.pwrCtrl & 0x04);
+    setBool(L, "gyro", i.pwrCtrl & 0x02);
+    setBool(L, "temp", i.pwrCtrl & 0x08);
+    setBool(L, "power_save", i.pwrConf & 0x01);
+    lua_pushnumber(L, imu_logic::kOdrHz[i.accConf & 0x0F]);
+    lua_setfield(L, -2, "acc_odr");
+    setInt(L, "acc_range", imu_logic::kAccRangeG[i.accRange & 3]);
+    setInt(L, "acc_bwp", (i.accConf >> 4) & 7);
+    setBool(L, "acc_perf", i.accConf & 0x80);
+    lua_pushnumber(L, imu_logic::kOdrHz[i.gyrConf & 0x0F]);
+    lua_setfield(L, -2, "gyro_odr");
+    int gr = i.gyrRange & 7;
+    setInt(L, "gyro_range", gr < 5 ? imu_logic::kGyrRangeDps[gr] : 125);
+    setInt(L, "gyro_bwp", (i.gyrConf >> 4) & 3);
+    setBool(L, "gyro_perf", i.gyrConf & 0x80);
+    setBool(L, "gyro_noise", i.gyrConf & 0x40);
+    setBool(L, "steps", i.steps);
+    setBool(L, "motion", i.motion);
+    setInt(L, "err", i.errReg);
+    setInt(L, "status", i.status);
+    return 1;
+}
+
+// imu.reset() -> true | nil, err
+int l_imuReset(lua_State *L) {
+    const char *err = "";
+    bool ok = imu_lab::restore(err);
+    lua_host::touch();  // the config upload takes a moment
+    return pushOk(L, ok, err);
+}
+
 // ------------------------------------------------------------------ wifi ---
 // Wi-Fi radio settings and readings, for apps/wifilab (issue #52, ADR 0034).
 // cleanup() turns the radio off if the app changed a setting; the home screen
@@ -513,12 +646,6 @@ int l_cpuDefault(lua_State *L) {
 // Every function here needs a "-- network:" line: without one the radio
 // stays off, and no memory is kept back for it.
 bool needNetwork(lua_State *L) { return lua_host::network() != memory_policy::Network::None; }
-
-int pushOk(lua_State *L, bool ok, const char *err) {
-    if (!ok) return pushErr(L, err);
-    lua_pushboolean(L, true);
-    return 1;
-}
 
 // wifi.radio(on) -> true | nil, err
 int l_wifiRadio(lua_State *L) {
@@ -1065,6 +1192,12 @@ void registerAll(lua_State *L) {
         {"default", l_cpuDefault}, {nullptr, nullptr}};
     newLib(L, "cpu", cpu);
 
+    static const luaL_Reg imu[] = {
+        {"accel", l_imuAccel},   {"gyro", l_imuGyro}, {"power", l_imuPower}, {"feature", l_imuFeature},
+        {"read", l_imuRead},     {"temp", l_imuTemp}, {"events", l_imuEvents}, {"info", l_imuInfo},
+        {"reset", l_imuReset},   {nullptr, nullptr}};
+    newLib(L, "imu", imu);
+
     static const luaL_Reg wifi[] = {
         {"radio", l_wifiRadio},       {"tx_power", l_wifiTxPower},   {"power_save", l_wifiPowerSave},
         {"protocol", l_wifiProtocol}, {"bandwidth", l_wifiBandwidth}, {"listen_interval", l_wifiListen},
@@ -1108,6 +1241,7 @@ void tick() {
     backlight_lab::tick();  // settled low-level changes (ADR 0032)
     panel_lab::tick();
     cpu_lab::tick();  // ADR 0033
+    imu_lab::tick();  // ADR 0035
     wifi_lab::tick();  // ADR 0034
 }
 
@@ -1127,6 +1261,9 @@ void cleanup() {
     // The app's Wi-Fi settings (ADR 0034): the radio goes off if it changed
     // any, and net_policy::afterApp() starts it again with the firmware's.
     wifi_lab::restore();
+    // The motion sensor (ADR 0035): set up again as at boot if the app changed
+    // anything, so a setting never outlives the app.
+    imu_lab::restore();
     s_direct = s_overdrawn = false;
     if (s_canvas) {
         s_canvas->deleteSprite();

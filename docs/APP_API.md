@@ -252,6 +252,40 @@ available: the Arduino core this firmware is built on is compiled without it.
 Changes show in the event log (if it is on) as `cpu` rows (`"80 MHz sleep 20
 ms"`), once a run of changes settles.
 
+## Motion sensor (accelerometer and gyroscope)
+
+A Bosch BMI270 on the internal I2C bus (`apps/imulab`, ADR 0035). `imu` is
+`nil` on firmware older than 0.20: check `if imu then`. The firmware sets it
+up at boot and reads nothing from it, so an app may just call `imu.read()`.
+
+At boot both sensors are on: the accelerometer at 100 Hz, ±8 g, the
+gyroscope at 200 Hz, ±2000 °/s, both in performance mode, power save off.
+Everything here is undone when the app exits: if the app changed anything,
+the sensor is set up again as at boot (about 0.3 s).
+
+The sensor shares its bus with the keyboard controller. Each call is one or
+two short I2C transfers (a few hundred µs); the keyboard is read between
+frames, so many calls in one frame only make that frame longer.
+
+| Function | |
+|---|---|
+| `imu.read()` | `ax, ay, az, gx, gy, gz`: the last sample of each sensor, in g and °/s, in the sensor's own axes. A sensor that is off keeps its last sample. Reading faster than the data rate gives the same sample again. `nil, error` (`"no imu"`, `"i2c error"`) if it can't be read |
+| `imu.temp()` | The sensor's temperature in °C (steps of 1/512 °C), or `nil` (temperature off, or no reading yet) |
+| `imu.accel(odr, range, bwp, perf)` | Accelerometer settings. `odr` in Hz: 0.78, 1.56, 3.12, 6.25, 12.5, 25, 50, 100, 200, 400, 800, 1600. `range` in g: 2, 4, 8, 16. `perf` true is performance mode; then `bwp` is the filter: 0 osr4, 1 osr2, 2 normal, 3 cic (4 to 7 are reserved). With `perf` false (low power, which also needs `power_save`) `bwp` is the averaging: 0 to 7 for 1, 2, 4 ... 128 samples. The datasheet lists performance mode from 12.5 Hz, low power up to 400 Hz; the firmware writes other combinations too, and the chip may then give no data. Returns `true` or `nil, error` |
+| `imu.gyro(odr, range, bwp, perf, noise_perf)` | Gyroscope settings. `odr` in Hz: 25, 50, 100, 200, 400, 800, 1600, 3200. `range` in °/s: 125, 250, 500, 1000, 2000. `bwp`: 0 osr4, 1 osr2, 2 normal (3 is reserved). `perf` and `noise_perf` both false is low-power mode (needs `power_save`); `perf` alone is the boot setting; both on is the lowest noise. Returns `true` or `nil, error` |
+| `imu.power(acc, gyro [, temp [, power_save]])` | Turns the accelerometer, the gyroscope and the temperature sensor (default on) on or off, and the chip's advanced power save (default off), which the low-power modes need. Returns `true` or `nil, error` |
+| `imu.feature(name, on)` | The chip's built-in features, read by polling: `"steps"` (step counter) or `"motion"` (any-motion: a change of 83 mg for 100 ms; and no-motion: under 41 mg for 1 s). They need the accelerometer on. Returns `true` or `nil, error` |
+| `imu.events()` | `steps, moved, still`: the step count, and whether any-motion or no-motion fired since the last call. `nil, error` if it can't be read |
+| `imu.info()` | `{chip, addr, chip_id, acc, gyro, temp, power_save, acc_odr, acc_range, acc_bwp, acc_perf, gyro_odr, gyro_range, gyro_bwp, gyro_perf, gyro_noise, steps, motion, err, status}`: every setting as read back from the chip (same units as above), the features turned on, and the chip's error (0x02) and status (0x03) registers as numbers. `nil, error` if there is no sensor |
+| `imu.reset()` | Sets the sensor up again as at boot. Returns `true` or `nil, error` |
+
+There is no tap detection: the feature set the firmware loads (Bosch's
+standard BMI270 config) does not have it. The interrupt pins are not used.
+
+Changes show in the event log (if it is on) as `imu` rows (`"a100Hz/8g
+g200Hz/2000"`, plus `ps`, `steps`, `move` when on), once a run of changes
+settles.
+
 ## Network
 
 | Function | |
@@ -348,6 +382,6 @@ Not available: `os.execute`, `os.exit`, `debug`, loading C modules.
 ## Adding a new ability
 
 Apps can only use what this file lists. To give apps something new (IR,
-the IMU, Bluetooth...), add a C++ function in `firmware/src/runtime/api.cpp`, register
+the audio codec, Bluetooth...), add a C++ function in `firmware/src/runtime/api.cpp`, register
 it in `registerAll()`, add a matching stub in `tools/app_sim.lua`, and document
 it here. That is a firmware change, so it ships as a firmware update.
