@@ -22,6 +22,21 @@ backward-compatibility code: no support for other layouts, older devices, or
 running the firmware without the launcher. If the firmware finds no launcher
 it shows an error screen and stops; keep it that way.
 
+## Related repos
+
+This repo is the code. Two private repos go with it, each with its own
+`CLAUDE.md`; follow that file when working there:
+
+- [cardputer_data](https://github.com/anhtr/cardputer_data): files the device
+  syncs from its SD card (logs, app data, config snapshots). Read it to see
+  what the device actually did.
+- [cardputer_notes](https://github.com/anhtr/cardputer_notes): an Obsidian
+  vault that explains the launcher, the firmware and each app
+  (`docs/apps/<category>/<app>/`). When a change here adds or changes an app
+  or how the system works, update the matching notes there too (in a separate
+  commit in that repo). This repo's docs stay the source of truth: the vault
+  links to them and never copies ADRs.
+
 ## Decisions are recorded in `docs/adr/`
 
 Before changing how something works, read the matching record in `docs/adr/`
