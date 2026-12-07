@@ -171,6 +171,81 @@ function cpu.info()
     supported = "240, 160, 80, 40, 20, 10, 8, 5, 4, 2, 1 MHz" }
 end
 
+-- Motion sensor (ADR 0035): argument checks as in api.cpp, and a device lying
+-- still with a little noise. A random call fails now and then, as I2C can.
+local imu = {}
+local IMU_ODR = { 0.78, 1.56, 3.12, 6.25, 12.5, 25, 50, 100, 200, 400, 800, 1600, 3200 }
+local function imu_default()
+  return { acc = true, gyro = true, temp = true, power_save = false,
+    acc_odr = 100, acc_range = 8, acc_bwp = 2, acc_perf = true,
+    gyro_odr = 200, gyro_range = 2000, gyro_bwp = 2, gyro_perf = true, gyro_noise = false,
+    steps = false, motion = false, n = 0 }
+end
+local im = imu_default()
+local function imu_odr(hz, fn, lo, hi)
+  if type(hz) ~= "number" then fail(3, ("bad argument 'odr' to '%s' (number expected, got %s)"):format(fn, type(hz))) end
+  for i = lo, hi do
+    if math.abs(hz - IMU_ODR[i]) <= IMU_ODR[i] * 0.005 + 0.01 then return IMU_ODR[i] end
+  end
+  fail(3, ("bad argument 'odr' to '%s' (%s..%s Hz)"):format(fn, IMU_ODR[lo], IMU_ODR[hi]))
+end
+local function one_of(v, list, name, fn)
+  int(v, name, fn)
+  for _, o in ipairs(list) do if v == o then return end end
+  fail(3, ("bad argument '%s' to '%s' (%s)"):format(name, fn, table.concat(list, ", ")))
+end
+local function imu_fails() if math.random() < 0.002 then return true end end
+function imu.accel(odr, rng, bwp, perf)
+  local hz = imu_odr(odr, "imu.accel", 1, 12)
+  one_of(rng, { 2, 4, 8, 16 }, "range", "imu.accel")
+  range(bwp, "bwp", "imu.accel", 0, 7)
+  if imu_fails() then return nil, "i2c error" end
+  im.acc_odr, im.acc_range, im.acc_bwp, im.acc_perf = hz, rng, bwp, perf and true or false
+  return true
+end
+function imu.gyro(odr, rng, bwp, perf, noise)
+  local hz = imu_odr(odr, "imu.gyro", 6, 13)
+  one_of(rng, { 125, 250, 500, 1000, 2000 }, "range", "imu.gyro")
+  range(bwp, "bwp", "imu.gyro", 0, 3)
+  if imu_fails() then return nil, "i2c error" end
+  im.gyro_odr, im.gyro_range, im.gyro_bwp = hz, rng, bwp
+  im.gyro_perf, im.gyro_noise = perf and true or false, noise and true or false
+  return true
+end
+function imu.power(acc, gyro, temp, ps)
+  if imu_fails() then return nil, "i2c error" end
+  im.acc, im.gyro, im.power_save = acc and true or false, gyro and true or false, ps and true or false
+  if temp == nil then im.temp = true else im.temp = temp and true or false end
+  return true
+end
+function imu.feature(name, on)
+  str(name, "name", "imu.feature")
+  if name ~= "steps" and name ~= "motion" then
+    fail(2, ("bad argument 'name' to 'imu.feature' (invalid option '%s')"):format(tostring(name)))
+  end
+  if imu_fails() then return nil, "i2c error" end
+  im[name] = on and true or false
+  return true
+end
+function imu.read()
+  if imu_fails() then return nil, "i2c error" end
+  local function n(s) return (math.random() - 0.5) * s end
+  return n(0.004), n(0.004), 1 + n(0.004), n(0.2), n(0.2), n(0.2)
+end
+function imu.temp() if im.temp then return 27.5 + math.random() end return nil end
+function imu.events()
+  if imu_fails() then return nil, "i2c error" end
+  if im.steps and math.random() < 0.05 then im.n = im.n + 1 end
+  local moved = im.motion and math.random() < 0.02
+  return im.n, moved, im.motion and not moved and math.random() < 0.01
+end
+function imu.info()
+  local t = { chip = "BMI270", addr = 0x68, chip_id = 0x24, err = 0, status = 0x0C }
+  for k, v in pairs(im) do if k ~= "n" then t[k] = v end end
+  return t
+end
+function imu.reset() im = imu_default(); return true end
+
 -- What the app declared: its "-- network: wifi|https" header line (ADR 0017).
 local network = "none"
 do
@@ -335,7 +410,7 @@ local fake_os = { clock = function() return now_ms / 1000 end, time = function()
 -- sandbox ---------------------------------------------------------------------
 local env = setmetatable({
   screen = screen, keys = keys, sound = sound, led = led, net = net, storage = storage, sys = sys, os = fake_os,
-  backlight = backlight, lcd = lcd, cpu = cpu, wifi = wifi,
+  backlight = backlight, lcd = lcd, cpu = cpu, wifi = wifi, imu = imu,
   print = function() end,
 }, { __index = _G })
 env._G = env
