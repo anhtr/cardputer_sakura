@@ -10,14 +10,18 @@
 //
 // Undo: restore() runs M5.Imu.begin() again if the app changed anything,
 // which puts back exactly the boot state. api::cleanup() calls it.
+//
+// Every register read is checked, and a function fails ("i2c error") rather
+// than report a value it could not read.
 #pragma once
 
 #include <stdint.h>
 
 namespace imu_lab {
 
-// The setters return false with `err` ("no imu", "i2c error") and change
-// nothing on the chip they could not write. Codes as in imu_logic.h.
+// The setters return false with `err` ("no imu", "i2c error"). A setter that
+// failed may have written part of what it was given: read info() back.
+// Codes as in imu_logic.h.
 bool setAccel(int odr, int range, int bwp, bool perf, const char *&err);
 bool setGyro(int odr, int range, int bwp, bool perf, bool noisePerf, const char *&err);
 bool setPower(bool acc, bool gyro, bool temp, bool powerSave, const char *&err);
@@ -44,9 +48,11 @@ struct Info {
 };
 bool info(Info &out, const char *&err);
 
-// Back to the boot state if the app changed anything (about 0.3 s); logs it.
-// False with `err` if the chip didn't answer.
-bool restore(const char *&err);
+// The boot setup again (about 0.3 s), whatever the app did: imu.reset().
+// False with `err` if the sensor didn't answer.
+bool reset(const char *&err);
+// At the app's exit: the boot setup again if the app changed anything (or a
+// setup failed and is still owed); logs the change.
 void restore();
 
 // Once a loop: logs an `imu` event once a change settles (settle_log.h).

@@ -633,7 +633,7 @@ int l_imuInfo(lua_State *L) {
 // imu.reset() -> true | nil, err
 int l_imuReset(lua_State *L) {
     const char *err = "";
-    bool ok = imu_lab::restore(err);
+    bool ok = imu_lab::reset(err);
     lua_host::touch();  // the config upload takes a moment
     return pushOk(L, ok, err);
 }

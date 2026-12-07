@@ -106,22 +106,40 @@ local function gyrInSpec(bwp) return bwp <= 2 end
 local function accOk() return accInSpec(s.aodr, s.abwp, s.aperf) end
 local function gyrOk() return gyrInSpec(s.gbwp) end
 
+local readBack -- below
+local unknown = false -- a write failed and the chip couldn't be read back either
+
+-- After a failed write the chip may hold the old setting, the new one or half
+-- of each: show what it really has, or say that it is unknown.
+local function failed(what, err)
+  buzz()
+  if readBack() then
+    say(what .. ": " .. tostring(err), C.red)
+  else
+    unknown = true
+    say(what .. ": " .. tostring(err) .. ", state ?", C.red)
+  end
+  return false
+end
+
+local function written(ok, what, err)
+  if not ok then return failed(what, err) end
+  return true
+end
+
 local function applyAcc()
   local ok, err = imu.accel(AODR[s.aodr], ARANGE[s.arange], s.abwp, s.aperf)
-  if not ok then say("accel: " .. tostring(err), C.red); buzz() end
-  return ok
+  return written(ok, "accel", err)
 end
 
 local function applyGyro()
   local ok, err = imu.gyro(GODR[s.godr], GRANGE[s.grange], s.gbwp, s.gmode >= 2, s.gmode == 3)
-  if not ok then say("gyro: " .. tostring(err), C.red); buzz() end
-  return ok
+  return written(ok, "gyro", err)
 end
 
 local function applyPower()
   local ok, err = imu.power(s.acc, s.gyro, true, s.ps)
-  if not ok then say("power: " .. tostring(err), C.red); buzz() end
-  return ok
+  return written(ok, "power", err)
 end
 
 -- Changes one field of `s` by `dir` within 1..n (or lo..hi), checks the
@@ -138,8 +156,9 @@ local function change(field, lo, hi, dir, which)
     buzz()
     return
   end
-  if which == "acc" then applyAcc() else applyGyro() end
-  blip((n - lo) / math.max(1, hi - lo))
+  local ok
+  if which == "acc" then ok = applyAcc() else ok = applyGyro() end
+  if ok then blip((n - lo) / math.max(1, hi - lo)) end
   settingChanged()
 end
 
@@ -151,15 +170,16 @@ local function toggle(field, apply)
     buzz()
     return
   end
-  if apply == "acc" then applyAcc() elseif apply == "power" then applyPower() end
-  toggled(s[field])
+  local ok = true
+  if apply == "acc" then ok = applyAcc() elseif apply == "power" then ok = applyPower() end
+  if ok then toggled(s[field]) end
   settingChanged()
 end
 
 local function setFeature(field, name)
   local on = not s[field]
   local ok, err = imu.feature(name, on)
-  if not ok then say(name .. ": " .. tostring(err), C.red); buzz(); return end
+  if not ok then failed(name, err); settingChanged(); return end
   s[field] = on
   if on and not s.acc then say(name .. " needs the accel on", C.orange) end
   toggled(on)
@@ -170,17 +190,19 @@ local function toggleLimit()
   s.limit = not s.limit
   toggled(s.limit)
   if not s.limit and (not accOk() or not gyrOk()) then -- back inside the table
-    if not accOk() then s.aodr, s.abwp, s.aperf = D.aodr, D.abwp, D.aperf; applyAcc() end
-    if not gyrOk() then s.gbwp = D.gbwp; applyGyro() end
-    say("back inside the datasheet")
+    local ok = true
+    if not accOk() then s.aodr, s.abwp, s.aperf = D.aodr, D.abwp, D.aperf; ok = applyAcc() end
+    if not gyrOk() then s.gbwp = D.gbwp; ok = applyGyro() and ok end
+    if ok then say("back inside the datasheet") end -- else failed() said why
     settingChanged()
   end
 end
 
 -- What the sensor says now, into `s` (at the start: the firmware's defaults).
-local function readBack()
+readBack = function()
   local i = imu.info()
   if not i then return nil end
+  unknown = false
   s.acc, s.gyro, s.ps = i.acc, i.gyro, i.power_save
   for k, v in ipairs(AODR) do if math.abs(v - i.acc_odr) < 0.05 then s.aodr = k end end
   for k, v in ipairs(GODR) do if v == math.floor(i.gyro_odr + 0.5) then s.godr = k end end
@@ -199,7 +221,7 @@ local function resetAll()
   s.graph, s.sound = keep.graph, keep.sound
   info = readBack() or info
   steps, moves, stills, lastEvent = 0, 0, 0, "-"
-  if ok then say("reset: as at boot") else say("reset: " .. tostring(err), C.red) end
+  if ok and not unknown then say("reset: as at boot") else say("reset: " .. tostring(err or "state ?"), C.red) end
   settingChanged()
   beep(500, 80)
 end
@@ -238,20 +260,25 @@ end
 
 local function poll()
   local n = POLLS[s.poll]
-  local got, ax, ay, az, gx, gy, gz = false, 0, 0, 0, 0, 0, 0
+  local got = false
   local t0 = sys.micros()
   for _ = 1, n do
     local a1, a2, a3, g1, g2, g3 = imu.read()
     if a1 then
-      got, ax, ay, az, gx, gy, gz = true, a1, a2, a3, g1, g2, g3
+      -- A new sample from either sensor, in any axis, counts: every read, so
+      -- NEW shows the real rate up to POLL reads a frame.
+      if a1 ~= last[1] or a2 ~= last[2] or a3 ~= last[3] or g1 ~= last[4] or g2 ~= last[5]
+        or g3 ~= last[6] then
+        fresh = fresh + 1
+      end
+      last[1], last[2], last[3], last[4], last[5], last[6] = a1, a2, a3, g1, g2, g3
+      got = true
     else
       readErrs = readErrs + 1
     end
   end
   readUs = readUs + ((sys.micros() - t0) / n - readUs) / 8
   if not got then return end
-  if ax ~= last[1] or ay ~= last[2] or az ~= last[3] or gx ~= last[4] then fresh = fresh + 1 end
-  last[1], last[2], last[3], last[4], last[5], last[6] = ax, ay, az, gx, gy, gz
   ringAt = ringAt % N + 1
   for a = 1, 6 do ring[a][ringAt] = last[a] end
   ringN = math.min(N, ringN + 1)
@@ -305,7 +332,7 @@ local function writeRow(why)
       .. "acc_on,acc_odr,acc_range,acc_bwp,acc_perf,gyro_on,gyro_odr,gyro_range,gyro_bwp,gyro_mode,"
       .. "power_save,steps_on,motion_on,poll,read_us,bus_ms,fresh_hz,ax,ay,az,gx,gy,gz,"
       .. "sd_ax_mg,sd_ay_mg,sd_az_mg,sd_gx_dps,sd_gy_dps,sd_gz_dps,pitch,roll,steps,moves,stills,"
-      .. "read_errs,keys,err_reg,limit\n")
+      .. "read_errs,keys,err_reg,limit,state_unknown\n")
   end
   local mv, dr = batteryAvg(), drain()
   local p, r = tiltDeg(last[1], last[2], last[3])
@@ -323,7 +350,7 @@ local function writeRow(why)
     f("%.2f", nz[1] and nz[1] * 1000), f("%.2f", nz[2] and nz[2] * 1000), f("%.2f", nz[3] and nz[3] * 1000),
     f("%.3f", nz[4]), f("%.3f", nz[5]), f("%.3f", nz[6]),
     f("%.1f", p), f("%.1f", r), steps, moves, stills,
-    readErrs, keyCount, info and info.err or "", b(s.limit),
+    readErrs, keyCount, info and info.err or "", b(s.limit), b(unknown),
   }
   for k, v in ipairs(fields) do fields[k] = tostring(v) end
   storage.append(logName, table.concat(fields, ",") .. "\n")
@@ -349,7 +376,9 @@ local function header(now)
   local x = text(2, 1, "IMU Lab", C.white)
   text(x + 6, 1, page == "set" and "SET" or "LIVE", C.yellow)
   local right, color = msg, msgColor
-  if now >= msgUntil then
+  if now >= msgUntil and unknown then
+    right, color = "settings ? (Del)", C.red -- a write failed and couldn't be read back
+  elseif now >= msgUntil then
     local mv = batteryAvg()
     right, color = mv and string.format("%dmV", math.floor(mv + 0.5)) or "--mV", C.white
   end
