@@ -348,7 +348,9 @@ int pushErr(lua_State *L, const char *err) {
     return 2;
 }
 
-int pushOk(lua_State *L, bool ok, const char *err) {
+// `err` by reference: callers pass the call that sets it as `ok`, and C++ may
+// read a plain argument before that call has run.
+int pushOk(lua_State *L, bool ok, const char *const &err) {
     if (!ok) return pushErr(L, err);
     lua_pushboolean(L, true);
     return 1;
@@ -741,10 +743,10 @@ int l_loraAirtime(lua_State *L) {
     return 1;
 }
 
+// lora.arm(on [, no_switch]) -> true | nil, err
 int l_loraArm(lua_State *L) {
-    lora_lab::arm(lua_toboolean(L, 1));
-    lua_pushboolean(L, lora_lab::armed());
-    return 1;
+    const char *err = "";
+    return pushOk(L, lora_lab::arm(lua_toboolean(L, 1), lua_toboolean(L, 2), err), err);
 }
 
 // lora.send(data) -> airtime_ms | nil, err

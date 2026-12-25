@@ -104,6 +104,18 @@ inline bool txAllowed(const Settings &s) {
     return s.freq - s.bw / 2000 >= kTxLow && s.freq + s.bw / 2000 <= kTxHigh;
 }
 
+// Whether the image rejection calibrated at `a` MHz still holds at `b`. The
+// chip is calibrated for a whole ISM band at a time (datasheet section 9.2.1);
+// elsewhere RadioLib does it again after 20 MHz.
+inline bool sameCalibration(float a, float b) {
+    constexpr float bands[5][2] = {{902, 928}, {863, 870}, {779, 787}, {470, 510}, {430, 440}};
+    // A sweep starts and ends up to half a step outside the band.
+    auto in = [](const float *band, float f) { return f >= band[0] - 0.5f && f <= band[1] + 0.5f; };
+    for (auto &band : bands)
+        if (in(band, a) || in(band, b)) return in(band, a) && in(band, b);
+    return fabsf(a - b) < 20;
+}
+
 // The longest single transmission. It keeps a mistake (SF12 at 7.8 kHz is
 // minutes for one packet) from holding the channel and the amplifier.
 constexpr double kMaxAirMs = 5000;

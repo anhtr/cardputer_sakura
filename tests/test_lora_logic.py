@@ -19,6 +19,7 @@ CXX = shutil.which("c++") or shutil.which("g++") or shutil.which("clang++")
 #   reset                        the default settings again
 #   air <bytes>                  ms, 3 decimals
 #   ldro / tx                    1 or 0: low data rate opt. on, may transmit
+#   cal <mhz> <mhz>              1 or 0: one image calibration covers both
 #   desc                         the log text and its length
 #   pkt <b0> <b1> <b2>           rssi snr signal
 #   mode <status>                the chip's mode
@@ -48,6 +49,8 @@ int main() {
             printf("%d\n", ldroOn(s));
         } else if (!strcmp(cmd, "tx")) {
             printf("%d\n", txAllowed(s));
+        } else if (!strcmp(cmd, "cal")) {
+            float a, b; scanf("%f %f", &a, &b); printf("%d\n", sameCalibration(a, b));
         } else if (!strcmp(cmd, "desc")) {
             char out[40]; describe(out, sizeof(out), s); printf("%s|%d\n", out, (int)strlen(out));
         } else if (!strcmp(cmd, "pkt")) {
@@ -117,6 +120,10 @@ class LoraLogic(unittest.TestCase):
                          (868, 125), (433, 125)):
             q += self.settings(freq=freq, bw=bw) + ["tx"]
         self.assertEqual(self.ask(*q), ["1", "0", "1", "0", "1", "0", "0", "0"])
+
+    def test_image_calibration_per_band(self):
+        self.assertEqual(self.ask("cal 902 928", "cal 901.8 928.2", "cal 915 868", "cal 863 870", "cal 890 900",
+                                  "cal 890 902", "cal 600 625"), ["1", "1", "0", "1", "1", "0", "0"])
 
     def test_defaults_are_quiet(self):
         # What start() sets: inside the band, at the 47 CFR 15.249 level.

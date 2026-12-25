@@ -61,8 +61,9 @@ reading of the rules, not legal advice.
 - **RadioLib drives the chip**, pinned to 7.8.1. It is what M5Stack's example
   uses and has the datasheet's workarounds (chapter 15). 8.0.0 (November 2026)
   changed its API; 7.8.1 is the last of the line the examples were written for.
-  `lora_lab` replaces two RadioLib calls that could block: finding the chip
-  (up to 10 s with a faulty one) and starting to send (no limit).
+  RadioLib can block when a radio fails: `lora_lab` looks for the chip itself
+  first (RadioLib takes up to 10 s), starts sending itself, and its pin layer
+  ends any wait for BUSY after 0.3 s.
 - **Off until asked.** `lora.start()` resets the radio, checks that an SX1262
   answers (about 60 ms when no cap is there), turns the antenna switch on, and sets
   safe defaults: 915.0 MHz, 125 kHz, SF9, -5 dBm, not sending.
@@ -71,7 +72,9 @@ reading of the rules, not legal advice.
   the battery task's log writes and the radio never overlap.
 - **Sending is held back in the firmware**, unlike the other Labs' limits,
   because it can harm the hardware and other people's radio use:
-  - only after `lora.arm(true)`, which every start and exit clears;
+  - only after `lora.arm(true)`, which every start and exit clears, and which
+    needs the antenna switch to read back as on (or the user's word that the
+    cap is a Cap LoRa868, which has none);
   - only with the whole signal inside 902-928 MHz;
   - one packet a call, at most 5 s on the air, with a timeout in the radio
     itself, so it stops even if the firmware hangs;
@@ -87,7 +90,7 @@ reading of the rules, not legal advice.
   high, so no interrupt handler and no cost while idle. Four packets are kept.
 - **Logging** (ADR 0021, 0028). `lora` with the settings
   (`"915.000 sf9 bw125 4/5 -5dBm"`) once a run of changes settles, `lora`
-  `"off"` at the exit, and one `lora_tx` row for every packet sent.
+  `"off"` at the exit, and one `lora_tx` row each time sending starts.
 
 ## Consequences
 

@@ -40,6 +40,37 @@ constexpr uint16_t kRegVersion = 0x0320;  // 16 characters, as RadioLib's findCh
 
 constexpr uint32_t kRxIrqs = RADIOLIB_IRQ_RX_DEFAULT_FLAGS | (1UL << RADIOLIB_IRQ_PREAMBLE_DETECTED);
 
+// RadioLib waits for BUSY with no limit while it calibrates, which a radio
+// that fails half way would turn into a hang. Here BUSY reads low once it has
+// been high for kStuckMs without a break, and stuck() says so.
+class Hal : public ArduinoHal {
+public:
+    using ArduinoHal::ArduinoHal;
+    static constexpr uint32_t kStuckMs = 300;
+
+    uint32_t digitalRead(uint32_t pin) override {
+        uint32_t v = ArduinoHal::digitalRead(pin);
+        if (pin != (uint32_t)kBusy) return v;
+        uint32_t now = ::millis();
+        if (!v || now - last_ > 20) since_ = now;  // low, or not the same wait
+        last_ = now;
+        if (!v || now - since_ < kStuckMs) return v;
+        stuck_ = true;
+        return 0;
+    }
+    // Was it cut short since the last call? The wait starts over, too.
+    bool takeStuck() {
+        bool s = stuck_;
+        stuck_ = false;
+        since_ = last_ = ::millis();
+        return s;
+    }
+
+private:
+    uint32_t since_ = 0, last_ = 0;
+    bool stuck_ = false;
+};
+
 // Gets at what RadioLib keeps for subclasses.
 class Radio : public SX1262 {
 public:
@@ -61,24 +92,34 @@ public:
         return st == RADIOLIB_ERR_NONE ? setTx(timeoutMs * 64) : st;
     }
 
+    // getRSSI() ignores a failed read and says 0 dBm.
+    int16_t readRssi(float &dbm) {
+        uint8_t raw = 0;
+        int16_t st  = getMod()->SPIreadStream(RADIOLIB_SX126X_CMD_GET_RSSI_INST, &raw, 1);
+        dbm         = raw / -2.0f;
+        return st;
+    }
+
     // One step of a sweep: the oscillator stays on between steps, so each
-    // takes little more than the dwell. No image calibration per step.
+    // takes little more than the dwell.
     int16_t listenAt(float mhz, uint32_t dwellUs, float &dbm) {
         int16_t st = SX126x::standby(RADIOLIB_SX126X_STANDBY_XOSC, false);
         if (st == RADIOLIB_ERR_NONE) st = setFrequencyRaw(mhz);
         if (st == RADIOLIB_ERR_NONE) st = setRx(RADIOLIB_SX126X_RX_TIMEOUT_INF);
         if (st != RADIOLIB_ERR_NONE) return st;
         delayMicroseconds(dwellUs);
-        dbm = getRSSI(false);
-        return st;
+        return readRssi(dbm);
     }
     int16_t tune(float mhz) { return setFrequencyRaw(mhz); }
 };
 
 // Made on first use, so nothing touches the pins before an app asks.
+Hal &hal() {
+    static Hal h(SPI, SPISettings(kSpiHz, MSBFIRST, SPI_MODE0));
+    return h;
+}
 Module &mod() {
-    static ArduinoHal hal(SPI, SPISettings(kSpiHz, MSBFIRST, SPI_MODE0));
-    static Module m(&hal, kNss, kDio1, kRst, kBusy);
+    static Module m(&hal(), kNss, kDio1, kRst, kBusy);
     return m;
 }
 Radio &radio() {
@@ -92,6 +133,7 @@ bool s_rxNext = false;  // go back to receiving once the transmission ends
 bool s_armed  = false;
 uint32_t s_txDeadline = 0;
 Settings s_set;
+float s_calMhz = 0;  // the frequency the image rejection was last calibrated for
 Info s_info = {"", ""};
 bool s_ioe  = false;  // the expander answered and P0 is ours
 uint8_t s_ioeWas[3];
@@ -143,6 +185,14 @@ bool antennaOn() {
            ioeWrite(kIoeRegs[0], s_ioeWas[0] | kAntSw);
 }
 
+// Is P0 really a driven high now?
+bool antennaIsOn() {
+    uint8_t v[3];
+    for (int i = 0; i < 3; i++)
+        if (!ioeRead(kIoeRegs[i], v[i])) return false;
+    return s_ioe && (v[0] & kAntSw) && (v[1] & kAntSw) && !(v[2] & kAntSw);
+}
+
 void antennaOff() {
     if (!s_ioe) return;
     s_ioe = false;
@@ -186,10 +236,21 @@ bool probe() {
 
 // --------------------------------------------------------------- settings ---
 
+// Tunes, with the image calibration that frequency needs. The radio must be
+// in standby.
+int16_t tuneTo(float mhz) {
+    if (!lora_logic::sameCalibration(mhz, s_calMhz)) {
+        int16_t st = radio().calibrateImage(mhz);
+        if (st != RADIOLIB_ERR_NONE) return st;
+        s_calMhz = mhz;
+    }
+    return radio().tune(mhz);
+}
+
 int16_t apply(Key k) {
     Radio &r = radio();
     switch (k) {
-        case lora_logic::kFreq: return r.setFrequency(s_set.freq);
+        case lora_logic::kFreq: return tuneTo(s_set.freq);
         case lora_logic::kBw: return r.setBandwidth(s_set.bw);
         case lora_logic::kSf: return r.setSpreadingFactor(s_set.sf);
         case lora_logic::kCr: return r.setCodingRate(s_set.cr);
@@ -286,7 +347,17 @@ void serviceTx() {
 
 bool started() { return s_mode != Mode::Off; }
 bool armed() { return s_armed; }
-void arm(bool on) { s_armed = on && started(); }
+
+bool arm(bool on, bool noSwitch, const char *&err) {
+    s_armed = false;
+    if (!on) return true;
+    if (!started()) err = "not started";
+    else if (s_ioe && !antennaIsOn()) err = "antenna switch is off";
+    else if (!s_ioe && !noSwitch) err = "no antenna switch";
+    else s_armed = true;
+    return s_armed;
+}
+
 const Settings &settings() { return s_set; }
 const Info &info() { return s_info; }
 
@@ -328,10 +399,13 @@ bool start(const char *&err) {
     cfg.syncWord        = s_set.sync;
     cfg.power           = s_set.power;
     cfg.preambleLength  = s_set.preamble;
+    hal().takeStuck();
     int16_t st = r.begin(cfg);
+    s_calMhz   = s_set.freq;  // begin() calibrated for it
     // begin() keeps these from an earlier app, or sets its own.
     for (Key k : {lora_logic::kCrc, lora_logic::kIq, lora_logic::kBoost, lora_logic::kLdro, lora_logic::kOcp})
         if (st == RADIOLIB_ERR_NONE) st = apply(k);
+    if (hal().takeStuck()) st = RADIOLIB_ERR_CHIP_NOT_FOUND;
     s_mode = Mode::Standby;  // so that stop() undoes what was done
     if (st != RADIOLIB_ERR_NONE) {
         fail(st, err);
@@ -397,8 +471,7 @@ bool rssi(float &dbm, const char *&err) {
         err = "not receiving";
         return false;
     }
-    dbm = radio().getRSSI(false);
-    return true;
+    return ok(radio().readRssi(dbm), err);
 }
 
 bool sweep(float mhz, float step, int n, uint32_t dwellUs, float *dbm, const char *&err) {
@@ -406,10 +479,11 @@ bool sweep(float mhz, float step, int n, uint32_t dwellUs, float *dbm, const cha
     if (s_mode == Mode::Rx) serviceRx();
     s_mode     = Mode::Standby;
     Radio &r   = radio();
-    int16_t st = RADIOLIB_ERR_NONE;
+    int16_t st = r.standby();
+    if (st == RADIOLIB_ERR_NONE) st = tuneTo(mhz);
     for (int i = 0; i < n && st == RADIOLIB_ERR_NONE; i++) st = r.listenAt(mhz + step * i, dwellUs, dbm[i]);
     int16_t st2 = r.standby();
-    if (st2 == RADIOLIB_ERR_NONE) st2 = r.tune(s_set.freq);
+    if (st2 == RADIOLIB_ERR_NONE) st2 = tuneTo(s_set.freq);
     r.clearIrqFlags(RADIOLIB_SX126X_IRQ_ALL);
     return ok(st, err) && ok(st2, err);
 }
@@ -434,10 +508,15 @@ bool send(const uint8_t *data, int len, float &airMs, const char *&err) {
         s_rxNext = s_mode == Mode::Rx;
         if (s_rxNext) serviceRx();
         uint32_t limit = (uint32_t)ms + 100;
-        int16_t st     = radio().startSend(data, len, limit);
+        // The settings just checked go into the radio again: a setting or a
+        // sweep that failed half way may have left it somewhere else.
+        int16_t st = radio().standby();
+        s_mode     = Mode::Standby;
+        for (Key k : {lora_logic::kFreq, lora_logic::kBw, lora_logic::kPower})
+            if (st == RADIOLIB_ERR_NONE) st = apply(k);
+        if (st == RADIOLIB_ERR_NONE) st = radio().startSend(data, len, limit);
         if (st != RADIOLIB_ERR_NONE) {
             radio().standby();
-            s_mode            = Mode::Standby;
             const char *rxErr = "";
             if (s_rxNext) enterRx(rxErr);
             s_count.sendErrs++;

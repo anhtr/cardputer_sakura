@@ -306,11 +306,11 @@ M5Stack warns it can permanently damage the radio.
 | `lora.packet()` | The oldest received packet not taken yet: `data, {rssi, snr, signal, freq_error, crc_ok, ms}`, or `nil`. `rssi` and `signal` (the LoRa signal alone, which can be below the noise) in dBm, `snr` in dB, `freq_error` in Hz, `ms` as `sys.millis()`. Damaged packets come too, with `crc_ok` false. Four are kept: call it every frame |
 | `lora.rssi()` | Signal strength on the channel now, in dBm. Needs `lora.receive()`; `nil, error` otherwise |
 | `lora.sweep(start_mhz, step_mhz, count [, dwell_us])` | Signal strength at `count` (1 to 32) frequencies, `dwell_us` (100 to 10000, default 1000) each, as a list of dBm. Blocks for about `count` x (dwell + 0.1 ms). Leaves the radio idle on its own frequency: call `lora.receive()` again |
-| `lora.arm(on)` | Allows `lora.send()` until the app exits, `lora.stop()` or `lora.arm(false)`. Returns whether it is armed. Ask the user whether the antenna is on first |
-| `lora.send(data)` | Sends one packet of 1 to 255 bytes and returns at once with its time on air in ms, or `nil, error`: `"not armed"`, `"outside 902-928 MHz"` (the whole signal must fit in the US band), `"over 5 s on the air"`, `"sending"`. The radio receives again afterwards if it was |
+| `lora.arm(on [, no_switch])` | Allows `lora.send()` until the app exits, `lora.stop()` or `lora.arm(false)`. Returns `true` or `nil, error`: `"no antenna switch"` or `"antenna switch is off"` when the cap's antenna switch can't be checked, because sending into an open switch can damage the radio. Pass `no_switch` true only when the user says it is a Cap LoRa868, which has none. Ask the user whether the antenna is on first |
+| `lora.send(data)` | Starts sending one packet of 1 to 255 bytes and returns at once with its time on air in ms (`lora.status()` then counts it in `sent` or `send_errors`), or `nil, error`: `"not armed"`, `"outside 902-928 MHz"` (the whole signal must fit in the US band), `"over 5 s on the air"`, `"sending"`. The radio receives again afterwards if it was |
 | `lora.airtime(bytes)` | Time on air in ms of a packet that long with the settings now |
 | `lora.status()` | `{mode, chip_mode, raw, errors, armed, preambles, headers, header_errors, crc_errors, packets, dropped, sent, send_errors}`: `mode` is what was asked for (`"off"`, `"standby"`, `"rx"`, `"tx"`), `chip_mode` what the radio reports, `raw` its status byte, `errors` its device error bits. The counts are since `lora.start()` |
-| `lora.info()` | `{chip, version, module, ldro_on}` plus every setting. `module` is `"Cap LoRa-1262"`, or `"no antenna switch"` (Cap LoRa868). `nil, error` when off |
+| `lora.info()` | `{chip, version, module, ldro_on}` plus every setting. `module` is `"Cap LoRa-1262"`, or `"no antenna switch"` (a Cap LoRa868, or a Cap LoRa-1262 whose switch didn't answer). `nil, error` when off |
 | `lora.registers(addr [, count])` | `count` (1 to 16) of the radio's registers from `addr` (0 to 0xFFF) as a string of bytes. Read only |
 
 | Setting | Values | Default |
@@ -332,8 +332,8 @@ Two radios hear each other only with the same `freq`, `bw`, `sf`, `sync` and
 `iq`.
 
 Changes show in the event log (if it is on) as `lora` rows (`"915.000 sf9
-bw125 4/5 -5dBm"`), once a run of changes settles, and every packet sent as a
-`lora_tx` row.
+bw125 4/5 -5dBm"`), once a run of changes settles, and each time sending
+starts as a `lora_tx` row (`lora.status()` counts how they ended).
 
 ## Network
 

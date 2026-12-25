@@ -57,8 +57,10 @@ struct Packet {
 constexpr int kQueue = 4;
 const Packet *takePacket();
 
-// Allows send() until stop() or arm(false).
-void arm(bool on);
+// Allows send() until stop() or arm(false). Refused ("no antenna switch",
+// "antenna switch is off") unless the switch reads back as on; `noSwitch` says
+// that the user knows this cap has none (Cap LoRa868).
+bool arm(bool on, bool noSwitch, const char *&err);
 bool armed();
 // Starts sending and returns at once; `airMs` is how long it takes. The radio
 // receives again afterwards if it was receiving.

@@ -356,7 +356,14 @@ local function lora_air(n)
   return (x.preamble + (x.sf <= 6 and 6.25 or 4.25) + 8 + math.ceil(math.max(0, bits) / per) * x.cr) * sym
 end
 function lora.airtime(n) range(n, "bytes", "lora.airtime", 1, 255); return lora_air(n) end
-function lora.arm(v) lr.armed = v and lr.mode ~= "off" or false; return lr.armed end
+function lora.arm(v, no_switch)
+  lr.armed = false
+  if not v then return true end
+  if lr.mode == "off" then return nil, "not started" end
+  if not no_switch and math.random() < 0.2 then return nil, "no antenna switch" end
+  lr.armed = true
+  return true
+end
 function lora.send(data)
   str(data, "data", "lora.send")
   data = tostring(data)

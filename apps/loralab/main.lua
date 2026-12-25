@@ -21,7 +21,9 @@
 --   a      arm transmitting (asks whether the antenna is on)
 --   s      send one test packet (only when armed)
 --   Del    reset everything     Enter  write a log row
--- On SCAN, left/right move the marker and g tunes to it.
+-- On SCAN, left/right move the marker and g tunes to it. The scan listens at
+-- steps no wider than the bandwidth, so a narrow one takes longer; each bar is
+-- the strongest reading in its 0.5 MHz.
 --
 -- NEVER send without the antenna: M5Stack warns it can damage the radio. The
 -- firmware sends only inside 902-928 MHz (US). Below 500 kHz bandwidth this app
@@ -29,8 +31,8 @@
 -- antenna) unless the limit break is on: more needs frequency hopping, which
 -- this app doesn't do. Leaving the app (Fn+Esc) puts the radio to sleep.
 --
--- Log rows (Enter, each packet in or out, and every 60 s) go to
--- log_b<boot>.csv in the app's data folder. No setting is saved.
+-- Log rows (Enter, each packet received, sent or failed to send, and every
+-- 60 s) go to log_b<boot>.csv in the app's data folder. No setting is saved.
 
 local C = {
   white = screen.WHITE, black = screen.BLACK, navy = screen.NAVY,
@@ -53,7 +55,6 @@ local MAX_DBM = 22
 local N = 150          -- signal readings kept: the graph is 1 px each
 local FLOOR_N = 64     -- readings in the noise floor
 local SCAN_LO, SCAN_STEP, SCAN_N = 902.0, 0.5, 53
-local SCAN_CHUNK = 14  -- steps a frame, so the keys stay quick
 local LOG_EVERY_MS = 60000
 
 -- What each preset sets. Meshtastic: its US default (LongFast, slot 20);
@@ -76,6 +77,8 @@ local on = false            -- the radio is running
 local why = ""              -- why not
 local asking = false        -- the antenna question is up
 local armed = false
+local noSwitch = false      -- the user said this cap has no antenna switch
+local sending = nil         -- { text, sent, errors }: a packet on the air, and the counts before it
 
 -- readings
 local ring, ringAt, ringN = {}, 0, 0
@@ -84,6 +87,7 @@ local st, info = nil, nil
 local pkts = {}             -- newest first: { n, t, len, rssi, snr, signal, fe, ok, data }
 local pktN, sentN = 0, 0
 local scan, hold, scanAt, sweeps, mark = {}, {}, 0, 0, 27
+local binMax = nil          -- the strongest reading of the step being scanned
 local regs, regsAt = {}, 0
 local mvRing, mvAt = {}, 1
 local mvHist, histAt = {}, 0
@@ -115,7 +119,7 @@ local function settingChanged()
   mvRing, mvAt = {}, 1
   mvHist, histAt = {}, changedAt + 5000
   ring, ringAt, ringN, floorDbm, peakDbm = {}, 0, 0, nil, nil
-  scan, hold, scanAt, sweeps = {}, {}, 0, 0
+  scan, hold, scanAt, sweeps, binMax = {}, {}, 0, 0, nil
 end
 
 local function push(name, value)
@@ -127,16 +131,33 @@ local function push(name, value)
   return ok
 end
 
-local function maxPower()
-  return (s.limit or BWS[s.bw] >= 500) and MAX_DBM or QUIET_DBM
+local function maxPower(bw, limit)
+  return (limit or BWS[bw] >= 500) and MAX_DBM or QUIET_DBM
 end
 
--- Below 500 kHz the power comes down with the bandwidth.
-local function capPower()
-  if s.power <= maxPower() then return true end
-  s.power = maxPower()
-  say("power down to " .. s.power .. " dBm", C.orange)
-  return push("power", s.power)
+-- Brings the power down to what bandwidth `bw` allows, before it is used.
+local function capPower(bw, limit)
+  local most = maxPower(bw, limit)
+  if s.power <= most then return true end
+  if not push("power", most) then return false end
+  s.power = most
+  say("power down to " .. most .. " dBm", C.orange)
+  return true
+end
+
+local function indexOf(list, v)
+  for k, x in ipairs(list) do if math.abs(x - v) < 0.01 then return k end end
+  return 1
+end
+
+-- What the radio really has, into `s`: after a change that failed half way.
+local function resync()
+  local i = lora.info()
+  if not i then return end
+  s.freq, s.bw, s.sf, s.cr = i.freq, indexOf(BWS, i.bw), i.sf, i.cr
+  s.sync, s.pre = indexOf(SYNCS, i.sync), indexOf(PREAMBLES, i.preamble)
+  s.crc, s.iq, s.boost, s.ldro = i.crc, i.iq, i.boost, indexOf(LDRO_CODE, i.ldro)
+  s.power, s.ocp = i.power, indexOf(OCPS, i.ocp)
 end
 
 local function freqRange()
@@ -163,9 +184,9 @@ end
 local function change(field, lo, hi, dir, name, value)
   local n = s[field] + dir
   if n < lo or n > hi then buzz(); return end
+  if field == "bw" and not capPower(n, s.limit) then return end
   if name and not push(name, value and value(n) or n) then settingChanged(); return end
   s[field] = n
-  if field == "bw" then capPower() end
   blip((n - lo) / math.max(1, hi - lo))
   settingChanged()
 end
@@ -177,22 +198,26 @@ local function toggle(field, name)
   settingChanged()
 end
 
--- Everything in `s` into the radio.
-local function applyAll()
-  s.power = math.min(s.power, maxPower())
-  local ok = push("freq", s.freq) and push("bw", BWS[s.bw]) and push("sf", s.sf) and push("cr", s.cr)
-    and push("sync", SYNCS[s.sync]) and push("preamble", PREAMBLES[s.pre]) and push("crc", s.crc)
-    and push("iq", s.iq) and push("boost", s.boost) and push("ldro", LDRO_CODE[s.ldro])
-    and push("power", s.power) and push("ocp", OCPS[s.ocp])
+-- Puts all of `n` into the radio, the power first when it goes down. `s` only
+-- becomes `n` once all of it is in; otherwise it says what the radio has.
+local function applyAll(n)
+  n.power = math.min(n.power, maxPower(n.bw, n.limit))
+  local ok = (n.power >= s.power or push("power", n.power))
+    and push("freq", n.freq) and push("bw", BWS[n.bw]) and push("sf", n.sf) and push("cr", n.cr)
+    and push("sync", SYNCS[n.sync]) and push("preamble", PREAMBLES[n.pre]) and push("crc", n.crc)
+    and push("iq", n.iq) and push("boost", n.boost) and push("ldro", LDRO_CODE[n.ldro])
+    and push("power", n.power) and push("ocp", OCPS[n.ocp])
+  if ok then s = n else resync() end
   settingChanged()
   return ok
 end
 
 local function preset(dir)
-  s.preset = (s.preset - 1 + dir) % #PRESETS + 1
-  for k, v in pairs(PRESETS[s.preset]) do if k ~= "name" then s[k] = v end end
-  s.iq, s.crc, s.ldro = false, true, 1
-  if applyAll() then
+  local n = copy(s)
+  n.preset = (s.preset - 1 + dir) % #PRESETS + 1
+  for k, v in pairs(PRESETS[n.preset]) do if k ~= "name" then n[k] = v end end
+  n.iq, n.crc, n.ldro = false, true, 1
+  if applyAll(n) then
     say("preset " .. PRESETS[s.preset].name)
     beep(1000, 60)
   end
@@ -201,7 +226,7 @@ end
 local function changePower(dir)
   local n = s.power + dir
   if n < -9 or n > MAX_DBM then buzz(); return end
-  if n > maxPower() then
+  if n > maxPower(s.bw, s.limit) then
     say("under 500 kHz: LIMIT", C.orange)
     buzz()
     return
@@ -211,11 +236,18 @@ local function changePower(dir)
 end
 
 local function toggleLimit()
-  s.limit = not s.limit
+  if s.limit then -- off only once the radio is back inside
+    if not capPower(s.bw, false) then return end
+    if s.freq < 902 then
+      if not push("freq", 915.0) then return end
+      s.freq = 915.0
+    end
+    s.limit = false
+  else
+    s.limit = true
+    say("limit break: know your rules", C.orange)
+  end
   toggled(s.limit)
-  if s.limit then say("limit break: know your rules", C.orange); return end
-  if s.freq < 902 then setFreq(915.0) end
-  capPower()
   settingChanged()
 end
 
@@ -225,12 +257,12 @@ local function listen()
 end
 
 local function startRadio()
-  armed = false
+  armed, sending, noSwitch = false, nil, false
   local ok, err = lora.start()
   on, why = ok and true or false, tostring(err or "")
   if not on then return false end
   info = lora.info()
-  if applyAll() then listen() end
+  if applyAll(copy(s)) then listen() end
   return on
 end
 
@@ -266,12 +298,15 @@ end
 
 local function sinceS() return (sys.millis() - changedAt) // 1000 end
 
+-- True once the row is on the card.
 local function writeRow(why_, p, sent)
+  logAt = sys.millis() + LOG_EVERY_MS
   if not storage.exists(logName) then
-    storage.write(logName, "boot,uptime_ms,utc,why,bat_mv,drain_mv_min,since_s,freq_mhz,bw_khz,sf,cr,sync,"
+    local ok = storage.write(logName, "boot,uptime_ms,utc,why,bat_mv,drain_mv_min,since_s,freq_mhz,bw_khz,sf,cr,sync,"
       .. "preamble,crc,iq,boost,ldro,power_dbm,ocp_ma,limit,armed,floor_dbm,peak_dbm,mode,errors,"
       .. "preambles,headers,header_errors,crc_errors,packets,dropped,sent,"
       .. "len,pkt_rssi,pkt_snr,pkt_signal,pkt_freq_err_hz,pkt_crc_ok,data_hex\n")
+    if not ok then say("log: SD card error", C.red); return false end
   end
   local function f(fmt, v) return v and string.format(fmt, v) or "" end
   local function b(v) return v and 1 or 0 end
@@ -293,28 +328,37 @@ local function writeRow(why_, p, sent)
     for _ = 1, 7 do fields[#fields + 1] = "" end
   end
   for k, v in ipairs(fields) do fields[k] = tostring(v) end
-  storage.append(logName, table.concat(fields, ",") .. "\n")
+  if not storage.append(logName, table.concat(fields, ",") .. "\n") then
+    say("log: SD card error", C.red)
+    return false
+  end
   rows = rows + 1
-  logAt = sys.millis() + LOG_EVERY_MS
+  return true
 end
 
 -- sending -------------------------------------------------------------------------
 
 local function answer(yes)
+  local was = asking
   asking = false
   if not yes then say("not armed"); return end
-  armed = lora.arm(true)
-  say(armed and "armed: s sends" or "could not arm", armed and C.orange or C.red)
+  if was == "switch" then noSwitch = true end
+  local ok, err = lora.arm(true, noSwitch)
+  armed = ok and true or false
+  if armed then say("armed: s sends", C.orange)
+  elseif err == "no antenna switch" then asking = "switch"; beep(400, 120); return
+  else say(tostring(err), C.red) end
   toggled(armed)
 end
 
 local function toggleArm()
   if armed then
-    armed = lora.arm(false)
+    lora.arm(false)
+    armed = false
     say("transmitting off")
     toggled(false)
   else
-    asking = true
+    asking = "antenna"
     beep(700, 60)
   end
 end
@@ -323,13 +367,31 @@ local function testText() return string.format("LoRa Lab %d", sentN + 1) end
 
 local function send()
   if not armed then say("press a to arm first", C.orange); buzz(); return end
-  local text = testText()
+  if sending then return end
+  local text, x = testText(), lora.status()
   local ms, err = lora.send(text)
   if not ms then say("send: " .. tostring(err), C.red); buzz(); return end
   sentN = sentN + 1
-  say(string.format("sent %d B, %.0f ms", #text, ms), C.green)
-  beep(1200, 40)
-  writeRow("tx", nil, text)
+  sending = { text = text, ms = ms, sent = x.sent, errors = x.send_errors }
+  say(string.format("sending %d B, %.0f ms", #text, ms), C.orange)
+end
+
+-- Says how the packet on the air ended, once the radio knows.
+local function checkSent()
+  if not sending then return end
+  local x = lora.status()
+  local ok = x.sent > sending.sent
+  if not ok and x.send_errors == sending.errors then return end
+  local p = sending
+  sending, st = nil, x
+  if ok then
+    say(string.format("sent %d B, %.0f ms", #p.text, p.ms), C.green)
+    beep(1200, 40)
+  else
+    say("send failed: no TX done", C.red)
+    buzz()
+  end
+  writeRow(ok and "tx" or "tx_failed", nil, p.text)
 end
 
 -- readings ------------------------------------------------------------------------
@@ -349,8 +411,11 @@ local function takePackets()
 end
 
 local function readSignal()
-  local v = lora.rssi()
-  if not v then return end
+  local v, err = lora.rssi()
+  if not v then
+    if err == "not receiving" then listen() end -- left idle by a scan or a failed change
+    return
+  end
   rssi = v
   ringAt = ringAt % N + 1
   ring[ringAt] = v
@@ -363,20 +428,28 @@ local function readSignal()
   end
 end
 
+-- Listens at steps no wider than the bandwidth, so nothing between two bars is
+-- missed; a bar is the strongest of its steps. About 30 ms a frame.
 local function sweepSome()
-  local n = math.min(SCAN_CHUNK, SCAN_N - scanAt)
-  local r, err = lora.sweep(SCAN_LO + SCAN_STEP * scanAt, SCAN_STEP, n, DWELLS[s.dwell])
+  local per = math.max(1, math.ceil(SCAN_STEP * 1000 / BWS[s.bw]))
+  local sub = SCAN_STEP / per
+  local n = math.max(1, math.min(32, 30000 // (DWELLS[s.dwell] + 150), SCAN_N * per - scanAt))
+  local r, err = lora.sweep(SCAN_LO - SCAN_STEP / 2 + sub * (scanAt + 0.5), sub, n, DWELLS[s.dwell])
   if not r then
     if err ~= "sending" then say("scan: " .. tostring(err), C.red) end
     return
   end
   for i, v in ipairs(r) do
-    local k = scanAt + i
-    scan[k] = v
-    if not hold[k] or v > hold[k] then hold[k] = v end
+    local at = scanAt + i - 1
+    if at % per == 0 or not binMax or v > binMax then binMax = v end
+    if at % per == per - 1 then
+      local k = at // per + 1
+      scan[k] = binMax
+      if not hold[k] or binMax > hold[k] then hold[k] = binMax end
+    end
   end
   scanAt = scanAt + n
-  if scanAt >= SCAN_N then scanAt, sweeps = 0, sweeps + 1 end
+  if scanAt >= SCAN_N * per then scanAt, sweeps, binMax = 0, sweeps + 1, nil end
 end
 
 -- The datasheet's documented registers worth watching (table 12-1).
@@ -648,6 +721,18 @@ end
 
 local function drawAsk()
   screen.rect(0, 0, 240, 135, C.darkred, true)
+  if asking == "switch" then
+    screen.text(12, 12, "No antenna switch", C.white, 2)
+    text(12, 42, "The antenna switch didn't answer.", C.white)
+    text(12, 52, "Right for the old Cap LoRa868: it has", C.white)
+    text(12, 62, "none. On a Cap LoRa-1262, sending now", C.white)
+    text(12, 72, "could damage it: say no.", C.white)
+    local x = tag(12, 104, "y", C.green)
+    x = text(x + 4, 104, "it is a LoRa868", C.white)
+    x = tag(x + 12, 104, "any other key", C.yellow)
+    text(x + 4, 104, "no", C.white)
+    return
+  end
   screen.text(18, 12, "Is the antenna on?", C.white, 2)
   text(12, 42, "Sending without it can damage the", C.white)
   text(12, 52, "radio for good (M5Stack's warning).", C.white)
@@ -723,8 +808,7 @@ local SHORTCUTS = {
 local ARROWS = { [";"] = "up", ["."] = "down", [","] = "left", ["/"] = "right" }
 
 local function nextPage()
-  if page == "scan" then listen() end -- a scan leaves the radio idle
-  page = PAGES[page]
+  page = PAGES[page] -- a scan leaves the radio idle; readSignal() listens again
   regsAt = 0
   beep(700, 15)
 end
@@ -759,9 +843,12 @@ function on_key(k)
   elseif k.tab then
     nextPage()
   elseif k.enter then
-    writeRow("mark")
-    say("log row " .. rows .. " written")
-    beep(880, 200)
+    if writeRow("mark") then
+      say("log row " .. rows .. " written")
+      beep(880, 200)
+    else
+      buzz()
+    end
   else
     local arrow = k.up and "up" or k.down and "down" or k.left and "left" or k.right and "right"
       or (c and ARROWS[c])
@@ -797,6 +884,7 @@ function on_frame()
     else
       readSignal()
     end
+    checkSent()
     takePackets()
     sample(now)
     if now >= logAt then writeRow("auto") end
