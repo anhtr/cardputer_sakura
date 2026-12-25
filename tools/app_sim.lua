@@ -263,6 +263,136 @@ end
 
 local now_ms, exit_requested = 0, false
 
+-- LoRa radio (ADR 0036): argument checks and limits as in api.cpp and
+-- lora_logic.h, noise on the band, and a packet now and then. Starting fails
+-- once in a while, as with no cap plugged in.
+local lora = {}
+local LORA_BWS = { 7.8, 10.4, 15.6, 20.8, 31.25, 41.7, 62.5, 125, 250, 500 }
+local LORA_RANGES = { freq = { 150, 960 }, sf = { 5, 12 }, cr = { 5, 8 }, sync = { 0, 255 },
+  preamble = { 6, 65535 }, ldro = { 0, 2 }, power = { -9, 22 }, ocp = { 20, 140 } }
+local LORA_FLAGS = { crc = true, iq = true, boost = true }
+local lr = { mode = "off" }
+local function lora_default()
+  return { mode = "standby", armed = false, tx_end = 0, preambles = 0, packets = 0, crc_errors = 0, sent = 0,
+    set = { freq = 915.0, bw = 125, sf = 9, cr = 5, sync = 0x12, preamble = 8, crc = true, iq = false,
+      boost = false, ldro = 2, power = -5, ocp = 140 } }
+end
+local function lora_settle() -- a finished transmission goes back to what it was
+  if lr.mode == "tx" and now_ms >= lr.tx_end then lr.mode = lr.after; lr.sent = lr.sent + 1 end
+end
+local function lora_not_ready()
+  lora_settle()
+  if lr.mode == "off" then return "not started" end
+  if lr.mode == "tx" then return "sending" end
+  if math.random() < 0.002 then return "radio: no answer" end
+end
+local function lora_num(v, name, fn)
+  if type(v) ~= "number" then fail(3, ("bad argument '%s' to '%s' (number expected, got %s)"):format(name, fn, type(v))) end
+end
+function lora.start()
+  lr = { mode = "off" }
+  if math.random() < 0.1 then return nil, "no lora module" end
+  lr = lora_default()
+  return true
+end
+function lora.stop() lr = { mode = "off" } end
+function lora.set(name, v)
+  str(name, "name", "lora.set")
+  if LORA_FLAGS[name] then
+    if type(v) == "number" then v = v ~= 0 end
+    if type(v) ~= "boolean" then fail(2, "bad argument #2 to 'set' (number expected)") end
+  elseif name == "bw" then
+    lora_num(v, "value", "lora.set")
+    local found = false
+    for _, b in ipairs(LORA_BWS) do found = found or math.abs(b - v) < 0.05 end
+    if not found then return nil, "out of range" end
+  elseif LORA_RANGES[name] then
+    lora_num(v, "value", "lora.set")
+    local r = LORA_RANGES[name]
+    if v < r[1] or v > r[2] or (name ~= "freq" and v ~= math.floor(v)) then return nil, "out of range" end
+  else
+    fail(2, ("bad argument #1 to 'set' (invalid option '%s')"):format(tostring(name)))
+  end
+  local err = lora_not_ready()
+  if err then return nil, err end
+  lr.set[name] = v
+  return true
+end
+function lora.receive() local e = lora_not_ready(); if e then return nil, e end lr.mode = "rx"; return true end
+function lora.standby() local e = lora_not_ready(); if e then return nil, e end lr.mode = "standby"; return true end
+function lora.rssi()
+  local e = lora_not_ready() or (lr.mode ~= "rx" and "not receiving")
+  if e then return nil, e end
+  return -118 + math.random(0, 12) / 2
+end
+function lora.sweep(start, step, n, dwell)
+  lora_num(start, "start_mhz", "lora.sweep"); lora_num(step, "step_mhz", "lora.sweep")
+  range(n, "count", "lora.sweep", 1, 32)
+  if dwell ~= nil then range(dwell, "dwell_us", "lora.sweep", 100, 10000) end
+  local last = start + step * (n - 1)
+  if start < 150 or start > 960 or last < 150 or last > 960 then return nil, "out of range" end
+  local e = lora_not_ready()
+  if e then return nil, e end
+  lr.mode = "standby"
+  local t = {}
+  for k = 1, n do t[k] = -115 + math.random(0, 20) / 2 + (math.random() < 0.05 and 40 or 0) end
+  return t
+end
+function lora.packet()
+  lora_settle()
+  if lr.mode ~= "rx" or math.random() > 0.02 then return nil end
+  local b, ok = {}, math.random() > 0.2
+  for k = 1, math.random(0, 255) do b[k] = string.char(math.random(0, 255)) end
+  lr.packets, lr.preambles = lr.packets + 1, lr.preambles + 1
+  if not ok then lr.crc_errors = lr.crc_errors + 1 end
+  return table.concat(b), { rssi = -90.5, snr = 6.25, signal = -91.0, freq_error = -812.5, crc_ok = ok, ms = now_ms }
+end
+local function lora_air(n)
+  local x = lr.set or lora_default().set
+  local sym = (1 << x.sf) / x.bw
+  local ldro = x.ldro == 1 or (x.ldro == 2 and sym >= 16)
+  local bits = 8 * n + (x.crc and 16 or 0) - 4 * x.sf + (x.sf <= 6 and 0 or 8) + 20
+  local per = 4 * (ldro and x.sf - 2 or x.sf)
+  return (x.preamble + (x.sf <= 6 and 6.25 or 4.25) + 8 + math.ceil(math.max(0, bits) / per) * x.cr) * sym
+end
+function lora.airtime(n) range(n, "bytes", "lora.airtime", 1, 255); return lora_air(n) end
+function lora.arm(v) lr.armed = v and lr.mode ~= "off" or false; return lr.armed end
+function lora.send(data)
+  str(data, "data", "lora.send")
+  data = tostring(data)
+  local e = lora_not_ready()
+  if e then return nil, e end
+  local x = lr.set
+  if not lr.armed then return nil, "not armed" end
+  if x.freq - x.bw / 2000 < 902 or x.freq + x.bw / 2000 > 928 then return nil, "outside 902-928 MHz" end
+  if #data < 1 or #data > 255 then return nil, "1 to 255 bytes" end
+  local ms = lora_air(#data)
+  if ms > 5000 then return nil, "over 5 s on the air" end
+  lr.after, lr.mode, lr.tx_end = lr.mode, "tx", now_ms + ms
+  return ms
+end
+function lora.status()
+  lora_settle()
+  local chip = { off = "?", standby = "stdby_rc", rx = "rx", tx = "tx" }
+  return { mode = lr.mode, chip_mode = chip[lr.mode], raw = 0x52, errors = math.random() < 0.02 and 0x20 or 0,
+    armed = lr.armed or false, preambles = lr.preambles or 0, headers = lr.preambles or 0, header_errors = 0,
+    crc_errors = lr.crc_errors or 0, packets = lr.packets or 0, dropped = 0, sent = lr.sent or 0, send_errors = 0 }
+end
+function lora.info()
+  if lr.mode == "off" then return nil, "not started" end
+  local t = { chip = "SX1262", version = "SX1261 V2D 2D02", module = "Cap LoRa-1262" }
+  for k, v in pairs(lr.set) do t[k] = v end
+  local sym = (1 << t.sf) / t.bw
+  t.ldro_on = t.ldro == 1 or (t.ldro == 2 and sym >= 16)
+  return t
+end
+function lora.registers(addr, n)
+  range(addr, "addr", "lora.registers", 0, 0x0FFF)
+  if n ~= nil then range(n, "count", "lora.registers", 1, 16) end
+  if lr.mode == "off" then return nil, "not started" end
+  return string.rep("\x14", n or 1)
+end
+
 -- Wi-Fi radio settings (ADR 0034): argument checks and made-up readings. The
 -- simulated radio is on and connected when the app declares a network.
 local wifi = {}
@@ -410,7 +540,7 @@ local fake_os = { clock = function() return now_ms / 1000 end, time = function()
 -- sandbox ---------------------------------------------------------------------
 local env = setmetatable({
   screen = screen, keys = keys, sound = sound, led = led, net = net, storage = storage, sys = sys, os = fake_os,
-  backlight = backlight, lcd = lcd, cpu = cpu, wifi = wifi, imu = imu,
+  backlight = backlight, lcd = lcd, cpu = cpu, wifi = wifi, imu = imu, lora = lora,
   print = function() end,
 }, { __index = _G })
 env._G = env

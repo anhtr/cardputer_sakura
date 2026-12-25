@@ -10,6 +10,7 @@
 #include "../system/wifi_setup.h"
 #include "battery.h"
 #include "events.h"
+#include "lora_lab.h"
 #include "low_battery_logic.h"
 #include "screen_off.h"
 
@@ -62,6 +63,7 @@ void warn(float mv) {
         delay(1000);
     }
     wifi_setup::off();
+    lora_lab::restore();  // an app may have left the radio receiving (ADR 0036)
     M5.Led.setAllColor(0, 0, 0);
     screen_off::enter();  // backlight 0, panel asleep; the device log sees it dark
     // Deep sleep clears RAM: write the device log's partial minute and the
