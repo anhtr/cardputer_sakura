@@ -84,6 +84,13 @@ inline void put(Settings &s, Key k, double v) {
     }
 }
 
+// The longest to wait for the first signal reading after tuning, in us. The chip
+// answers -127.5 dBm for the first few ms (measured by others at
+// https://github.com/Meshcore-Portugal/lusofw/pull/32); that this takes longer
+// at a narrow bandwidth is our assumption, so it allows 1000 periods of it. A
+// channel that really is that quiet costs this long, hence the ends.
+inline uint32_t settleMaxUs(float bwKhz) { return (uint32_t)fmin(20000.0, fmax(3000.0, 1e6 / bwKhz)); }
+
 inline double symbolMs(const Settings &s) { return (double)(1UL << s.sf) / s.bw; }
 
 // Automatic low data rate optimization: on from 16 ms a symbol, as RadioLib
