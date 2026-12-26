@@ -1,9 +1,10 @@
 """Tests for firmware/src/app/lora_logic.h (the LoRa radio's settings, time on
-air and where it may transmit, ADR 0036).
+air and what it may transmit, ADR 0036 and 0038).
 
 Compiles a tiny host program that answers one query per input line, so it runs
 without a device. Skipped if no C++ compiler is installed.
 """
+import math
 import os
 import shutil
 import subprocess
@@ -18,7 +19,8 @@ CXX = shutil.which("c++") or shutil.which("g++") or shutil.which("clang++")
 #   set <key> <value>            changes the settings the next lines use
 #   reset                        the default settings again
 #   air <bytes>                  ms, 3 decimals
-#   ldro / tx                    1 or 0: low data rate opt. on, may transmit
+#   ldro                         1 or 0: low data rate optimization on
+#   tx                           why it may not transmit, or "ok"
 #   cal <mhz> <mhz>              1 or 0: one image calibration covers both
 #   desc                         the log text and its length
 #   pkt <b0> <b1> <b2>           rssi snr signal
@@ -48,7 +50,7 @@ int main() {
         } else if (!strcmp(cmd, "ldro")) {
             printf("%d\n", ldroOn(s));
         } else if (!strcmp(cmd, "tx")) {
-            printf("%d\n", txAllowed(s));
+            const char *p = txProblem(s); printf("%s\n", p ? p : "ok");
         } else if (!strcmp(cmd, "cal")) {
             float a, b; scanf("%f %f", &a, &b); printf("%d\n", sameCalibration(a, b));
         } else if (!strcmp(cmd, "desc")) {
@@ -116,18 +118,37 @@ class LoraLogic(unittest.TestCase):
 
     def test_transmits_only_inside_the_us_band(self):
         q = []
-        for freq, bw in ((915, 125), (902, 125), (902.0625, 125), (928, 125), (927.75, 500), (927.8, 500),
-                         (868, 125), (433, 125)):
+        for freq, bw in ((915, 125), (902.3, 125), (902.25, 125), (902.24, 125), (927.75, 125), (927.76, 125),
+                         (903, 500), (902.9, 500), (927, 500), (927.1, 500), (902, 7.8), (868, 125), (433, 125)):
             q += self.settings(freq=freq, bw=bw) + ["tx"]
-        self.assertEqual(self.ask(*q), ["1", "0", "1", "0", "1", "0", "0", "0"])
+        no = "outside 902-928 MHz"
+        self.assertEqual(self.ask(*q), ["ok", "ok", "ok", no, "ok", no, "ok", no, "ok", no, no, no, no])
+
+    def test_bandwidth_is_the_one_the_chip_gets(self):
+        # 124.96 is taken as 125, so the band edge is 125 kHz's too.
+        q = self.settings(freq=902.24994, bw=124.96) + ["tx", "desc"]
+        self.assertEqual(self.ask(*q), ["outside 902-928 MHz", "902.250 sf9 bw125 4/5 -7dBm|27"])
+        q = self.settings(bw=499.96, power=22) + ["tx"]
+        self.assertEqual(self.ask(*q), ["ok"])
+
+    def test_power_limit_below_500_khz(self):
+        q = []
+        for bw, power in ((125, -7), (125, -6), (250, 22), (7.8, -6), (7.8, -9), (500, -6), (500, 22)):
+            q += self.settings(bw=bw, power=power) + ["tx"]
+        loud = "too much power"
+        self.assertEqual(self.ask(*q), ["ok", loud, loud, loud, "ok", "ok", "ok"])
+        # 50 mV/m at 3 m is E^2 d^2 / 30 watts radiated; less 3 dBi of antenna
+        # and 2 dB of the chip's tolerance (ADR 0038).
+        at_chip = 10 * math.log10((0.05 * 3) ** 2 / 30 * 1000) - 3
+        self.assertLessEqual(-7 + 2, at_chip)
 
     def test_image_calibration_per_band(self):
         self.assertEqual(self.ask("cal 902 928", "cal 901.8 928.2", "cal 915 868", "cal 863 870", "cal 890 900",
                                   "cal 890 902", "cal 600 625"), ["1", "1", "0", "1", "1", "0", "0"])
 
     def test_defaults_are_quiet(self):
-        # What start() sets: inside the band, at the 47 CFR 15.249 level.
-        self.assertEqual(self.ask("reset", "tx", "desc"), ["1", "915.000 sf9 bw125 4/5 -5dBm|27"])
+        # What start() sets: inside the band, quiet enough for 47 CFR 15.249.
+        self.assertEqual(self.ask("reset", "tx", "desc"), ["ok", "915.000 sf9 bw125 4/5 -7dBm|27"])
 
     def test_log_text_fits(self):
         out = self.ask(*self.settings(freq=906.875, sf=12, bw=31.25, cr=8, power=22), "desc")[0]

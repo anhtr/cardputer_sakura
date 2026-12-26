@@ -11,7 +11,7 @@
 // other tasks' SD card transfers take turns through Arduino's SPI lock.
 //
 // Transmitting: only after arm(true), which every start() clears, only inside
-// 902-928 MHz, one packet per send(), and with a timeout in the radio itself,
+// what the US allows without a license (ADR 0038), one packet per send(), and with a timeout in the radio itself,
 // so it goes quiet even if this firmware stops.
 //
 // Undo: restore() puts the radio to sleep, disconnects the antenna switch and

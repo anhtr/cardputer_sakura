@@ -500,7 +500,7 @@ bool send(const uint8_t *data, int len, float &airMs, const char *&err) {
     if (!ready(err)) return false;
     double ms = lora_logic::airMs(s_set, len);
     if (!s_armed) err = "not armed";
-    else if (!lora_logic::txAllowed(s_set)) err = "outside 902-928 MHz";
+    else if (const char *why = lora_logic::txProblem(s_set)) err = why;
     else if (len < 1 || len > lora_logic::kMaxLen) err = "1 to 255 bytes";
     else if (ms > lora_logic::kMaxAirMs) err = "over 5 s on the air";
     else {

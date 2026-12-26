@@ -1,5 +1,5 @@
 -- LoRa Lab
--- version: 0.1
+-- version: 0.2
 -- category: hardware
 -- Try the LoRa radio on M5Stack's Cap LoRa-1262 (SX1262) by hand: every radio
 -- setting on a key, live signal strength, received packets, a scan of the
@@ -9,7 +9,7 @@
 -- 902-928 MHz band), RAW (the chip's own state), HELP. On SET, up/down pick a
 -- row and left/right change it (Fn or the plain ; . , / keys). The letter
 -- keys are shortcuts that work on every page and move the cursor to their row:
---   p      preset: lab, Meshtastic LongFast, LoRaWAN uplink, 500 kHz
+--   p      preset: lab, Meshtastic, MeshCore, LoRaWAN uplink, 500 kHz
 --   1 / q  frequency up/down         f      frequency step
 --   2 / w  bandwidth                 3 / e  spreading factor
 --   4 / r  coding rate               5 / t  sync word
@@ -26,10 +26,13 @@
 -- the strongest reading in its 0.5 MHz.
 --
 -- NEVER send without the antenna: M5Stack warns it can damage the radio. The
--- firmware sends only inside 902-928 MHz (US). Below 500 kHz bandwidth this app
--- keeps the power at -5 dBm or less (47 CFR 15.249, with the cap's 3 dBi
--- antenna) unless the limit break is on: more needs frequency hopping, which
--- this app doesn't do. Leaving the app (Fn+Esc) puts the radio to sleep.
+-- firmware sends only what the US allows without a license (ADR 0038): inside
+-- 902-928 MHz, and below 500 kHz bandwidth at -7 dBm or less. That counts on the
+-- cap's own antenna. Leaving the app (Fn+Esc) puts the radio to sleep.
+--
+-- Without the limit break every setting keeps to the range that is of practical
+-- use. With it, each goes as far as the radio can and the law allows: listening
+-- from 150 to 960 MHz, and nothing more to send than the firmware lets through.
 --
 -- Log rows (Enter, each packet received, sent or failed to send, and every
 -- 60 s) go to log_b<boot>.csv in the app's data folder. No setting is saved.
@@ -42,32 +45,40 @@ local C = {
 }
 
 local BWS = { 7.8, 10.4, 15.6, 20.8, 31.25, 41.7, 62.5, 125, 250, 500 }
-local STEPS = { 0.025, 0.1, 0.2, 0.5, 1, 5 }      -- MHz
+local STEPS = { 0.001, 0.025, 0.1, 0.2, 0.5, 1, 5, 25 }  -- MHz
 local SYNCS = { 0x12, 0x34, 0x2B }
-local SYNC_NAMES = { "private", "LoRaWAN", "Meshtastic" }
-local PREAMBLES = { 8, 12, 16, 32 }
-local OCPS = { 60, 80, 100, 120, 140 }            -- mA
-local DWELLS = { 300, 1000, 2000, 4000 }          -- us per scan step
+local SYNC_NAMES = { [0x12] = "private", [0x34] = "LoRaWAN", [0x2B] = "Meshtastic" }
+local PREAMBLES = { 6, 8, 12, 16, 32, 64, 128, 256, 512, 1024, 4096, 16384, 65535 }
+local OCPS = { 20, 40, 60, 80, 100, 120, 140 }    -- mA
+local DWELLS = { 100, 300, 1000, 2000, 4000, 10000 } -- us per scan step
 local LDROS = { "auto", "off", "on" }             -- lora.set("ldro"): 2, 0, 1
 local LDRO_CODE = { 2, 0, 1 }
-local QUIET_DBM = -5   -- the most below 500 kHz without the limit break
-local MAX_DBM = 22
+local QUIET_DBM = -7   -- the most below 500 kHz: the firmware sends nothing louder
+-- Usual from and to, then the limit break's: what the radio can do. Usual
+-- leaves out what no LoRa device nearby is likely to use (SF5 and 6, under
+-- 62.5 kHz) or what hardly changes anything. Places in the lists above.
+local RANGES = {
+  step = { 2, 7, 1, #STEPS }, bw = { 7, 10, 1, #BWS }, sf = { 7, 12, 5, 12 }, cr = { 5, 8, 5, 8 },
+  pre = { 2, 5, 1, #PREAMBLES }, ocp = { 3, 7, 1, #OCPS }, dwell = { 2, 5, 1, #DWELLS },
+}
 local N = 150          -- signal readings kept: the graph is 1 px each
 local FLOOR_N = 64     -- readings in the noise floor
 local SCAN_LO, SCAN_STEP, SCAN_N = 902.0, 0.5, 53
 local LOG_EVERY_MS = 60000
 
--- What each preset sets. Meshtastic: its US default (LongFast, slot 20);
+-- What each preset sets. Meshtastic: LongFast, US slot 20; MeshCore: its
+-- "USA/Canada (Recommended)" one, with the preamble its firmware uses at SF7;
 -- LoRaWAN: channel 0 of the US plan's second block, as The Things Network uses.
 local PRESETS = {
-  { name = "lab", freq = 915.0, bw = 8, sf = 9, cr = 5, sync = 1, pre = 1 },
-  { name = "Meshtastic", freq = 906.875, bw = 9, sf = 11, cr = 5, sync = 3, pre = 3 },
-  { name = "LoRaWAN up", freq = 903.9, bw = 8, sf = 7, cr = 5, sync = 2, pre = 1 },
-  { name = "500 kHz", freq = 915.0, bw = 10, sf = 9, cr = 5, sync = 1, pre = 1 },
+  { name = "lab", freq = 915.0, bw = 8, sf = 9, cr = 5, sync = 0x12, pre = 2 },
+  { name = "Meshtastic", freq = 906.875, bw = 9, sf = 11, cr = 5, sync = 0x2B, pre = 4 },
+  { name = "MeshCore", freq = 910.525, bw = 7, sf = 7, cr = 5, sync = 0x12, pre = 5 },
+  { name = "LoRaWAN up", freq = 903.9, bw = 8, sf = 7, cr = 5, sync = 0x34, pre = 2 },
+  { name = "500 kHz", freq = 915.0, bw = 10, sf = 9, cr = 5, sync = 0x12, pre = 2 },
 }
 
-local D = { preset = 1, freq = 915.0, step = 3, bw = 8, sf = 9, cr = 5, sync = 1, pre = 1, crc = true,
-  iq = false, boost = false, ldro = 1, power = QUIET_DBM, ocp = 5, dwell = 2, limit = false, sound = true }
+local D = { preset = 1, freq = 915.0, step = 4, bw = 8, sf = 9, cr = 5, sync = 0x12, pre = 2, crc = true,
+  iq = false, boost = false, ldro = 1, power = QUIET_DBM, ocp = 7, dwell = 3, limit = false, sound = true }
 local s = {}
 local page = "set"          -- set, rx, scan, raw, help
 local PAGES = { set = "rx", rx = "scan", scan = "raw", raw = "help", help = "set" }
@@ -131,13 +142,18 @@ local function push(name, value)
   return ok
 end
 
-local function maxPower(bw, limit)
-  return (limit or BWS[bw] >= 500) and MAX_DBM or QUIET_DBM
+-- 22 dBm is the most the radio can do; the last 2 cost much current for little.
+local function maxPower(bw, limit) return BWS[bw] < 500 and QUIET_DBM or limit and 22 or 20 end
+
+-- Would the firmware send here? Two bandwidths from the band's edges.
+local function maySend()
+  local keep = BWS[s.bw] / 500
+  return s.freq >= 902 + keep and s.freq <= 928 - keep
 end
 
 -- Brings the power down to what bandwidth `bw` allows, before it is used.
-local function capPower(bw, limit)
-  local most = maxPower(bw, limit)
+local function capPower(bw)
+  local most = maxPower(bw, s.limit)
   if s.power <= most then return true end
   if not push("power", most) then return false end
   s.power = most
@@ -155,39 +171,68 @@ local function resync()
   local i = lora.info()
   if not i then return end
   s.freq, s.bw, s.sf, s.cr = i.freq, indexOf(BWS, i.bw), i.sf, i.cr
-  s.sync, s.pre = indexOf(SYNCS, i.sync), indexOf(PREAMBLES, i.preamble)
+  s.sync, s.pre = i.sync, indexOf(PREAMBLES, i.preamble)
   s.crc, s.iq, s.boost, s.ldro = i.crc, i.iq, i.boost, indexOf(LDRO_CODE, i.ldro)
   s.power, s.ocp = i.power, indexOf(OCPS, i.ocp)
 end
 
-local function freqRange()
-  if s.limit then return 863.0, 928.0 end
-  return 902.0, 928.0
+local function range(field, limit)
+  local r = RANGES[field]
+  if limit then return r[3], r[4] end
+  return r[1], r[2]
+end
+
+-- Usual: where sending is allowed at any bandwidth. The limit break listens
+-- wherever the radio can.
+local function freqRange(limit)
+  if limit then return 150.0, 960.0 end
+  return 903.0, 927.0
+end
+
+-- At the end of a range.
+local function stop(more)
+  if more and not s.limit then say("more with LIMIT", C.orange) end
+  buzz()
 end
 
 local function setFreq(mhz)
-  local lo, hi = freqRange()
+  local lo, hi = freqRange(s.limit)
   mhz = math.floor(mhz * 1000 + 0.5) / 1000
   if mhz < lo or mhz > hi then
-    say(s.limit and "863 to 928 MHz" or "902 to 928 MHz (LIMIT)", C.orange)
+    say(string.format("%d to %d MHz%s", lo, hi, s.limit and "" or " (LIMIT)"), C.orange)
     buzz()
-    return
+    return false
   end
-  if push("freq", mhz) then
+  local ok = push("freq", mhz)
+  if ok then
     s.freq = mhz
     blip((mhz - lo) / (hi - lo))
   end
   settingChanged()
+  return ok
 end
 
--- Moves `field` by `dir` through 1..n (or lo..hi) and sends value(n) as `name`.
-local function change(field, lo, hi, dir, name, value)
+-- Moves `field` by `dir` in its range and sends it as `name`.
+local LISTS = { bw = BWS, pre = PREAMBLES, ocp = OCPS }
+local function change(field, dir, name)
+  local lo, hi = range(field, s.limit)
   local n = s[field] + dir
-  if n < lo or n > hi then buzz(); return end
-  if field == "bw" and not capPower(n, s.limit) then return end
-  if name and not push(name, value and value(n) or n) then settingChanged(); return end
+  if n < lo or n > hi then
+    local r = RANGES[field]
+    stop(n >= r[3] and n <= r[4])
+    return
+  end
+  if field == "bw" and not capPower(n) then return end
+  if name and not push(name, LISTS[field] and LISTS[field][n] or n) then settingChanged(); return end
   s[field] = n
   blip((n - lo) / math.max(1, hi - lo))
+  settingChanged()
+end
+
+local function changeSync(dir)
+  local n = (s.sync + dir) % 256
+  if not s.limit then n = SYNCS[(indexOf(SYNCS, s.sync) - 1 + dir) % #SYNCS + 1] end
+  if push("sync", n) then s.sync = n; blip(n / 255) end
   settingChanged()
 end
 
@@ -204,7 +249,7 @@ local function applyAll(n)
   n.power = math.min(n.power, maxPower(n.bw, n.limit))
   local ok = (n.power >= s.power or push("power", n.power))
     and push("freq", n.freq) and push("bw", BWS[n.bw]) and push("sf", n.sf) and push("cr", n.cr)
-    and push("sync", SYNCS[n.sync]) and push("preamble", PREAMBLES[n.pre]) and push("crc", n.crc)
+    and push("sync", n.sync) and push("preamble", PREAMBLES[n.pre]) and push("crc", n.crc)
     and push("iq", n.iq) and push("boost", n.boost) and push("ldro", LDRO_CODE[n.ldro])
     and push("power", n.power) and push("ocp", OCPS[n.ocp])
   if ok then s = n else resync() end
@@ -225,30 +270,33 @@ end
 
 local function changePower(dir)
   local n = s.power + dir
-  if n < -9 or n > MAX_DBM then buzz(); return end
-  if n > maxPower(s.bw, s.limit) then
-    say("under 500 kHz: LIMIT", C.orange)
-    buzz()
+  if n < -9 or n > maxPower(s.bw, s.limit) then
+    if n > 0 or n < -9 then stop(n == 21) else say("more needs 500 kHz", C.orange); buzz() end
     return
   end
-  if push("power", n) then s.power = n; blip((n + 9) / (MAX_DBM + 9)) end
+  if push("power", n) then s.power = n; blip((n + 9) / 31) end
   settingChanged()
 end
 
 local function toggleLimit()
-  if s.limit then -- off only once the radio is back inside
-    if not capPower(s.bw, false) then return end
-    if s.freq < 902 then
-      if not push("freq", 915.0) then return end
-      s.freq = 915.0
+  local n = copy(s)
+  n.limit = not s.limit
+  if s.limit then -- back into the usual ranges, or not at all
+    for field in pairs(RANGES) do
+      local lo, hi = range(field, false)
+      n[field] = math.max(lo, math.min(hi, n[field]))
     end
-    s.limit = false
+    local lo, hi = freqRange(false)
+    if n.freq < 902 or n.freq > 928 then n.freq = D.freq end
+    n.freq = math.max(lo, math.min(hi, n.freq))
+    if not SYNC_NAMES[n.sync] then n.sync = D.sync end
+    if not applyAll(n) then return end
+    say("usual ranges")
   else
-    s.limit = true
-    say("limit break: know your rules", C.orange)
+    s = n
+    say("widest legal ranges", C.orange)
   end
-  toggled(s.limit)
-  settingChanged()
+  toggled(n.limit)
 end
 
 local function listen()
@@ -313,7 +361,7 @@ local function writeRow(why_, p, sent)
   local x = st or {}
   local fields = {
     sys.boot or 0, sys.millis(), sys.utc and sys.utc() or "", why_, f("%.0f", batteryAvg()), f("%.2f", drain()),
-    sinceS(), f("%.3f", s.freq), BWS[s.bw], s.sf, s.cr, string.format("0x%02X", SYNCS[s.sync]), PREAMBLES[s.pre],
+    sinceS(), f("%.3f", s.freq), BWS[s.bw], s.sf, s.cr, string.format("0x%02X", s.sync), PREAMBLES[s.pre],
     b(s.crc), b(s.iq), b(s.boost), LDROS[s.ldro], s.power, OCPS[s.ocp], b(s.limit), b(armed),
     f("%.1f", floorDbm), f("%.1f", peakDbm), x.mode or "", x.errors or "",
     x.preambles or "", x.headers or "", x.header_errors or "", x.crc_errors or "", x.packets or "",
@@ -368,6 +416,8 @@ local function testText() return string.format("LoRa Lab %d", sentN + 1) end
 local function send()
   if not armed then say("press a to arm first", C.orange); buzz(); return end
   if sending then return end
+  if not maySend() then say("RX only here", C.orange); buzz(); return end
+  if not capPower(s.bw) then return end -- firmware before ADR 0038 sends louder
   local text, x = testText(), lora.status()
   local ms, err = lora.send(text)
   if not ms then say("send: " .. tostring(err), C.red); buzz(); return end
@@ -519,7 +569,9 @@ local function header(now)
   if now >= msgUntil then
     right, color = string.format("%.3f SF%d %gk", s.freq, s.sf, BWS[s.bw]), C.white
   end
-  text(240 - 2 - 6 * #right, 1, right, color)
+  x = 240 - 2 - 6 * #right
+  screen.rect(x - 4, 0, 244 - x, 10, C.navy, true) -- a long message goes over the title
+  text(x, 1, right, color)
 end
 
 local function footer()
@@ -540,26 +592,26 @@ local function onOff(v) return v and "on" or "off" end
 
 -- The rows of the SET page: { keys, label, value, changed, note, bad }.
 local function rowsNow()
-  local loud = s.power > QUIET_DBM and BWS[s.bw] < 500
+  local rxOnly = not maySend()
   local symMs = (1 << s.sf) / BWS[s.bw]
   return {
     { "p", "PRESET", PRESETS[s.preset].name, s.preset ~= 1, "sets rows below" },
-    { "1/q", "FREQ", string.format("%.3f", s.freq), s.freq ~= D.freq, s.freq < 902 and "RX ONLY" or "MHz", s.freq < 902 },
+    { "1/q", "FREQ", string.format("%.3f", s.freq), s.freq ~= D.freq, rxOnly and "RX ONLY" or "MHz", rxOnly },
     { "f", "STEP", string.format("%g", STEPS[s.step] * 1000), s.step ~= D.step, "kHz" },
     { "2/w", "BANDW", string.format("%g", BWS[s.bw]), s.bw ~= D.bw, "kHz" },
     { "3/e", "SF", tostring(s.sf), s.sf ~= D.sf, string.format("%.2f ms/symbol", symMs) },
     { "4/r", "CODING", "4/" .. s.cr, s.cr ~= D.cr, nil },
-    { "5/t", "SYNC", string.format("0x%02X", SYNCS[s.sync]), s.sync ~= D.sync, SYNC_NAMES[s.sync] },
+    { "5/t", "SYNC", string.format("0x%02X", s.sync), s.sync ~= D.sync, SYNC_NAMES[s.sync] or "your own" },
     { "6/y", "PREAMB", tostring(PREAMBLES[s.pre]), s.pre ~= D.pre, "symbols" },
     { "c", "CRC", onOff(s.crc), s.crc ~= D.crc, "on what we send" },
     { "i", "INV IQ", onOff(s.iq), s.iq ~= D.iq, "LoRaWAN downlink" },
     { "b", "BOOST", onOff(s.boost), s.boost ~= D.boost, "receiver gain" },
     { "o", "LDRO", LDROS[s.ldro], s.ldro ~= D.ldro, "low data rate" },
-    { "7/u", "POWER", s.power .. " dBm", s.power ~= D.power, loud and "OVER 15.249" or "send power", loud },
+    { "7/u", "POWER", s.power .. " dBm", s.power ~= D.power, BWS[s.bw] < 500 and "-7 max here" or "send power" },
     { "8/j", "OCP", OCPS[s.ocp] .. " mA", s.ocp ~= D.ocp, "current limit" },
     { "9/h", "DWELL", string.format("%g ms", DWELLS[s.dwell] / 1000), s.dwell ~= D.dwell, "per SCAN step" },
     { "a", "ARM TX", armed and "ARMED" or "off", armed, "asks: antenna on?" },
-    { "l", "LIMIT", s.limit and "ON" or "off", s.limit, "863 MHz, power" },
+    { "l", "LIMIT", s.limit and "ON" or "off", s.limit, "widest legal" },
     { "k", "SOUND", onOff(s.sound), not s.sound, "key beeps" },
   }
 end
@@ -585,7 +637,8 @@ local function drawSet()
   screen.rect(0, 111, 240, 1, C.dim, true)
   local dr = drain()
   local x = pair(2, 114, "NOW", rssi and string.format("%.0fdBm", rssi) or "-", C.cyan)
-  x = pair(x, 114, "AIR", string.format("%.0fms", lora.airtime(#testText())))
+  local air = lora.airtime(#testText())
+  x = pair(x, 114, "AIR", air < 5000 and string.format("%.0fms", air) or string.format("%.0fs", air / 1000))
   pair(x, 114, "DRAIN", dr and string.format("%.1fmV/m", dr) or "1 min..")
 end
 
@@ -708,7 +761,7 @@ local HELP = {
   "SCAN: \27\26 marker, g tunes to it",
   "a arm, then s sends one test packet.",
   "NEVER send without the antenna on.",
-  "Under 500 kHz: -5 dBm unless l (limit)",
+  "l widest legal ranges  (US rules)",
   "k beeps  Enter log row  Del reset",
   "Fn+Esc leaves; the radio sleeps.",
 }
@@ -773,12 +826,16 @@ end
 local ITEMS = {
   preset,
   function(d) setFreq(s.freq + d * STEPS[s.step]) end,
-  function(d) s.step = (s.step - 1 + d) % #STEPS + 1; blip(s.step / #STEPS) end,
-  function(d) change("bw", 1, #BWS, d, "bw", function(n) return BWS[n] end) end,
-  function(d) change("sf", 5, 12, d, "sf") end,
-  function(d) change("cr", 5, 8, d, "cr") end,
-  function(d) change("sync", 1, #SYNCS, d, "sync", function(n) return SYNCS[n] end) end,
-  function(d) change("pre", 1, #PREAMBLES, d, "preamble", function(n) return PREAMBLES[n] end) end,
+  function(d)
+    local lo, hi = range("step", s.limit)
+    s.step = (s.step - lo + d) % (hi - lo + 1) + lo
+    blip(s.step / hi)
+  end,
+  function(d) change("bw", d, "bw") end,
+  function(d) change("sf", d, "sf") end,
+  function(d) change("cr", d, "cr") end,
+  changeSync,
+  function(d) change("pre", d, "preamble") end,
   function() toggle("crc", "crc") end,
   function() toggle("iq", "iq") end,
   function() toggle("boost", "boost") end,
@@ -788,20 +845,18 @@ local ITEMS = {
     settingChanged()
   end,
   changePower,
-  function(d) change("ocp", 1, #OCPS, d, "ocp", function(n) return OCPS[n] end) end,
-  function(d) change("dwell", 1, #DWELLS, d) end,
+  function(d) change("ocp", d, "ocp") end,
+  function(d) change("dwell", d) end,
   toggleArm,
   toggleLimit,
   function() s.sound = not s.sound; sound.tone(s.sound and 900 or 600, 60) end,
 }
 
--- shortcut -> { row, direction }
+-- shortcut -> its row, negative for down
 local SHORTCUTS = {
-  p = { 1, 1 }, ["1"] = { 2, 1 }, q = { 2, -1 }, f = { 3, 1 }, ["2"] = { 4, 1 }, w = { 4, -1 },
-  ["3"] = { 5, 1 }, e = { 5, -1 }, ["4"] = { 6, 1 }, r = { 6, -1 }, ["5"] = { 7, 1 }, t = { 7, -1 },
-  ["6"] = { 8, 1 }, y = { 8, -1 }, c = { 9, 1 }, i = { 10, 1 }, b = { 11, 1 }, o = { 12, 1 },
-  ["7"] = { 13, 1 }, u = { 13, -1 }, ["8"] = { 14, 1 }, j = { 14, -1 }, ["9"] = { 15, 1 }, h = { 15, -1 },
-  a = { 16, 1 }, l = { 17, 1 }, k = { 18, 1 },
+  p = 1, ["1"] = 2, q = -2, f = 3, ["2"] = 4, w = -4, ["3"] = 5, e = -5, ["4"] = 6, r = -6, ["5"] = 7, t = -7,
+  ["6"] = 8, y = -8, c = 9, i = 10, b = 11, o = 12, ["7"] = 13, u = -13, ["8"] = 14, j = -14, ["9"] = 15, h = -15,
+  a = 16, l = 17, k = 18,
 }
 
 -- Arrow keys arrive as k.up.. with Fn, or as the plain ; . , / characters.
@@ -866,11 +921,10 @@ function on_key(k)
     elseif c == "s" then
       send()
     elseif c == "g" and page == "scan" then
-      setFreq(SCAN_LO + SCAN_STEP * (mark - 1))
-      say(string.format("tuned to %.1f MHz", s.freq))
+      if setFreq(SCAN_LO + SCAN_STEP * (mark - 1)) then say(string.format("tuned to %.1f MHz", s.freq)) end
     elseif c and SHORTCUTS[c] then
-      cursor = SHORTCUTS[c][1]
-      ITEMS[cursor](SHORTCUTS[c][2])
+      cursor = math.abs(SHORTCUTS[c])
+      ITEMS[cursor](SHORTCUTS[c] > 0 and 1 or -1)
     end
   end
 end
