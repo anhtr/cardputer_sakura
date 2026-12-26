@@ -42,6 +42,7 @@ add a new record and mark the old one "Superseded by ADR-NNNN".
 | [0034](0034-wifi-radio-settings-for-apps.md) | Apps may set the Wi-Fi transmit power, power save, listen interval, protocol and bandwidth (`wifi.*`), scan, ping and time a download; undone on exit by restarting the radio; turning it on and off stays with `wifi_setup`; out-of-range values gated in the app | Accepted |
 | [0035](0035-motion-sensor-for-apps.md) | Apps may set the BMI270 motion sensor (rate, range, filter, power modes, step counter, any/no-motion) and read it (`imu.*`) through its registers; undone on exit by running M5Unified's setup again; features polled, interrupt pins unused; off-datasheet combinations gated in the app | Accepted |
 | [0036](0036-lora-radio-for-apps.md) | Apps may use the SX1262 LoRa radio on M5Stack's cap (`lora.*`, through RadioLib): receive, scan the band, tune, and send single packets only when armed and only inside 902-928 MHz; asleep and off the SD card's bus on exit | Accepted |
+| [0037](0037-apps-leave-memory-free.md) | Lua may not take the last 16 KB of free heap: its allocator checks the real free heap as well as the app's limit, so garbage is collected instead of firmware code running out and resetting the device | Accepted |
 
 ## Writing a new one
 

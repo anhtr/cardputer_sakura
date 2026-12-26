@@ -84,7 +84,7 @@ function on_exit() end          -- when the app is closing
   volume, say), list them with `screen.off_keys()`.
 - One call may not run longer than **3 seconds**, or the app is stopped with
   "app froze". Do long work in small pieces across `on_frame` calls.
-- An app gets roughly **120 KB** of memory (it depends on what the system is using). Running out raises "not enough memory".
+- An app gets roughly **120 KB** of memory (it depends on what the system is using). It always leaves 16 KB of the device's memory free. Running out raises "not enough memory".
 - An error shows the message and line number on screen, then returns to the launcher.
 - When the battery runs low, a **warning** may cover the screen for a few
   seconds (the app keeps running; redraw on the next frame if you only draw on

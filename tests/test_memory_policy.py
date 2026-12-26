@@ -95,5 +95,79 @@ class AppLimit(unittest.TestCase):
         # lowercase), httpsx, "", http, NULL
         self.assertEqual(self.parsed, [NONE, WIFI, HTTPS, HTTPS, WIFI, NONE, NONE, NONE, NONE, NONE])
 
+
+FLOOR_PROGRAM = r"""
+#include <stdio.h>
+#include "memory_policy.h"
+using namespace memory_policy;
+int main() {
+    int measured = 0;
+    size_t heap  = 100 * 1024;
+    auto free    = [&] { measured++; return heap; };
+    auto take    = [&](FreeFloor &f, size_t n) {
+        if (!f.allows(n, free)) return false;
+        heap -= n + kBlockCost;
+        return true;
+    };
+    // Small blocks until it refuses.
+    FreeFloor a;
+    int blocks = 0;
+    while (take(a, 40)) blocks++;
+    printf("small left=%zu blocks=%d measured=%d\n", heap, blocks, measured);
+    // Freed memory can be had again.
+    heap += 10 * 1024;
+    printf("again %d\n", take(a, 40));
+    // One big block: only if 16 KB stay free after it.
+    FreeFloor b;
+    heap = 48 * 1024;
+    printf("big %d %d\n", take(b, 32 * 1024), take(b, 32 * 1024 - kBlockCost));
+    // Something else takes the heap: noticed within the next KB.
+    FreeFloor c;
+    heap = 100 * 1024;
+    take(c, 40);
+    heap  = 10 * 1024;
+    int n = 0;
+    while (take(c, 40)) n++;
+    printf("others %d\n", n * 56 <= 1024);
+    FreeFloor d;
+    heap = 100;
+    printf("empty %d\n", take(d, 1));
+}
+"""
+
+
+@unittest.skipUnless(CXX, "no C++ compiler")
+class LeavesMemoryFree(unittest.TestCase):
+    """An app never takes the last 16 KB of the heap (ADR 0037)."""
+
+    @classmethod
+    def setUpClass(cls):
+        with tempfile.TemporaryDirectory() as tmp:
+            src, exe = os.path.join(tmp, "f.cpp"), os.path.join(tmp, "f")
+            with open(src, "w") as f:
+                f.write(FLOOR_PROGRAM)
+            subprocess.run([CXX, "-std=c++17", "-I", os.path.join(ROOT, "firmware/src/runtime"), src, "-o", exe],
+                           check=True)
+            out = subprocess.run([exe], check=True, capture_output=True, text=True).stdout
+        cls.out = dict(line.split(" ", 1) for line in out.splitlines())
+
+    def test_small_blocks_stop_at_the_floor(self):
+        v = dict(x.split("=") for x in self.out["small"].split())
+        self.assertGreaterEqual(int(v["left"]), 16 * 1024)
+        self.assertLess(int(v["left"]), 16 * 1024 + 56)
+        self.assertLess(int(v["measured"]), int(v["blocks"]) / 10)  # not at every block
+
+    def test_freed_memory_can_be_had_again(self):
+        self.assertEqual(self.out["again"], "1")
+
+    def test_a_big_block_must_leave_the_floor(self):
+        self.assertEqual(self.out["big"], "0 1")
+
+    def test_notices_what_others_take(self):
+        self.assertEqual(self.out["others"], "1")
+
+    def test_nearly_empty_heap(self):
+        self.assertEqual(self.out["empty"], "0")
+
 if __name__ == "__main__":
     unittest.main()

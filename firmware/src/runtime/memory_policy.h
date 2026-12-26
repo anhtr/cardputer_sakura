@@ -42,6 +42,39 @@ inline size_t appLimit(size_t freeHeap, Network network) {
     return limit < kMinHeap ? 0 : limit;
 }
 
+// What an app always leaves free, whatever its limit says (ADR 0037). The limit
+// is worked out once, before the app takes its 32 KB screen buffer, and counts
+// what Lua asks for, not the ~16 bytes the heap adds to each block. So an app
+// could stay under its limit and still use up the heap, and firmware code that
+// then asks for a few bytes resets the device.
+constexpr size_t kKeepFree  = 16 * 1024;
+constexpr size_t kBlockCost = 16;
+
+// Asked before Lua's memory grows. Measuring the heap takes a few
+// microseconds, so it is only done once for each KB of growth.
+class FreeFloor {
+public:
+    void reset() { left_ = 0; }
+    // May Lua take `grow` more bytes? `measureFree()` returns the free heap.
+    template <typename F>
+    bool allows(size_t grow, F measureFree) {
+        size_t cost = grow + kBlockCost;
+        if (cost > left_) {
+            size_t free = measureFree();
+            left_       = 0;
+            if (free < kKeepFree + cost) return false;
+            left_ = free - kKeepFree;
+            if (left_ > cost + kRecheck) left_ = cost + kRecheck;
+        }
+        left_ -= cost;
+        return true;
+    }
+
+private:
+    static constexpr size_t kRecheck = 1024;
+    size_t left_ = 0;  // what may be taken before the next measurement
+};
+
 // Parses the contents of an app's network.txt ("none", "wifi", "https",
 // written by tools/pack_apps.py). Anything else, or no file, means None.
 inline Network parseNetwork(const char *s) {
