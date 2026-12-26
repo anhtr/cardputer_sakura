@@ -105,8 +105,8 @@ reading of the rules, not legal advice.
 - The band scan reads the signal strength at each step with the current
   bandwidth. It shows where something is, not a calibrated spectrum, and the
   radio receives no packets while it runs.
-- Meshtastic and LoRaWAN packets show as raw, mostly encrypted bytes. The app
-  decodes neither.
+- Meshtastic, MeshCore and LoRaWAN packets show as raw, mostly encrypted bytes. The app
+  decodes none of them.
 - One module can receive others and scan, but a range test needs a second one.
 - The firmware grows by RadioLib's SX126x part (size in the pull request).
 - To check on the device: the radio is found; the noise floor is plausible

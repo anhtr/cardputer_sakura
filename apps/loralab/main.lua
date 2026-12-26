@@ -9,7 +9,7 @@
 -- 902-928 MHz band), RAW (the chip's own state), HELP. On SET, up/down pick a
 -- row and left/right change it (Fn or the plain ; . , / keys). The letter
 -- keys are shortcuts that work on every page and move the cursor to their row:
---   p      preset: lab, Meshtastic LongFast, LoRaWAN uplink, 500 kHz
+--   p      preset: lab, Meshtastic, MeshCore, LoRaWAN uplink, 500 kHz
 --   1 / q  frequency up/down         f      frequency step
 --   2 / w  bandwidth                 3 / e  spreading factor
 --   4 / r  coding rate               5 / t  sync word
@@ -66,11 +66,13 @@ local FLOOR_N = 64     -- readings in the noise floor
 local SCAN_LO, SCAN_STEP, SCAN_N = 902.0, 0.5, 53
 local LOG_EVERY_MS = 60000
 
--- What each preset sets. Meshtastic: its US default (LongFast, slot 20);
+-- What each preset sets. Meshtastic: LongFast, US slot 20; MeshCore: its
+-- "USA/Canada (Recommended)" one, with the preamble its firmware uses at SF7;
 -- LoRaWAN: channel 0 of the US plan's second block, as The Things Network uses.
 local PRESETS = {
   { name = "lab", freq = 915.0, bw = 8, sf = 9, cr = 5, sync = 0x12, pre = 2 },
   { name = "Meshtastic", freq = 906.875, bw = 9, sf = 11, cr = 5, sync = 0x2B, pre = 4 },
+  { name = "MeshCore", freq = 910.525, bw = 7, sf = 7, cr = 5, sync = 0x12, pre = 5 },
   { name = "LoRaWAN up", freq = 903.9, bw = 8, sf = 7, cr = 5, sync = 0x34, pre = 2 },
   { name = "500 kHz", freq = 915.0, bw = 10, sf = 9, cr = 5, sync = 0x12, pre = 2 },
 }
