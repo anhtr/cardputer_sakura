@@ -345,6 +345,55 @@ Changes show in the event log (if it is on) as `lora` rows (`"915.000 sf9
 bw125 4/5 -7dBm"`), once a run of changes settles, and each time sending
 starts as a `lora_tx` row (`lora.status()` counts how they ended).
 
+## GPS receiver
+
+The AT6668 (module ATGM336H-6N) on M5Stack's Cap LoRa-1262, plugged into the
+14-pin header (`apps/gpslab`, ADR 0039). `gps` is `nil` on firmware older than
+0.22: check `if gps then`. It has its own antenna inside the cap and shares
+nothing with the SD card or the LoRa radio. It needs open sky: allow minutes near
+a window, and expect nothing deep indoors.
+
+**Only GPS, Galileo and WAAS satellites are used**, because the US asks for a
+license to receive any other country's (ADR 0039). The firmware switches GLONASS,
+BeiDou and QZSS off at every startup and whenever an app uses the receiver, an app can't send the receiver commands of its own, and a
+position made with other satellites anyway is held back.
+
+**A position is private.** Whatever an app writes with `storage.*` is uploaded
+if file sync is on, so save one only when the user asks for it.
+
+When the app exits, the receiver's settings go back to what they were; the other
+systems stay off until the cap loses power.
+
+| Function | |
+|---|---|
+| `gps.start()` | Opens the serial line and looks for the receiver in the background, usually about a second (`gps.status().state` says when). Returns `true` or `nil, error` |
+| `gps.stop()` | Puts the receiver's settings back and closes the line |
+| `gps.status()` | `{state, busy, held, baud, bytes, lines, damaged, blocked, refused, unanswered, first_fix_ms, since_ms}`. `state`: `"off"`, `"searching"`, `"silent"` (nothing answers at any speed; it keeps looking) or `"running"`. `busy`: settings are still being sent. `held`: the position is held back. `lines` and `damaged` count what came in, `blocked` the messages about satellites that are not allowed, `refused` and `unanswered` settings that didn't take. `first_fix_ms` is the time from `gps.start()` or `gps.restart()` to the first position, `nil` until then |
+| `gps.fix()` | The newest fix, or `nil` if the receiver reported none in the last 3 s: `{seq, valid, held, quality, mode, dims, used, age_ms, ...}`. `seq` goes up with every fix, so it tells a new one. `quality` 0 none, 1 GPS, 2 corrected by WAAS, 6 estimated; `mode` `"A"` on its own, `"D"` corrected, `"E"` estimated, `"N"` none; `dims` 1 none, 2 (no height) or 3; `used` satellites. Also `pdop`, `hdop`, `vdop`, `time` (`"12:34:56"`) and `date` (`"2026-12-26"`), both UTC, once known. With `valid` also `lat_e7`, `lon_e7` (whole numbers, 1e-7 degrees, about 1 cm: a 32-bit float is off by up to a meter, so subtract these before you divide), `alt` (m above sea level), `geoid` (m), `speed` (m/s), `course` (degrees), `rms`, `err_lat`, `err_lon`, `err_alt` (the receiver's own guess of its error, m, one sigma). Any of them may be missing |
+| `gps.sats()` | The satellites in view: `{{sys, id, elev, az, cn0, used}, ...}`, at most 40. `sys` is `"GPS"`, `"Galileo"` or `"WAAS"`; `elev` and `az` in degrees, missing when unknown; `cn0` the signal in dB-Hz, 0 when only expected, not heard; `used` in the fix |
+| `gps.line()` | The oldest raw message not taken yet: `text, kind`, or `nil`. `kind` is `"ok"`, `"damaged"` (wrong checksum: only its first letters and its length) or `"sent"` (what the firmware told the receiver). Binary messages read `"BACE <class> <id> <bytes in hex>"`. 20 are kept. Messages about satellites that are not allowed are left out, and so are positions made with them; a position comes only once its satellites are known |
+| `gps.set(name, value)` | Changes one setting (below). Returns `true` or `nil, error` (`"out of range"`, `"not started"`, `"no gps module yet"`, `"needs gps or galileo"`, `"the module hasn't said"`, `"min_sats over max_sats"`) |
+| `gps.settings()` | Every setting. The last five are the receiver's own and missing until it has said what they are; after a change they are read back |
+| `gps.restart(kind)` | `"hot"` (keeps everything it knows), `"warm"` (forgets the orbits) or `"cold"` (forgets everything but its settings). To measure the time to the first fix. Returns `true` or `nil, error` |
+| `gps.info()` | What the receiver says about itself, `""` until it has: `{software, hardware, chip, systems, signals, antenna}`. `hardware` ends in its serial number |
+
+| Setting | Values | Default |
+|---|---|---|
+| `"gps"`, `"galileo"` | Boolean: use these satellites. One has to stay on | true |
+| `"waas"` | Boolean: use the FAA's correction satellites | false |
+| `"rate"` | Fixes a second: 1, 2, 5 or 10 | 1 |
+| `"motion"` | What it expects: 0 portable, 1 still, 2 walking, 3 car, 4 boat, 5 to 7 flying (under 1, 2, 4 g) | 0 |
+| `"gsv"` | The satellite list for `gps.sats()`: 0 off, 1 to 9 = with every n-th fix | 1 |
+| `"gst"` | The error estimates, the same way | 1 |
+| `"vtg"`, `"gll"`, `"zda"` | More raw messages, the same way | 0 |
+| `"fix_mode"` | 1 only 2D, 2 only 3D, 3 either | the receiver's |
+| `"min_sats"`, `"max_sats"` | Satellites used for a fix, 1 to 50 | the receiver's |
+| `"min_cn0"` | The weakest signal used, 0 to 60 dB-Hz | the receiver's |
+| `"min_elev"` | The lowest elevation used, 0 to 90 degrees | the receiver's |
+
+Changes show in the event log (if it is on) as `gps` rows (`"gps+gal 1Hz
+portable"`), once a run of changes settles; never a position.
+
 ## Network
 
 | Function | |

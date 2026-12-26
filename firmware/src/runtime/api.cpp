@@ -14,6 +14,8 @@
 #include "../app/battery.h"
 #include "../app/cpu_lab.h"
 #include "../app/events.h"
+#include "../app/gps_lab.h"
+#include "../app/gps_logic.h"
 #include "../app/imu_lab.h"
 #include "../app/imu_logic.h"
 #include "../app/lora_lab.h"
@@ -817,6 +819,170 @@ int l_loraRegisters(lua_State *L) {
     return 1;
 }
 
+// ------------------------------------------------------------------- gps ---
+// The GPS receiver on the same cap, for apps/gpslab (ADR 0039). Closed until
+// gps.start(); cleanup() closes it again. There is no way to send it anything
+// but the settings: other commands could switch on satellite systems the US
+// doesn't allow, or change its own memory.
+
+// gps.start() -> true | nil, err
+int l_gpsStart(lua_State *L) {
+    const char *err = "";
+    bool ok = gps_lab::start(err);
+    return pushOk(L, ok, err);
+}
+
+int l_gpsStop(lua_State *) {
+    gps_lab::stop();
+    return 0;
+}
+
+// gps.set(name, value) -> true | nil, err
+int l_gpsSet(lua_State *L) {
+    auto k = (gps_logic::Key)luaL_checkoption(L, 1, nullptr, gps_logic::kKeyNames);
+    double v = lua_isboolean(L, 2) ? lua_toboolean(L, 2) : (double)luaL_checknumber(L, 2);
+    if (!gps_logic::valid(k, v)) return pushErr(L, "out of range");
+    const char *err = "";
+    bool ok = gps_lab::set(k, (int)v, err);
+    return pushOk(L, ok, err);
+}
+
+// gps.settings() -> {...} | nil, err
+int l_gpsSettings(lua_State *L) {
+    if (!gps_lab::started()) return pushErr(L, "not started");
+    lua_createtable(L, 0, gps_logic::kKeys);
+    for (int k = 0; k < gps_logic::kKeys; k++) {
+        int v;
+        if (!gps_lab::get((gps_logic::Key)k, v)) continue;
+        if (k <= gps_logic::kKeyWaas) setBool(L, gps_logic::kKeyNames[k], v);
+        else setInt(L, gps_logic::kKeyNames[k], v);
+    }
+    return 1;
+}
+
+// gps.restart("hot" | "warm" | "cold") -> true | nil, err
+int l_gpsRestart(lua_State *L) {
+    static const char *const kinds[] = {"hot", "warm", "cold", nullptr};
+    int kind = luaL_checkoption(L, 1, nullptr, kinds);
+    const char *err = "";
+    bool ok = gps_lab::restart(kind, err);
+    return pushOk(L, ok, err);
+}
+
+void setKnown(lua_State *L, const char *k, float v) {
+    if (v == v) setNum(L, k, v);
+}
+
+// gps.fix() -> {...} | nil (none reported in the last 3 s)
+int l_gpsFix(lua_State *L) {
+    gps_lab::Status st = gps_lab::status();
+    if (st.fixAgeMs > 3000) {
+        lua_pushnil(L);
+        return 1;
+    }
+    const gps_logic::Fix &f = gps_lab::fix();
+    lua_createtable(L, 0, 23);
+    setInt(L, "seq", (lua_Integer)gps_lab::model().seq);
+    setBool(L, "valid", f.valid);
+    setBool(L, "held", st.held);
+    setInt(L, "quality", f.quality);
+    char mode[2] = {f.mode, 0};
+    setStr(L, "mode", mode);
+    setInt(L, "dims", f.dims);
+    setInt(L, "used", f.used);
+    setInt(L, "age_ms", (lua_Integer)st.fixAgeMs);
+    if (f.valid) {
+        setInt(L, "lat_e7", f.lat);
+        setInt(L, "lon_e7", f.lon);
+        setKnown(L, "alt", f.alt);
+        setKnown(L, "geoid", f.geoid);
+        setKnown(L, "speed", f.speed);
+        setKnown(L, "course", f.course);
+        setKnown(L, "rms", f.rms);
+        setKnown(L, "err_lat", f.errLat);
+        setKnown(L, "err_lon", f.errLon);
+        setKnown(L, "err_alt", f.errAlt);
+    }
+    setKnown(L, "pdop", f.pdop);
+    setKnown(L, "hdop", f.hdop);
+    setKnown(L, "vdop", f.vdop);
+    char b[16];
+    if (f.hour >= 0) {
+        snprintf(b, sizeof(b), "%02d:%02d:%02d", f.hour, f.minute, f.second);
+        setStr(L, "time", b);
+    }
+    if (f.year) {
+        snprintf(b, sizeof(b), "%04d-%02d-%02d", f.year, f.month, f.day);
+        setStr(L, "date", b);
+    }
+    return 1;
+}
+
+// gps.sats() -> {{sys, id, elev, az, cn0, used}, ...}
+int l_gpsSats(lua_State *L) {
+    gps_logic::Sat sats[gps_logic::kMaxSats];
+    bool used[gps_logic::kMaxSats];
+    int n = gps_lab::satellites(sats, used);
+    lua_createtable(L, n, 0);
+    for (int i = 0; i < n; i++) {
+        const gps_logic::Sat &s = sats[i];
+        lua_createtable(L, 0, 6);
+        setStr(L, "sys", gps_logic::kSysNames[s.sys]);
+        setInt(L, "id", s.sys == gps_logic::kSbas ? s.id + gps_logic::kSbasOffset : s.id);
+        if (s.elev >= 0) setInt(L, "elev", s.elev);
+        if (s.azim >= 0) setInt(L, "az", s.azim);
+        setInt(L, "cn0", s.cn0);
+        setBool(L, "used", used[i]);
+        lua_rawseti(L, -2, i + 1);
+    }
+    return 1;
+}
+
+// gps.line() -> text, kind | nil
+int l_gpsLine(lua_State *L) {
+    const gps_lab::Line *l = gps_lab::takeLine();
+    if (!l) {
+        lua_pushnil(L);
+        return 1;
+    }
+    lua_pushstring(L, l->text);
+    lua_pushstring(L, l->kind == '>' ? "sent" : l->kind == '!' ? "damaged" : "ok");
+    return 2;
+}
+
+// gps.status() -> {...} (fields in docs/APP_API.md)
+int l_gpsStatus(lua_State *L) {
+    gps_lab::Status s = gps_lab::status();
+    lua_createtable(L, 0, 12);
+    setStr(L, "state", s.state);
+    setBool(L, "busy", s.busy);
+    setBool(L, "held", s.held);
+    setInt(L, "baud", s.baud);
+    setInt(L, "bytes", s.bytes);
+    setInt(L, "lines", s.lines);
+    setInt(L, "damaged", s.badLines);
+    setInt(L, "blocked", s.blocked);
+    setInt(L, "refused", s.refused);
+    setInt(L, "unanswered", s.unanswered);
+    if (s.firstFixMs) setInt(L, "first_fix_ms", s.firstFixMs);
+    setInt(L, "since_ms", s.sinceStartMs);
+    return 1;
+}
+
+// gps.info() -> {...} | nil, err
+int l_gpsInfo(lua_State *L) {
+    if (!gps_lab::started()) return pushErr(L, "not started");
+    const gps_logic::Model &m = gps_lab::model();
+    lua_createtable(L, 0, 6);
+    setStr(L, "software", m.software);
+    setStr(L, "hardware", m.hardware);
+    setStr(L, "chip", m.chip);
+    setStr(L, "systems", m.systems);
+    setStr(L, "signals", m.signals);
+    setStr(L, "antenna", m.antenna);
+    return 1;
+}
+
 // ------------------------------------------------------------------ wifi ---
 // Wi-Fi radio settings and readings, for apps/wifilab (issue #52, ADR 0034).
 // cleanup() turns the radio off if the app changed a setting; the home screen
@@ -1385,6 +1551,12 @@ void registerAll(lua_State *L) {
         {"info", l_loraInfo},       {"registers", l_loraRegisters}, {nullptr, nullptr}};
     newLib(L, "lora", lora);
 
+    static const luaL_Reg gps[] = {
+        {"start", l_gpsStart}, {"stop", l_gpsStop},       {"set", l_gpsSet},   {"settings", l_gpsSettings},
+        {"fix", l_gpsFix},     {"restart", l_gpsRestart}, {"sats", l_gpsSats}, {"line", l_gpsLine},
+        {"status", l_gpsStatus}, {"info", l_gpsInfo},     {nullptr, nullptr}};
+    newLib(L, "gps", gps);
+
     static const luaL_Reg wifi[] = {
         {"radio", l_wifiRadio},       {"tx_power", l_wifiTxPower},   {"power_save", l_wifiPowerSave},
         {"protocol", l_wifiProtocol}, {"bandwidth", l_wifiBandwidth}, {"listen_interval", l_wifiListen},
@@ -1430,6 +1602,7 @@ void tick() {
     cpu_lab::tick();  // ADR 0033
     imu_lab::tick();  // ADR 0035
     lora_lab::tick();  // ADR 0036: takes in packets, ends a transmission
+    gps_lab::tick();   // ADR 0039: takes in what the receiver sent
     wifi_lab::tick();  // ADR 0034
 }
 
@@ -1455,6 +1628,8 @@ void cleanup() {
     // The LoRa radio (ADR 0036): asleep, nothing sent any more, off the SD
     // card's bus.
     lora_lab::restore();
+    // The GPS receiver (ADR 0039): its settings as they were, the line closed.
+    gps_lab::restore();
     s_direct = s_overdrawn = false;
     if (s_canvas) {
         s_canvas->deleteSprite();

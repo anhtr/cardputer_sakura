@@ -402,6 +402,121 @@ function lora.registers(addr, n)
   return string.rep("\x14", n or 1)
 end
 
+-- GPS receiver (ADR 0039): argument checks and limits as in api.cpp and
+-- gps_logic.h, a made-up sky and a position in the middle of the ocean. It takes a
+-- while to find a position, and now and then nothing answers, as with no cap.
+local gps = {}
+local GPS_RANGES = { motion = { 0, 7 }, gsv = { 0, 9 }, gst = { 0, 9 }, vtg = { 0, 9 }, gll = { 0, 9 }, zda = { 0, 9 },
+  fix_mode = { 1, 3 }, min_sats = { 1, 50 }, max_sats = { 1, 50 }, min_cn0 = { 0, 60 }, min_elev = { 0, 90 } }
+local GPS_FLAGS = { gps = true, galileo = true, waas = true }
+local GPS_OWN = { fix_mode = 3, min_sats = 3, max_sats = 32, min_cn0 = 10, min_elev = 5 }
+local gr = { state = "off" }
+local function gps_age() return (now_ms - gr.t0) end
+local function gps_running() return gr.state ~= "off" and not gr.dead and gps_age() > 500 end
+function gps.start()
+  gr = { state = "off" }
+  if math.random() < 0.02 then return nil, "not enough memory" end
+  gr = { state = "on", dead = math.random() < 0.15, t0 = now_ms, fix_at = 6000, blocked = 0,
+    set = { gps = true, galileo = true, waas = false, rate = 1, motion = 0, gsv = 1, gst = 1, vtg = 0, gll = 0, zda = 0 } }
+  return true
+end
+function gps.stop() gr = { state = "off" } end
+function gps.set(name, v)
+  str(name, "name", "gps.set")
+  if GPS_FLAGS[name] then
+    if type(v) == "number" then v = v ~= 0 end
+    if type(v) ~= "boolean" then fail(2, "bad argument #2 to 'set' (number expected)") end
+  elseif name == "rate" then
+    if v ~= 1 and v ~= 2 and v ~= 5 and v ~= 10 then return nil, "out of range" end
+  elseif GPS_RANGES[name] then
+    if type(v) ~= "number" then fail(2, "bad argument #2 to 'set' (number expected)") end
+    local r = GPS_RANGES[name]
+    if v < r[1] or v > r[2] or v ~= math.floor(v) then return nil, "out of range" end
+  else
+    fail(2, ("bad argument #1 to 'set' (invalid option '%s')"):format(tostring(name)))
+  end
+  if gr.state == "off" then return nil, "not started" end
+  if not gps_running() then return nil, "no gps module yet" end
+  if GPS_OWN[name] and not gr.set[name] then return nil, "the module hasn't said" end
+  if (name == "gps" and not v and not gr.set.galileo) or (name == "galileo" and not v and not gr.set.gps) then
+    return nil, "needs gps or galileo"
+  end
+  gr.set[name] = GPS_FLAGS[name] and v or math.tointeger(v)
+  return true
+end
+function gps.settings()
+  if gr.state == "off" then return nil, "not started" end
+  if gps_running() and gps_age() > 1500 and not gr.set.fix_mode then
+    for k, v in pairs(GPS_OWN) do gr.set[k] = v end
+  end
+  local t = {}
+  for k, v in pairs(gr.set) do t[k] = v end
+  return t
+end
+function gps.restart(kind)
+  if kind ~= "hot" and kind ~= "warm" and kind ~= "cold" then
+    fail(2, ("bad argument #1 to 'restart' (invalid option '%s')"):format(tostring(kind)))
+  end
+  if gr.state == "off" then return nil, "not started" end
+  if not gps_running() then return nil, "no gps module yet" end
+  gr.t0, gr.fix_at = now_ms, kind == "hot" and 1000 or 6000
+  return true
+end
+function gps.fix()
+  if not gps_running() or gps_age() < 2500 then return nil end
+  local f = { seq = now_ms * gr.set.rate // 1000, valid = gps_age() > gr.fix_at, held = false, quality = 0, mode = "N", dims = 1, used = 0,
+    age_ms = now_ms % (1000 // gr.set.rate) }
+  if gps_age() > 3000 then f.time, f.date = "12:34:56", "2023-11-14" end
+  if f.valid and math.random() < 0.02 then f.valid, f.held = false, true end
+  if f.valid then
+    f.quality, f.mode, f.dims, f.used = 1, "A", 3, 9
+    f.lat_e7, f.lon_e7 = math.random(-300, 300), -300000000 + math.random(-300, 300)
+    f.alt, f.geoid, f.speed = 12.5, -8.1, math.random() * 2
+    if math.random() < 0.7 then f.course = math.random() * 360 end
+    f.pdop, f.hdop, f.vdop = 1.6, 0.8, 1.4
+    if gr.set.gst > 0 then f.rms, f.err_lat, f.err_lon, f.err_alt = 4.2, 1.8, 1.5, 3.9 end
+  end
+  return f
+end
+function gps.sats()
+  local t = {}
+  if not gps_running() or gps_age() < 2500 or gr.set.gsv == 0 then return t end
+  local function add(sys, id)
+    local cn0 = math.random(0, 48)
+    local v = { sys = sys, id = id, cn0 = cn0 < 12 and 0 or cn0, used = cn0 > 25 }
+    if math.random() < 0.9 then v.elev, v.az = math.random(0, 90), math.random(0, 359) end
+    t[#t + 1] = v
+  end
+  if gr.set.gps then for k = 1, 11 do add("GPS", k * 2) end end
+  if gr.set.galileo then for k = 1, 9 do add("Galileo", k * 3) end end
+  if gr.set.waas then add("WAAS", 131); add("WAAS", 133) end
+  return t
+end
+function gps.line()
+  if not gps_running() or math.random() > 0.3 then return nil end
+  local x = math.random()
+  if x < 0.05 then return "$PCAS06,0*1B", "sent" end
+  if x < 0.08 then return "$GNGGA,1234\"%s", "damaged" end
+  return "$GPGSV,3,1,11,02,44,188,47,04,21,042,39,06,49,329,44,08,10,120,,1*6A", "ok"
+end
+function gps.status()
+  if gr.state == "off" then
+    return { state = "off", busy = false, held = false, baud = 115200, bytes = 0, lines = 0, damaged = 0, blocked = 0,
+      refused = 0, unanswered = 0, since_ms = 0 }
+  end
+  local run = gps_running()
+  if run and math.random() < 0.001 then gr.blocked = gr.blocked + 1 end
+  return { state = run and "running" or (gps_age() > 11000 and "silent" or "searching"), busy = gps_age() < 1500, held = false,
+    baud = 115200, bytes = gps_age() // 2, lines = gps_age() // 100, damaged = 0, blocked = gr.blocked, refused = 0,
+    unanswered = 0, first_fix_ms = run and gps_age() > gr.fix_at and gr.fix_at or nil, since_ms = gps_age() }
+end
+function gps.info()
+  if gr.state == "off" then return nil, "not started" end
+  if gps_age() < 2000 then return { software = "", hardware = "", chip = "", systems = "", signals = "", antenna = "" } end
+  return { software = "URANUS6,V6.1.0.0", hardware = "AT6668,0000000000000", chip = "AT6668-6X", systems = "GE",
+    signals = "00000081,GPS,GAL", antenna = "OK" }
+end
+
 -- Wi-Fi radio settings (ADR 0034): argument checks and made-up readings. The
 -- simulated radio is on and connected when the app declares a network.
 local wifi = {}
@@ -549,7 +664,7 @@ local fake_os = { clock = function() return now_ms / 1000 end, time = function()
 -- sandbox ---------------------------------------------------------------------
 local env = setmetatable({
   screen = screen, keys = keys, sound = sound, led = led, net = net, storage = storage, sys = sys, os = fake_os,
-  backlight = backlight, lcd = lcd, cpu = cpu, wifi = wifi, imu = imu, lora = lora,
+  backlight = backlight, lcd = lcd, cpu = cpu, wifi = wifi, imu = imu, lora = lora, gps = gps,
   print = function() end,
 }, { __index = _G })
 env._G = env

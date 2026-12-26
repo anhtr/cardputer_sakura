@@ -19,6 +19,7 @@
 #include "clock_sync.h"
 #include "events.h"
 #include "file_sync.h"
+#include "gps_lab.h"
 #include "home_logic.h"
 #include "low_battery.h"
 #include "memreport.h"
@@ -840,6 +841,7 @@ void app_setup() {
     net_policy::begin();
     battery::begin();
     file_sync::begin();
+    gps_lab::limitAtStart();  // in the background: the GPS on a plugged-in LoRa cap (ADR 0039)
     scan();
     draw();
 }
@@ -852,6 +854,7 @@ void app_redraw() {
 }
 
 void app_loop() {
+    gps_lab::tick();
     if (battery::state().version != s_battVersion || millis() - s_battDrawn >= kBattDrawMs) {
         drawBattery();
     }
