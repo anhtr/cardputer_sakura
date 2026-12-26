@@ -2,6 +2,7 @@
 
 #include <M5Cardputer.h>
 #include <SD.h>
+#include <esp_heap_caps.h>
 
 #include "../app/sys_input.h"
 #include "../system/boot_guard.h"
@@ -27,6 +28,7 @@ constexpr uint32_t kFrameMs    = 33;          // on_frame at about 30 fps
 
 size_t s_used          = 0;
 size_t s_limit         = 0;
+memory_policy::FreeFloor s_floor;
 uint32_t s_callStart   = 0;
 bool s_exit            = false;
 memory_policy::Network s_network = memory_policy::Network::None;
@@ -40,6 +42,10 @@ void *allocator(void *, void *ptr, size_t osize, size_t nsize) {
         return nullptr;
     }
     if (nsize > osize && s_used - osize + nsize > s_limit) return nullptr;  // -> "not enough memory"
+    // The same when the device itself runs low. Lua first collects its garbage
+    // and asks again, so an app only sees an error if it really needs more.
+    if (nsize > osize && !s_floor.allows(nsize - osize, [] { return heap_caps_get_free_size(MALLOC_CAP_DEFAULT); }))
+        return nullptr;
     void *p = realloc(ptr, nsize);
     if (p) s_used = s_used - osize + nsize;
     return p;
@@ -208,6 +214,7 @@ void run(const String &folder, memory_policy::Network network) {
     s_dir    = String(storage::kAppsDir) + "/" + folder;
     s_used   = 0;
     s_exit   = false;
+    s_floor.reset();
     size_t free = ESP.getFreeHeap();
     s_limit     = memory_policy::appLimit(free, network);
     if (s_limit == 0) {
