@@ -5,8 +5,8 @@
 //
 // Nothing else uses these pins, and nothing of the SD card's or the LoRa
 // radio's bus is touched. The receiver has its own antenna inside the cap. It
-// runs whenever the cap has power; this firmware only listens to it, and
-// talks to it, between start() and stop().
+// runs whenever the cap has power; this firmware talks to it for a few seconds
+// at startup (limitAtStart()), and between start() and stop().
 //
 // Kept inside the US rules (gps_logic::allowed): of the systems the receiver
 // knows, only GPS, Galileo and WAAS are switched on, no app can send it a
@@ -21,6 +21,13 @@
 #include "gps_logic.h"
 
 namespace gps_lab {
+
+// Tells a plugged-in receiver, once, to use only the allowed systems, and checks
+// that it does: app_setup() calls this, tick() does the work in the background and
+// closes the line again. Listens first: with nothing on G15 that talks like a
+// receiver, G13 is never driven, and it ends after 13 s. The event log gets
+// a `gps_limit` row when there was a receiver.
+void limitAtStart();
 
 // Opens the serial line and starts looking for the receiver, which takes up to a
 // second or so (tick() does it). False with `err` if there is no memory for it.

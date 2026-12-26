@@ -355,7 +355,7 @@ a window, and expect nothing deep indoors.
 
 **Only GPS, Galileo and WAAS satellites are used**, because the US asks for a
 license to receive any other country's (ADR 0039). The firmware switches GLONASS,
-BeiDou and QZSS off, an app can't send the receiver commands of its own, and a
+BeiDou and QZSS off at every startup and whenever an app uses the receiver, an app can't send the receiver commands of its own, and a
 position made with other satellites anyway is held back.
 
 **A position is private.** Whatever an app writes with `storage.*` is uploaded

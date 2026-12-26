@@ -40,12 +40,14 @@ the radio, and nothing has to happen at startup. No power switch, reset or
     ([FCC 18-158](https://docs.fcc.gov/public/attachments/FCC-18-158A1.pdf), read
     from a copy because the FCC's site didn't answer;
     [Commerce Department's summary](https://space.commerce.gov/fcc-allows-u-s-use-of-galileo-navigation-signals/)).
-  - In 2025 the FCC wrote that Galileo "is the only non-U.S. GNSS constellation
-    that has sought and received Commission approval", and noted "that the receipt
-    of unauthorized GNSS signals is in violation of Commission rules", naming
-    GLONASS and BeiDou
+  - In 2025 the FCC wrote that a foreign system needs its approval before someone
+    in the US may operate equipment that uses it, and that Galileo "is the only
+    non-U.S. GNSS constellation that has sought and received Commission approval"
     ([FCC 25-20](https://docs.fcc.gov/public/attachments/FCC-25-20A1_Rcd.pdf),
-    paragraphs 21 and 50, note 107).
+    paragraph 21). Paragraph 50 calls the GLONASS and BeiDou signals
+    "unauthorized", but only asks for comment on whether receiving them breaks
+    the law. That it violates the FCC's rules is how note 107 sums up a letter of
+    the FCC's chairwoman (May 14, 2024), not a finding of that document.
   - Its 2026 rewrite of the satellite rules left that requirement alone
     ([91 FR, October 26, 2026](https://www.govinfo.gov/content/pkg/FR-2026-10-26/pdf/2026-21818.pdf),
     paragraph 28).
@@ -65,8 +67,8 @@ the radio, and nothing has to happen at startup. No power switch, reset or
   They bind exporters, not someone using one here. The module's datasheet states no
   such limit; whether its maker built one in could not be verified.
 
-The module is sold with all six systems on, so out of the box it does what the
-FCC says it may not.
+The module is sold with all six systems on, so out of the box it receives systems
+the FCC hasn't approved.
 
 ## Decision
 
@@ -77,8 +79,15 @@ FCC says it may not.
   example) has neither the limits nor the binary settings.
 - **The firmware uses only GPS, Galileo and WAAS** (`gps_logic::allowed()`):
   - The first two things it sends the receiver are which WAAS satellites and which
-    systems to receive, at every start and after every restart. They are made in one place and can't
-    name another system. WAAS is limited to its own satellites, and off by default.
+    systems to receive, at every start and after every restart. They are made in
+    one place and can't name another system. WAAS is limited to its own satellites, and off by default.
+  - It does so **at every startup** too, whether or not an app uses the receiver:
+    `app_setup()` calls `gps_lab::limitAtStart()`, which works in the background
+    from the home screen's loop. It listens first, sends only those two commands,
+    checks for 5 s that the other systems are gone, and closes the line. Without a
+    receiver nothing is ever sent: G13 is left alone, and it stops listening
+    after 13 s. If an app takes the receiver over or leaves before it was told, it
+    starts again. The event log gets a `gps_limit` row: `on`, or what went wrong.
   - An app can change settings but not send commands, so none can get around it.
   - It checks: every message says which system it is about. Messages about other
     systems are dropped and counted, a position made with one of their satellites
@@ -88,7 +97,8 @@ FCC says it may not.
 - **Undo on exit.** `api::cleanup()` calls `gps_lab::restore()`: 1 fix a second,
   the usual messages, the receiver's own limits as they were read before the first
   change. The other systems are left off.
-- **Everything runs from the app's loop**: no task, no interrupt handler of ours,
+- **Everything runs from the home screen's or the app's loop**: no task, no interrupt
+  handler of ours,
   about 7 KB of memory while an app uses it, none otherwise. The receiver
   is looked for at other speeds in case another firmware changed its speed, and
   moved back to 115200.
@@ -105,10 +115,13 @@ FCC says it may not.
 - Fewer satellites than the module could use: about 15 to 20 above the horizon
   instead of 40 (an estimate). GPS and Galileo alone are enough for a fix under open
   sky.
-- **From power-on until an app first uses it, the receiver runs as its maker set
-  it**, with all systems on and nobody listening. The firmware can't stop that
-  without talking to it at every boot, which would put a signal on G13 for any
-  other accessory.
+- **What the firmware can't cover:** the receiver gets power before Sakura runs.
+  From power-on, through the launcher (and for as long as its menu stays open),
+  until about a second after Sakura's home screen appears, it runs as its maker set
+  it, with all systems on and nobody listening. The same goes for a receiver that is
+  restarted by a loose contact while no app uses it.
+- The startup check costs a serial port and about 5 KB of memory, for 6 s with a
+  receiver and 13 s without. No waiting: the home screen comes up as before.
 - The receiver draws up to 42 mA at 3.3 V (datasheet) whenever the cap is plugged
   in, with or without this app.
 - Another country needs its own list here.
@@ -124,8 +137,13 @@ FCC says it may not.
   but not what the owner asked for.
 - **The limit in the app** (as ADR 0032): any other app could turn the others on.
 - **GPS alone**: the strictest, but Galileo is allowed and doubles the satellites.
-- **Saving the limit in the receiver** (`$PCAS00`): it would hold from power-on,
-  but writes to the module's memory, and other firmwares would find it changed.
-- **Telling it at every boot**: see above. Easy to add if the owner wants it.
+- **Saving the limit in the receiver** (`$PCAS00`): the only way to cover the time
+  before Sakura runs. But it writes to the module's memory for good, other
+  firmwares would find it changed, and it can't be tried without the device. The
+  owner can still ask for it.
+- **Telling it from the launcher**: earlier, but the launcher is the recovery path,
+  and a bug there needs USB to fix.
+- **Only when an app uses it**: leaves the receiver on all systems for as long as no
+  app does.
 - **A free command line for the receiver**: the rawest tuning there is, but it could
   switch on the other systems or start a firmware upgrade.

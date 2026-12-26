@@ -19,7 +19,8 @@ namespace {
 constexpr gpio_num_t kTx = GPIO_NUM_13, kRx = GPIO_NUM_15;
 constexpr uart_port_t kPort = UART_NUM_1;
 // About 0.35 s at full speed: an SD card write can hold up the loop.
-constexpr int kRxBuffer = 4096;
+constexpr int kRxBuffer      = 4096;
+constexpr int kGuardRxBuffer = 2048;  // limitAtStart() has nothing else to wait for
 
 // The module's own speed first; the others only if something else (another
 // firmware) changed it.
@@ -35,6 +36,8 @@ constexpr uint32_t kRebootMs   = 3000;  // the longest wait for a restarted rece
 constexpr uint32_t kQuietMs    = 2500;  // no positions until the limits are in
 constexpr uint32_t kSilentMs   = 5000;  // then it is looked for again
 constexpr uint32_t kRepeatMs   = 5000;  // the limit again, while other systems show up
+constexpr uint32_t kProofMs    = 3000;  // limitAtStart(): this long with no other system heard
+constexpr uint32_t kGuardMs    = 30000; // and it gives up after this
 
 // What is still to be told or asked, in this order: the limits come first.
 enum Step {
@@ -53,6 +56,7 @@ enum class State { Search, Run };
 // All of it only exists while an app uses the receiver.
 struct Gps {
     State state = State::Search;
+    bool guard  = false;      // limitAtStart()'s, not an app's
     int baudAt  = 0;
     bool silent = false;      // every speed was tried once
     uint32_t dwellUntil = 0;
@@ -67,14 +71,18 @@ struct Gps {
     uint32_t bytes = 0, lines = 0, badLines = 0, refused = 0, unanswered = 0;
     uint32_t lastLineMs = 0, lastByteMs = 0, repeatAt = 0;
     bool reboot = false;      // restarted, and not heard from since
-    uint32_t begunMs = 0, firstFixMs = 0;
+    uint32_t begunMs = 0, firstFixMs = 0, toldMs = 0;
     Line ring[kLines];
     int head = 0, count = 0;
 };
 Gps *s = nullptr;
+bool s_owed = false;  // limitAtStart() or an app was cut short before the receiver was told its limits
 settle_log::SettleLog s_log;
 const Fix kNoFix;
 const Model kNoModel{};
+
+// The receiver as apps see it: nothing while only limitAtStart() has it.
+Gps *app() { return s && !s->guard ? s : nullptr; }
 
 bool after(uint32_t now, uint32_t t) { return (int32_t)(now - t) >= 0; }
 
@@ -139,6 +147,7 @@ void run(Step step, uint32_t now) {
         default: return;
     }
     sendNmea(b);
+    if (step == kStepSystems) s_owed = false;
 }
 
 void steps(uint32_t now) {
@@ -213,7 +222,9 @@ void tryBaud(int at, uint32_t now) {
     s->todo       = 0;
     s->waiting    = -1;
     setBaud(kBauds[at]);
-    sendNmea("PCAS06,0");  // for one that was told to send nothing
+    // For one that was told to send nothing. At the start G13 is left alone until
+    // a receiver was heard: something else may be plugged in there.
+    if (!s->guard) sendNmea("PCAS06,0");
 }
 
 // Everything the receiver has to know, from the start or after a restart.
@@ -221,19 +232,21 @@ void setUp(uint32_t now) {
     s->state    = State::Run;
     s->silent   = false;
     s->reboot   = false;
-    s->todo |= kSetUp | kAskAll;
+    s->todo |= s->guard ? flag(kStepWaas) | flag(kStepSystems) : kSetUp | kAskAll;
     if (s->modeChanged) s->todo |= flag(kStepSetMode);
     if (s->limitChanged) s->todo |= flag(kStepSetLimit);
     s->waiting    = -1;
     s->tries      = 0;
     s->nextStep   = now;
+    s->toldMs     = now;
     s->repeatAt   = now + kQuietMs;
     s->lastLineMs = now;
     s->model.restart(now, kQuietMs);
 }
 
 void found(uint32_t now) {
-    if (kBauds[s->baudAt] == kBaud) {
+    if (s->guard) uart_set_pin(kPort, kTx, kRx, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
+    if (s->guard || kBauds[s->baudAt] == kBaud) {  // its speed stays as it is at the start
         setUp(now);
         return;
     }
@@ -288,16 +301,26 @@ void receive(uint32_t now) {
 }
 
 void describeNow(char *d, size_t n) {
-    if (!s) snprintf(d, n, "off");
+    if (!app()) snprintf(d, n, "off");
     else describe(d, n, s->set);
 }
 
 }  // namespace
 
-bool started() { return s != nullptr; }
+bool started() { return app() != nullptr; }
 
-bool start(const char *&err) {
-    stop();
+static void close() {
+    bool talked = !s->guard || s->state == State::Run;
+    uart_wait_tx_done(kPort, pdMS_TO_TICKS(100));
+    uart_driver_delete(kPort);
+    if (talked) gpio_reset_pin(kTx);  // an input with a pull-up, so the receiver's RX rests high
+    gpio_reset_pin(kRx);
+    if (!talked) gpio_pullup_dis(kRx);  // no receiver: as it was
+    delete s;
+    s = nullptr;
+}
+
+static bool open(bool guard, const char *&err) {
     s = new (std::nothrow) Gps();
     if (!s) {
         err = "not enough memory";
@@ -310,14 +333,15 @@ bool start(const char *&err) {
     cfg.stop_bits     = UART_STOP_BITS_1;
     cfg.flow_ctrl     = UART_HW_FLOWCTRL_DISABLE;
     cfg.source_clk    = UART_SCLK_XTAL;  // the same at any CPU clock (ADR 0033)
-    if (uart_driver_install(kPort, kRxBuffer, 0, 0, nullptr, 0) != ESP_OK) {
+    s->guard = guard;
+    if (uart_driver_install(kPort, guard ? kGuardRxBuffer : kRxBuffer, 0, 0, nullptr, 0) != ESP_OK) {
         delete s;
         s   = nullptr;
         err = "not enough memory";
         return false;
     }
     if (uart_param_config(kPort, &cfg) != ESP_OK ||
-        uart_set_pin(kPort, kTx, kRx, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE) != ESP_OK) {
+        uart_set_pin(kPort, guard ? UART_PIN_NO_CHANGE : kTx, kRx, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE) != ESP_OK) {
         uart_driver_delete(kPort);
         delete s;
         s   = nullptr;
@@ -328,9 +352,39 @@ bool start(const char *&err) {
     uint32_t now = millis();
     s->begunMs   = now;
     tryBaud(0, now);
-    s_log.baseline("off");
-    s_log.changed(now);
     return true;
+}
+
+bool start(const char *&err) {
+    stop();
+    if (!open(false, err)) return false;
+    s_log.baseline("off");
+    s_log.changed(millis());
+    return true;
+}
+
+void limitAtStart() {
+    const char *err = "";
+    s_owed = false;
+    if (!s && !open(true, err)) events::log("gps_limit", err);
+}
+
+// limitAtStart()'s work, after the receiver was served.
+static void guardTick(uint32_t now) {
+    const char *result = nullptr;
+    if (s->state == State::Search) {
+        if (!s->silent || !after(now, s->dwellUntil)) return;
+        close();  // every speed was tried, and the usual one again: no receiver
+        return;
+    }
+    bool heard = s->lines > 3 && now - s->lastLineMs < kProofMs;
+    if (!s->todo && now - s->toldMs >= kQuietMs + kProofMs && heard && !s->model.foreign(now, kProofMs)) result = "on";
+    else if (now - s->begunMs >= kGuardMs) result = heard ? "other systems still on" : "no answer";
+    if (!result) return;
+    char d[settle_log::kTextMax];
+    snprintf(d, sizeof(d), "%s, %d baud", result, kBauds[s->baudAt]);
+    events::log("gps_limit", d);
+    close();
 }
 
 // Waits for the answer to a binary message, at the exit.
@@ -346,6 +400,8 @@ static void sendAndWait(Step step) {
 
 void stop() {
     if (!s) return;
+    s_owed = s_owed || s->state == State::Search;
+    if (s->guard) return close();
     // In the middle of a restart it can't be told anything: until it speaks again.
     for (uint32_t t0 = millis(); s->reboot && millis() - t0 < 1500;) {
         receive(millis());
@@ -369,18 +425,13 @@ void stop() {
             memcpy(s->nav.limit, s->was.limit, sizeof(s->nav.limit));
             sendAndWait(kStepSetLimit);
         }
-        uart_wait_tx_done(kPort, pdMS_TO_TICKS(100));
     }
-    uart_driver_delete(kPort);
-    gpio_reset_pin(kTx);  // inputs with a pull-up, so the receiver's RX rests high
-    gpio_reset_pin(kRx);
-    delete s;
-    s = nullptr;
+    close();
     s_log.changed(millis());
 }
 
 bool set(Key k, int v, const char *&err) {
-    if (!s) err = "not started";
+    if (!app()) err = "not started";
     else if (s->state != State::Run) err = "no gps module yet";
     else if (isNav(k)) {
         if (!s->nav.has(k)) {
@@ -422,7 +473,7 @@ bool set(Key k, int v, const char *&err) {
 }
 
 bool get(Key k, int &v) {
-    if (!s) return false;
+    if (!app()) return false;
     if (isNav(k)) {
         if (!s->nav.has(k)) return false;
         v = s->nav.get(k);
@@ -435,8 +486,8 @@ bool get(Key k, int &v) {
 }
 
 bool restart(int kind, const char *&err) {
-    if (!s || s->state != State::Run) {
-        err = s ? "no gps module yet" : "not started";
+    if (!app() || s->state != State::Run) {
+        err = app() ? "no gps module yet" : "not started";
         return false;
     }
     char b[16];
@@ -451,12 +502,12 @@ bool restart(int kind, const char *&err) {
     return true;
 }
 
-const Fix &fix() { return s ? s->model.fix : kNoFix; }
-const Model &model() { return s ? s->model : kNoModel; }
-int satellites(Sat *out, bool *used) { return s ? s->model.satellites(out, used, millis()) : 0; }
+const Fix &fix() { return app() ? s->model.fix : kNoFix; }
+const Model &model() { return app() ? s->model : kNoModel; }
+int satellites(Sat *out, bool *used) { return app() ? s->model.satellites(out, used, millis()) : 0; }
 
 const Line *takeLine() {
-    if (!s || !s->count) return nullptr;
+    if (!app() || !s->count) return nullptr;
     const Line *l = &s->ring[s->head];
     s->head       = (s->head + 1) % kLines;
     s->count--;
@@ -467,7 +518,7 @@ Status status() {
     Status r = {};
     r.state    = "off";
     r.fixAgeMs = UINT32_MAX;
-    if (!s) return r;
+    if (!app()) return r;
     uint32_t now = millis();
     r.state      = s->state == State::Run ? "running" : s->silent ? "silent" : "searching";
     r.busy       = s->state == State::Run && (s->reboot || (s->todo & ~kAskAll) || s->waiting >= 0);
@@ -486,7 +537,8 @@ Status status() {
 }
 
 void restore() {
-    stop();
+    if (app()) stop();
+    if (s_owed) limitAtStart();
     char d[settle_log::kTextMax];
     describeNow(d, sizeof(d));
     if (s_log.flush(d)) events::log("gps", d);
@@ -497,7 +549,7 @@ void tick() {
     if (s) {
         receive(now);
         if (s->state == State::Search) {
-            if (after(now, s->dwellUntil)) {
+            if (after(now, s->dwellUntil) && !(s->guard && s->silent)) {
                 if (s->baudAt == kBaudCount - 1) s->silent = true;
                 tryBaud((s->baudAt + 1) % kBaudCount, now);
             }
@@ -507,13 +559,14 @@ void tick() {
             // Still other systems, though told: again.
             if (after(now, s->repeatAt) && s->model.foreign(now, 1500)) {
                 s->repeatAt = now + kRepeatMs;
-                s->todo |= flag(kStepWaas) | flag(kStepSystems) | flag(kStepVersion);
+                s->todo |= flag(kStepWaas) | flag(kStepSystems) | (s->guard ? 0 : flag(kStepVersion));
             }
-            if (!s->reboot && after(now, s->lastLineMs + kSilentMs)) {  // unplugged, or its speed changed
+            if (!s->guard && !s->reboot && after(now, s->lastLineMs + kSilentMs)) {  // unplugged, or its speed changed
                 s->model.restart(now, 0);
                 tryBaud(0, now);
             }
         }
+        if (s->guard) guardTick(now);
     }
     if (!s_log.pending()) return;
     char d[settle_log::kTextMax];
