@@ -99,6 +99,7 @@ local pkts = {}             -- newest first: { n, t, len, rssi, snr, signal, fe,
 local pktN, sentN = 0, 0
 local scan, hold, scanAt, sweeps, mark = {}, {}, 0, 0, 27
 local binMax = nil          -- the strongest reading of the step being scanned
+local stepUs = nil          -- how long a scan step takes, measured
 local regs, regsAt = {}, 0
 local mvRing, mvAt = {}, 1
 local mvHist, histAt = {}, 0
@@ -130,7 +131,7 @@ local function settingChanged()
   mvRing, mvAt = {}, 1
   mvHist, histAt = {}, changedAt + 5000
   ring, ringAt, ringN, floorDbm, peakDbm = {}, 0, 0, nil, nil
-  scan, hold, scanAt, sweeps, binMax = {}, {}, 0, 0, nil
+  scan, hold, scanAt, sweeps, binMax, stepUs = {}, {}, 0, 0, nil, nil
 end
 
 local function push(name, value)
@@ -479,16 +480,19 @@ local function readSignal()
 end
 
 -- Listens at steps no wider than the bandwidth, so nothing between two bars is
--- missed; a bar is the strongest of its steps. About 30 ms a frame.
+-- missed; a bar is the strongest of its steps. About 30 ms a frame: the radio
+-- needs a few ms at each step before it can measure, so the time is measured.
 local function sweepSome()
   local per = math.max(1, math.ceil(SCAN_STEP * 1000 / BWS[s.bw]))
   local sub = SCAN_STEP / per
-  local n = math.max(1, math.min(32, 30000 // (DWELLS[s.dwell] + 150), SCAN_N * per - scanAt))
+  local n = math.max(1, math.min(32, 30000 // (stepUs or DWELLS[s.dwell] + 4000), SCAN_N * per - scanAt))
+  local t0 = sys.millis()
   local r, err = lora.sweep(SCAN_LO - SCAN_STEP / 2 + sub * (scanAt + 0.5), sub, n, DWELLS[s.dwell])
   if not r then
     if err ~= "sending" then say("scan: " .. tostring(err), C.red) end
     return
   end
+  stepUs = math.max(DWELLS[s.dwell] + 150, (sys.millis() - t0) * 1000 // n)
   for i, v in ipairs(r) do
     local at = scanAt + i - 1
     if at % per == 0 or not binMax or v > binMax then binMax = v end

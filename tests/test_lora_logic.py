@@ -19,6 +19,7 @@ CXX = shutil.which("c++") or shutil.which("g++") or shutil.which("clang++")
 #   set <key> <value>            changes the settings the next lines use
 #   reset                        the default settings again
 #   air <bytes>                  ms, 3 decimals
+#   settle                       the longest wait for a reading, in us
 #   ldro                         1 or 0: low data rate optimization on
 #   tx                           why it may not transmit, or "ok"
 #   cal <mhz> <mhz>              1 or 0: one image calibration covers both
@@ -47,6 +48,8 @@ int main() {
             s = Settings();
         } else if (!strcmp(cmd, "air")) {
             int n; scanf("%d", &n); printf("%.3f\n", airMs(s, n));
+        } else if (!strcmp(cmd, "settle")) {
+            printf("%u\n", (unsigned)settleMaxUs(s.bw));
         } else if (!strcmp(cmd, "ldro")) {
             printf("%d\n", ldroOn(s));
         } else if (!strcmp(cmd, "tx")) {
@@ -109,6 +112,12 @@ class LoraLogic(unittest.TestCase):
         self.assertEqual(self.ask(*self.settings(sf=5, bw=500), "air 10"), ["%.3f" % ((8 + 6.25 + 8 + 25) * 0.064)])
         # No CRC takes 16 bits off; one byte at SF12 has nothing left to code.
         self.assertEqual(self.ask(*self.settings(sf=12, crc=0), "air 1"), ["%.3f" % (20.25 * 32.768)])
+
+    def test_scan_waits_longer_at_narrow_bandwidths(self):
+        q = []
+        for bw in (7.8, 62.5, 125, 500):
+            q += self.settings(bw=bw) + ["settle"]
+        self.assertEqual(self.ask(*q), ["20000", "16000", "8000", "3000"])
 
     def test_low_data_rate(self):
         q = []
