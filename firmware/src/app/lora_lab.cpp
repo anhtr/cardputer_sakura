@@ -100,12 +100,19 @@ public:
         return st;
     }
 
-    // One step of a sweep: the oscillator stays on between steps, so each
-    // takes little more than the dwell.
-    int16_t listenAt(float mhz, uint32_t dwellUs, float &dbm) {
+    // One step of a sweep: the oscillator stays on between steps. The dwell
+    // counts from the chip's first real reading: until it has one it answers
+    // 0xFF (-127.5 dBm), however strong the signal is.
+    int16_t listenAt(float mhz, uint32_t dwellUs, uint32_t settleUs, float &dbm) {
         int16_t st = SX126x::standby(RADIOLIB_SX126X_STANDBY_XOSC, false);
         if (st == RADIOLIB_ERR_NONE) st = setFrequencyRaw(mhz);
         if (st == RADIOLIB_ERR_NONE) st = setRx(RADIOLIB_SX126X_RX_TIMEOUT_INF);
+        if (st != RADIOLIB_ERR_NONE) return st;
+        uint32_t t0 = ::micros();
+        do {
+            delayMicroseconds(100);
+            st = readRssi(dbm);
+        } while (st == RADIOLIB_ERR_NONE && dbm <= -127.5f && ::micros() - t0 < settleUs);
         if (st != RADIOLIB_ERR_NONE) return st;
         delayMicroseconds(dwellUs);
         return readRssi(dbm);
@@ -479,8 +486,10 @@ bool sweep(float mhz, float step, int n, uint32_t dwellUs, float *dbm, const cha
     s_mode     = Mode::Standby;
     Radio &r   = radio();
     int16_t st = r.standby();
+    uint32_t settle = lora_logic::settleMaxUs(s_set.bw);
     if (st == RADIOLIB_ERR_NONE) st = tuneTo(mhz);
-    for (int i = 0; i < n && st == RADIOLIB_ERR_NONE; i++) st = r.listenAt(mhz + step * i, dwellUs, dbm[i]);
+    for (int i = 0; i < n && st == RADIOLIB_ERR_NONE; i++)
+        st = r.listenAt(mhz + step * i, dwellUs, settle, dbm[i]);
     int16_t st2 = r.standby();
     if (st2 == RADIOLIB_ERR_NONE) st2 = tuneTo(s_set.freq);
     r.clearIrqFlags(RADIOLIB_SX126X_IRQ_ALL);
