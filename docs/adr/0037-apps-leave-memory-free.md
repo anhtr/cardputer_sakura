@@ -30,6 +30,9 @@ which aborts when it fails. Screen Lab, IMU Lab and others had come as low
   stay free** (`kKeepFree`). Lua answers a refusal by collecting all garbage
   and asking again. Only if that isn't enough does the app stop with "not
   enough memory", on the error screen.
+- **Everything Lua does for an app runs protected**, building key events and
+  setting up the libraries included. A Lua allocation that fails outside
+  `pcall` resets the device, and refusals are now more likely.
 - The free heap is measured once per KB of growth, not at every allocation.
 - The number and the logic are in `memory_policy.h` (tested on the host). The
   protected `lua_host.cpp` only calls it, with the owner's yes.

@@ -95,26 +95,6 @@ bool pcallTop(lua_State *L, int nargs, String &err) {
     return true;
 }
 
-bool hasGlobalFunction(lua_State *L, const char *name) {
-    bool yes = lua_getglobal(L, name) == LUA_TFUNCTION;
-    lua_pop(L, 1);
-    return yes;
-}
-
-// Calls a global function if it exists. Returns false only on error.
-bool callGlobal(lua_State *L, const char *name, String &err, int arg = -1) {
-    if (lua_getglobal(L, name) != LUA_TFUNCTION) {
-        lua_pop(L, 1);
-        return true;
-    }
-    int nargs = 0;
-    if (arg >= 0) {
-        lua_pushinteger(L, arg);
-        nargs = 1;
-    }
-    return pcallTop(L, nargs, err);
-}
-
 void pushKeyEvent(lua_State *L, const Keyboard_Class::KeysState &ks, char ch) {
     lua_createtable(L, 0, 16);
     if (ch) {
@@ -142,6 +122,47 @@ void pushKeyEvent(lua_State *L, const Keyboard_Class::KeysState &ks, char ch) {
     flag("opt", ks.opt);
 }
 
+// One call into the app: the global function `name` with nothing, a number or
+// a key event.
+struct Call {
+    const char *name;
+    int arg;                                // -1: none
+    const Keyboard_Class::KeysState *keys;  // null: no key event
+    char ch;
+};
+
+int runCall(lua_State *L) {
+    const Call &c = *(const Call *)lua_touserdata(L, 1);
+    if (lua_getglobal(L, c.name) != LUA_TFUNCTION) return 0;
+    int nargs = 0;
+    if (c.keys) {
+        pushKeyEvent(L, *c.keys, c.ch);
+        nargs = 1;
+    } else if (c.arg >= 0) {
+        lua_pushinteger(L, c.arg);
+        nargs = 1;
+    }
+    lua_call(L, nargs, 0);
+    return 0;
+}
+
+// Makes the call if the app has that function. Returns false only on error.
+// Building the arguments is protected too: with no memory left, a Lua
+// allocation outside pcall resets the device.
+bool callApp(lua_State *L, Call c, String &err) {
+    lua_pushcfunction(L, runCall);
+    lua_pushlightuserdata(L, &c);
+    return pcallTop(L, 1, err);
+}
+
+bool callGlobal(lua_State *L, const char *name, String &err, int arg = -1) {
+    return callApp(L, {name, arg, nullptr, 0}, err);
+}
+
+bool callKey(lua_State *L, const Keyboard_Class::KeysState &ks, char ch, String &err) {
+    return callApp(L, {"on_key", -1, &ks, ch}, err);
+}
+
 void openLibs(lua_State *L) {
     static const luaL_Reg libs[] = {
         {LUA_GNAME, luaopen_base},          {LUA_LOADLIBNAME, luaopen_package},
@@ -163,6 +184,12 @@ void openLibs(lua_State *L) {
     lua_pushstring(L, "");
     lua_setfield(L, -2, "cpath");
     lua_pop(L, 1);
+}
+
+int setUp(lua_State *L) {
+    openLibs(L);
+    api::registerAll(L);
+    return 0;
 }
 
 void showError(const String &err) {
@@ -228,23 +255,21 @@ void run(const String &folder, memory_policy::Network network) {
         return;
     }
     lua_sethook(L, hook, LUA_MASKCOUNT, 20000);
-    openLibs(L);
-    api::registerAll(L);
 
     M5Cardputer.Display.fillScreen(TFT_BLACK);
 
     String err;
+    lua_pushcfunction(L, setUp);
+    bool ok = pcallTop(L, 0, err);
     String path = s_dir + "/main.luac";
     if (!SD.exists(String(storage::kAppsRel) + "/" + folder + "/main.luac")) path = s_dir + "/main.lua";
-    bool ok = luaL_loadfilex(L, path.c_str(), "bt") == LUA_OK;
-    if (!ok) {
+    if (ok && luaL_loadfilex(L, path.c_str(), "bt") != LUA_OK) {
+        ok  = false;
         err = lua_tostring(L, -1);
         lua_pop(L, 1);
-    } else {
-        ok = pcallTop(L, 0, err) && callGlobal(L, "on_start", err);
     }
+    ok = ok && pcallTop(L, 0, err) && callGlobal(L, "on_start", err);
 
-    bool hasFrame   = hasGlobalFunction(L, "on_frame");
     uint32_t lastMs = millis();
     while (ok && !s_exit) {
         M5Cardputer.update();
@@ -255,25 +280,15 @@ void run(const String &folder, memory_policy::Network network) {
         if (sys_input::keysForApp() && kb.isChange() && kb.isPressed()) {
             Keyboard_Class::KeysState ks = kb.keysState();
             if (ks.esc) break;  // Fn+` always leaves the app
-            if (lua_getglobal(L, "on_key") == LUA_TFUNCTION) {
-                lua_pop(L, 1);
-                if (ks.word.empty()) {
-                    lua_getglobal(L, "on_key");
-                    pushKeyEvent(L, ks, 0);
-                    ok = pcallTop(L, 1, err);
-                } else {
-                    for (char c : ks.word) {
-                        lua_getglobal(L, "on_key");
-                        pushKeyEvent(L, ks, c);
-                        if (!(ok = pcallTop(L, 1, err))) break;
-                    }
-                }
+            if (ks.word.empty()) {
+                ok = callKey(L, ks, 0, err);
             } else {
-                lua_pop(L, 1);
+                for (char c : ks.word)
+                    if (!(ok = callKey(L, ks, c, err))) break;
             }
         }
         uint32_t now = millis();
-        if (ok && hasFrame && now - lastMs >= kFrameMs) {
+        if (ok && now - lastMs >= kFrameMs) {
             ok     = callGlobal(L, "on_frame", err, (int)(now - lastMs));
             lastMs = now;
         }
