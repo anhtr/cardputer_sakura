@@ -29,6 +29,7 @@ constexpr int kBauds[]     = {kBaud, 9600, 38400, 57600, 460800, 230400, 19200, 
 constexpr int kBaudCount   = sizeof(kBauds) / sizeof(kBauds[0]);
 constexpr uint32_t kDwellMs = 1400;  // longer than a fix interval of 1 s
 
+constexpr uint32_t kPauseMs    = 30;    // the end of one fix's sentences
 constexpr uint32_t kGapMs      = 60;    // between two commands
 constexpr uint32_t kAnswerMs   = 400;   // for a binary message
 constexpr uint32_t kRestartMs  = 500;   // what still comes after a restart command is from before
@@ -74,6 +75,7 @@ struct Gps {
     uint32_t begunMs = 0, firstFixMs = 0, toldMs = 0;
     Line ring[kLines];
     int head = 0, count = 0;
+    uint32_t verdicts = 0;    // of the model, as the lines have them
 };
 Gps *s = nullptr;
 bool s_owed = false;  // limitAtStart() or an app was cut short before the receiver was told its limits
@@ -85,6 +87,23 @@ const Model kNoModel{};
 Gps *app() { return s && !s->guard ? s : nullptr; }
 
 bool after(uint32_t now, uint32_t t) { return (int32_t)(now - t) >= 0; }
+
+// The lines kept as '?' wait for the verdict on their fix: shown, or gone.
+void judgeLines() {
+    if (s->verdicts == s->model.verdicts) return;
+    s->verdicts = s->model.verdicts;
+    int n = 0;
+    for (int i = 0; i < s->count; i++) {
+        Line &l = s->ring[(s->head + i) % kLines];
+        if (l.kind == '?') {
+            if (!s->model.released) continue;
+            l.kind = '<';
+        }
+        Line &to = s->ring[(s->head + n++) % kLines];
+        if (&to != &l) to = l;
+    }
+    s->count = n;
+}
 
 void keep(char kind, const char *text) {
     if (s->count == kLines) {
@@ -196,14 +215,14 @@ void frame(const Reader &r) {
         answered(kStepGetMode);
         if (s->todo & flag(kStepSetMode)) return;  // changed again meanwhile
         memcpy(s->nav.mode, p, sizeof(s->nav.mode));
-        if (!s->nav.hasMode) memcpy(s->was.mode, p, sizeof(s->was.mode));
-        s->nav.hasMode = true;
+        if (!s->was.hasMode) memcpy(s->was.mode, p, sizeof(s->was.mode));
+        s->nav.hasMode = s->was.hasMode = true;
     } else if (r.cls() == kClsCfg && r.id() == kIdNavLimit && r.length() == sizeof(s->nav.limit)) {
         answered(kStepGetLimit);
         if (s->todo & flag(kStepSetLimit)) return;
         memcpy(s->nav.limit, p, sizeof(s->nav.limit));
-        if (!s->nav.hasLimit) memcpy(s->was.limit, p, sizeof(s->was.limit));
-        s->nav.hasLimit = true;
+        if (!s->was.hasLimit) memcpy(s->was.limit, p, sizeof(s->was.limit));
+        s->nav.hasLimit = s->was.hasLimit = true;
     }
 }
 
@@ -261,7 +280,11 @@ void line(bool good, uint32_t now) {
     const char *t = s->reader.line();
     if (!good) {
         s->badLines++;
-        if (s->state == State::Run) keep('!', t);
+        s->model.damaged();
+        // What it says can't be trusted, so not whose satellites or position it is.
+        char d[40];
+        snprintf(d, sizeof(d), "%.6s... %d characters", t, (int)strlen(t));
+        if (s->state == State::Run) keep('!', d);
         return;
     }
     s->lines++;
@@ -274,7 +297,9 @@ void line(bool good, uint32_t now) {
         if (now - s->begunMs >= kRestartMs) setUp(now + 100);
         return;
     }
-    if (s->model.sentence(t, now) == Model::Ok) keep('<', t);
+    Model::Verdict v = s->model.sentence(t, now);
+    judgeLines();
+    if (v != Model::Blocked) keep(v == Model::Position ? '?' : '<', t);
     if (!s->firstFixMs && s->model.position) s->firstFixMs = max(now - s->begunMs, (uint32_t)1);
 }
 
@@ -297,7 +322,10 @@ void receive(uint32_t now) {
         }
     }
     // The receiver sends each fix's sentences in one go.
-    if (s->lastByteMs && now - s->lastByteMs >= 20) s->model.settle(now);
+    if (s->lastByteMs && now - s->lastByteMs >= kPauseMs) {
+        s->model.settle(now);
+        judgeLines();
+    }
 }
 
 void describeNow(char *d, size_t n) {
@@ -464,8 +492,11 @@ bool set(Key k, int v, const char *&err) {
         s->set = n;
         if (k == kKeyGps || k == kKeyGalileo || k == kKeyWaas) s->todo |= flag(kStepWaas) | flag(kStepSystems) | flag(kStepAskSignals);
         else if (k == kKeyRate) s->todo |= flag(kStepRate);
-        else if (k == kKeyMotion) s->todo |= flag(kStepMotion) | flag(kStepGetMode);
-        else s->todo |= flag(kStepSentences);
+        else if (k == kKeyMotion) {
+            s->todo |= flag(kStepMotion) | flag(kStepGetMode);
+            s->nav.mode[0] = (uint8_t)v;  // a fix_mode change still on its way carries it too
+        } else s->todo |= flag(kStepSentences);
+        if (!n.gst) s->model.dropErrors();
         s_log.changed(millis());
         return true;
     }
@@ -507,7 +538,7 @@ const Model &model() { return app() ? s->model : kNoModel; }
 int satellites(Sat *out, bool *used) { return app() ? s->model.satellites(out, used, millis()) : 0; }
 
 const Line *takeLine() {
-    if (!app() || !s->count) return nullptr;
+    if (!app() || !s->count || s->ring[s->head].kind == '?') return nullptr;
     const Line *l = &s->ring[s->head];
     s->head       = (s->head + 1) % kLines;
     s->count--;

@@ -91,7 +91,9 @@ the FCC hasn't approved.
   - An app can change settings but not send commands, so none can get around it.
   - It checks: every message says which system it is about. Messages about other
     systems are dropped and counted, a position made with one of their satellites
-    is held back, and the receiver is told again every 5 s until they stop.
+    is held back, and the receiver is told again every 5 s until they stop. A
+    position, raw or not, is only given out once the messages of that same fix
+    named its satellites; if they are missing or damaged, it is not.
 - **Never saved in the receiver.** Its save, firmware upgrade and factory reset
   commands are not used: turning the power off undoes everything.
 - **Undo on exit.** `api::cleanup()` calls `gps_lab::restore()`: 1 fix a second,

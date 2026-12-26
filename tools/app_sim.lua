@@ -464,7 +464,7 @@ function gps.restart(kind)
 end
 function gps.fix()
   if not gps_running() or gps_age() < 2500 then return nil end
-  local f = { valid = gps_age() > gr.fix_at, held = false, quality = 0, mode = "N", dims = 1, used = 0,
+  local f = { seq = now_ms * gr.set.rate // 1000, valid = gps_age() > gr.fix_at, held = false, quality = 0, mode = "N", dims = 1, used = 0,
     age_ms = now_ms % (1000 // gr.set.rate) }
   if gps_age() > 3000 then f.time, f.date = "12:34:56", "2023-11-14" end
   if f.valid and math.random() < 0.02 then f.valid, f.held = false, true end

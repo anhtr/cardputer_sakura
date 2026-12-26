@@ -21,8 +21,10 @@ namespace gps_logic {
 enum Sys { kGps, kSbas, kGlonass, kGalileo, kBeidou, kQzss, kNavic, kUnknown, kSystems };
 constexpr const char *kSysNames[kSystems] = {"GPS", "WAAS", "GLONASS", "Galileo", "BeiDou", "QZSS", "NavIC", "?"};
 
-// NMEA numbers SBAS satellites 33 to 64, their PRN less 87.
+// NMEA numbers SBAS satellites 33 to 64, their PRN less 87. Some receivers and
+// versions give the PRN itself (120 and up): plainId() makes those the same.
 constexpr int kSbasOffset = 87;
+constexpr int kSbasFirst = 120, kSbasLast = 151;
 // WAAS, the FAA's own SBAS (gps.gov, L1 C/A PRN assignments, January 2026).
 // Other SBAS satellites belong to other countries.
 constexpr int kWaasPrns[4] = {131, 133, 135, 138};
@@ -45,12 +47,17 @@ inline uint32_t waasMask() {
 // Galileo is the only one (47 CFR 25.115(b)(9), FCC 18-158, FCC 25-20; ADR
 // 0039). The firmware switches the others off, and ignores them if they still
 // show up.
+// A number outside a system's own range is no satellite of it.
 inline bool allowed(Sys sys, int nmeaId) {
-    if (sys == kGps || sys == kGalileo) return true;
+    if (sys == kGps) return nmeaId >= 1 && nmeaId <= 32;
+    if (sys == kGalileo) return nmeaId >= 1 && nmeaId <= 36;
     return sys == kSbas && isWaas(nmeaId);
 }
 
 // GSA and GSV give GPS and SBAS satellites under one system.
+inline int plainId(Sys sys, int id) {
+    return sys == kGps && id >= kSbasFirst && id <= kSbasLast ? id - kSbasOffset : id;
+}
 inline Sys refine(Sys sys, int nmeaId) { return sys == kGps && nmeaId > 32 && nmeaId <= 64 ? kSbas : sys; }
 
 // The NMEA 4.10 system ID in GSA, as one hex digit.
@@ -350,14 +357,18 @@ struct Sat {
 constexpr int kMaxSats = 40;
 
 // What the sentences add up to. The caller gives it each good sentence, and
-// calls settle() when the receiver pauses; a fix only counts from then, once it
-// is known which satellites it comes from.
+// calls settle() when the receiver pauses. A position only counts once its own
+// GSA sentences said which satellites it comes from, and all are allowed.
 class Model {
 public:
-    enum Verdict { Ok, Blocked };
+    // Position: Ok if the fix it belongs to turns out to be (`verdicts`).
+    enum Verdict { Ok, Position, Blocked };
 
     Fix fix;               // the last whole one
     uint32_t fixMs = 0;    // when; 0 = none yet
+    uint32_t seq = 0;      // goes up with each
+    uint32_t verdicts = 0; // goes up when the Position sentences so far were judged,
+    bool released = false; // and whether they may be shown
     bool held = false;     // a fix came from satellites that are not allowed
     bool position = false; // the receiver has one, whether or not it counts yet
     uint32_t blocked = 0;  // sentences about such satellites, once the limit had time to work
@@ -370,7 +381,10 @@ public:
         fix = next_ = Fix();
         fixMs = 0;
         held = position = dirty_ = false;
-        nSats_ = nStage_ = 0;
+        nSats_ = nStage_ = stageNext_ = 0;
+        gotGga_ = gotRmc_ = tainted_ = false;
+        judge(false);
+        dropErrors();
         foreignSeen_ = foreignUsed_ = false;
         for (auto &u : used_) u = Used();
         quietUntil_ = now + quietMs;
@@ -392,29 +406,27 @@ public:
         }
         if (!strcmp(type, "GSA")) return n >= 18 ? gsa(f, n, now) : Ok;
         if (!strcmp(type, "GSV")) return n >= 4 ? gsv(f, n, now) : Ok;
-        if (!strcmp(type, "GGA") && n >= 12) gga(f, now);
-        else if (!strcmp(type, "RMC") && n >= 13) rmc(f, now);
-        else if (!strcmp(type, "GST") && n >= 9) gst(f, now);
-        else if (strcmp(type, "GLL") && strcmp(type, "VTG")) return Ok;  // no position in it
-        return quiet_ || usedForeign(now) ? Blocked : Ok;
+        bool g = !strcmp(type, "GGA") && n >= 12, m = !strcmp(type, "RMC") && n >= 13,
+             e = !strcmp(type, "GST") && n >= 9;
+        if (!g && !m && !e && strcmp(type, "GLL") && strcmp(type, "VTG")) return Ok;  // no position in it
+        // The talker names a system when the fix comes from that one alone.
+        Sys sys = sysFromTalker(f[0]);
+        if (strncmp(f[0], "GN", 2) != 0 && sys != kGps && sys != kGalileo) return useForeign(now);
+        if (g) gga(f, now);
+        else if (m) rmc(f, now);
+        else if (e) gst(f, now);
+        return quiet_ || usedForeign(now) ? Blocked : Position;
     }
 
-    // The receiver paused, or the next fix began.
-    void settle(uint32_t now) {
-        if (!dirty_) return;
-        dirty_ = false;
-        if (quiet_) return;
-        held = usedForeign(now);
-        if (held) {
-            Fix none;  // the time is no secret, and no foreign satellite's alone
-            none.hour = next_.hour, none.minute = next_.minute, none.second = next_.second;
-            none.day = next_.day, none.month = next_.month, none.year = next_.year;
-            fix = none;
-        } else {
-            fix = next_;
-        }
-        fixMs = now ? now : 1;
-    }
+    // A sentence arrived damaged. It may have named other satellites, so the fix it
+    // came with doesn't count.
+    void damaged() { tainted_ = true; }
+
+    // The receiver paused. What is still missing may come yet.
+    void settle(uint32_t now) { publish(now, false); }
+
+    // The error estimates (GST) are off: the last ones say nothing any more.
+    void dropErrors() { errors_ = Errors(); }
 
     // Satellites last listed within 12 s (GSV can come with every 9th fix).
     int satellites(Sat *out, bool *used, uint32_t now) const {
@@ -463,12 +475,59 @@ private:
         return true;
     }
 
+    void judge(bool ok) {
+        released = ok;
+        verdicts++;
+    }
+
+    // Are the satellites of this very fix known, one at least?
+    bool proven() const {
+        for (auto &u : used_)
+            if (u.epoch == epoch_ && u.ids) return true;
+        return false;
+    }
+
+    // `over`: the next fix began, so nothing more comes for this one.
+    void publish(uint32_t now, bool over) {
+        if (!dirty_) return;
+        bool foreign = usedForeign(now);
+        // Without its RMC there is no position; without its GSA, no telling
+        // whose satellites it was made with.
+        bool whole = gotRmc_ && (!next_.valid || (proven() && !tainted_));
+        if (!whole && !foreign && !quiet_ && !over) return;
+        dirty_ = false;
+        judge(whole && !foreign && !quiet_);
+        if (quiet_ || (!whole && !foreign)) return;
+        held = foreign;
+        if (held) {
+            hold();
+        } else {
+            fix = next_;
+            if (gotGga_ && !fix.quality) fix.valid = false;
+            if (fix.valid && errors_.ms && now - errors_.ms < kErrorsMs) {
+                fix.rms = errors_.rms, fix.errLat = errors_.lat, fix.errLon = errors_.lon, fix.errAlt = errors_.alt;
+            }
+        }
+        fixMs = now ? now : 1;
+        seq++;
+    }
+
+    // Nothing of the position is left, only the time.
+    void hold() {
+        Fix none;
+        none.hour = next_.hour, none.minute = next_.minute, none.second = next_.second;
+        none.day = next_.day, none.month = next_.month, none.year = next_.year;
+        fix = none;
+    }
+
     // Each fix's sentences carry its time: a new one starts the next fix.
     void epoch(const char *t, uint32_t now) {
         if (strncmp(t, time_, sizeof(time_) - 1) != 0) {
-            settle(now);
+            publish(now, true);
             strncpy(time_, t, sizeof(time_) - 1);
             epoch_++;
+            next_   = Fix();
+            gotGga_ = gotRmc_ = tainted_ = false;
         }
         dirty_ = true;
         if (digits(t, 6)) next_.hour = two(t), next_.minute = two(t + 2), next_.second = two(t + 4);
@@ -476,6 +535,7 @@ private:
 
     void gga(char **f, uint32_t now) {
         epoch(f[1], now);
+        gotGga_       = true;
         next_.quality = atoi(f[6]);
         next_.used    = atoi(f[7]);
         next_.hdop    = num(f[8]);
@@ -487,6 +547,7 @@ private:
     void rmc(char **f, uint32_t now) {
         epoch(f[1], now);
         int32_t lat = 0, lon = 0;
+        gotRmc_      = true;
         next_.valid  = f[2][0] == 'A' && parseCoord(f[3], f[4][0], lat) && parseCoord(f[5], f[6][0], lon);
         position |= next_.valid;
         next_.lat    = next_.valid ? lat : 0;
@@ -501,10 +562,7 @@ private:
 
     void gst(char **f, uint32_t now) {
         epoch(f[1], now);
-        next_.rms    = num(f[2]);
-        next_.errLat = num(f[6]);
-        next_.errLon = num(f[7]);
-        next_.errAlt = num(f[8]);
+        errors_ = {num(f[2]), num(f[6]), num(f[7]), num(f[8]), now ? now : 1};
     }
 
     Verdict gsa(char **f, int n, uint32_t now) {
@@ -515,16 +573,12 @@ private:
         int bad = 0;
         for (int i = 3; i < 15; i++) {
             if (!f[i][0]) continue;
-            int id = atoi(f[i]);
+            int id = plainId(sys, atoi(f[i]));
             if (!allowed(refine(sys, id), id)) bad++;
-            else if (id > 0 && id < 64) u.ids |= 1ULL << id;
+            else u.ids |= 1ULL << id;
             u.any = true;
         }
-        if (bad) {
-            foreignUsed_   = true;
-            foreignUsedMs_ = now;
-            return refuse(now);
-        }
+        if (bad) return useForeign(now);
         next_.dims = atoi(f[2]);
         next_.pdop = num(f[15]);
         next_.vdop = num(f[17]);
@@ -535,22 +589,23 @@ private:
     Verdict gsv(char **f, int n, uint32_t now) {
         Sys sys = sysFromTalker(f[0]);
         int count = atoi(f[1]), at = atoi(f[2]);
+        bool whole = at == 1 || (sys == stageSys_ && at == stageNext_ && count == stageCount_);
         if (at == 1) {
-            nStage_   = 0;
-            stageSys_ = sys;
-        } else if (sys != stageSys_) {
-            return Ok;  // the first one was lost
+            nStage_     = 0;
+            stageSys_   = sys;
+            stageCount_ = count;
         }
-        int bad = 0;
+        stageNext_ = whole && at < count ? at + 1 : 0;  // 0: one was lost, wait for a first one
+        int bad    = 0;
         for (int i = 4; i + 3 < n; i += 4) {
             if (!f[i][0]) continue;
-            int id = atoi(f[i]);
+            int id = plainId(sys, atoi(f[i]));
             Sys s  = refine(sys, id);
             if (!allowed(s, id)) {
                 bad++;
                 continue;
             }
-            if (nStage_ == kStage || id < 1 || id > 63) continue;
+            if (!whole || nStage_ == kStage) continue;
             Sat &t = stage_[nStage_++];
             t.sys  = (uint8_t)s;
             t.id   = (uint8_t)id;
@@ -558,7 +613,7 @@ private:
             t.azim = f[i + 2][0] ? (int16_t)atoi(f[i + 2]) : -1;
             t.cn0  = (uint8_t)atoi(f[i + 3]);
         }
-        if (at == count) commit(sys, now);
+        if (whole && at == count) commit(sys, now);
         return bad ? refuse(now) : Ok;
     }
 
@@ -578,6 +633,17 @@ private:
         foreignMs_   = now;
         if (!quiet_) blocked++;
         return Blocked;
+    }
+
+    // In the fix, not only in view: what was shown of it goes at once.
+    Verdict useForeign(uint32_t now) {
+        foreignUsed_   = true;
+        foreignUsedMs_ = now;
+        if (!quiet_) {
+            held = dirty_ = true;
+            hold();
+        }
+        return refuse(now);
     }
 
     bool usedForeign(uint32_t now) const { return foreignUsed_ && now - foreignUsedMs_ < 3000; }
@@ -610,8 +676,16 @@ private:
         }
     }
 
+    struct Errors {
+        float rms = NAN, lat = NAN, lon = NAN, alt = NAN;
+        uint32_t ms = 0;
+    };
+    static constexpr uint32_t kErrorsMs = 9500;  // with every 9th fix at 1 a second
+
     static constexpr int kStage = 24;
     Fix next_;
+    Errors errors_;
+    bool gotGga_ = false, gotRmc_ = false, tainted_ = false;  // of the fix being put together
     bool dirty_ = false, quiet_ = false;
     uint32_t quietUntil_ = 0;
     char time_[12] = "";
@@ -622,6 +696,7 @@ private:
     Sat sats_[kMaxSats], stage_[kStage];
     int nSats_ = 0, nStage_ = 0;
     Sys stageSys_ = kUnknown;
+    int stageNext_ = 0, stageCount_ = 0;
     uint32_t gsvMs_[kSystems] = {};
 };
 

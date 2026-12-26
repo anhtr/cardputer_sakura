@@ -49,11 +49,12 @@ int satellites(gps_logic::Sat *out, bool *used);
 
 struct Line {
     char text[gps_logic::Reader::kLineMax];
-    char kind;  // '<' received, '!' received damaged, '>' sent
+    char kind;  // '<' received, '!' damaged (only what it was), '>' sent; '?' inside only
 };
-// The oldest raw line not taken yet (the last kLines are kept), or null. Valid
+// The oldest raw line not taken yet (the last kLines are kept), or null. Those
+// with a position come once it is known whose satellites it is from. Valid
 // until the next call of anything here.
-constexpr int kLines = 14;
+constexpr int kLines = 20;
 const Line *takeLine();
 
 struct Status {

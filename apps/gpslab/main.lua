@@ -64,7 +64,7 @@ local rows, logAt, readAt, drawAt, changedAt, firstSeen = 0, 0, 0, 0, 0, nil
 local px, py, pn, pAt = {}, {}, 0, 0
 local lat0, lon0, lonScale = nil, nil, 1
 local drift = nil         -- { cx, cy, r50, r95, max } in meters, over the points kept
-local seenAge = 1 << 30
+local seenFix = nil       -- the last fix counted
 
 -- sound and messages --------------------------------------------------------------
 
@@ -232,11 +232,11 @@ local statsAt, heavyAt = 0, 0
 
 local function read(now)
   st = gps.status()
-  -- A new fix: its age went back to the start.
   fix = gps.fix()
-  local age = fix and fix.age_ms or 1 << 30
-  if fix and fix.valid and age < seenAge then addPoint(fix) end
-  seenAge = age
+  if fix and fix.seq ~= seenFix then
+    seenFix = fix.seq
+    if fix.valid then addPoint(fix) end
+  end
   local first = st.first_fix_ms and not firstSeen
   if now < heavyAt and not first then return end
   heavyAt = now + 500
@@ -260,7 +260,7 @@ local function read(now)
 end
 
 local function takeLines()
-  for _ = 1, 14 do
+  for _ = 1, 20 do
     local t, kind = gps.line()
     if not t then return end
     if page == "raw" and not paused then

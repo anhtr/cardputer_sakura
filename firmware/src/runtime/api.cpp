@@ -881,7 +881,8 @@ int l_gpsFix(lua_State *L) {
         return 1;
     }
     const gps_logic::Fix &f = gps_lab::fix();
-    lua_createtable(L, 0, 22);
+    lua_createtable(L, 0, 23);
+    setInt(L, "seq", (lua_Integer)gps_lab::model().seq);
     setBool(L, "valid", f.valid);
     setBool(L, "held", st.held);
     setInt(L, "quality", f.quality);

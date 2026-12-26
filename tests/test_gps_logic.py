@@ -23,10 +23,14 @@ CXX = shutil.which("c++") or shutil.which("g++") or shutil.which("clang++")
 #   coord <text> <hemi>     1e-7 degrees, or "bad"
 #   at <ms>                 the time from here on
 #   restart <quiet ms>      a new model
-#   line <sentence>         ok or blocked (the reader must pass it first)
+#   line <sentence>         ok, position or blocked (the reader must pass it first),
+#                           or damaged
 #   settle                  the receiver paused
 #   fix                     valid held lat lon alt used dims time date mode
 #   sats                    sys:id:elev:az:cn0:used ...
+#   raws                    were the positions so far released, and how often judged
+#   errs                    the error estimate
+#   off                     GST is off
 #   count                   blocked sentences, and whether others were seen in 3 s
 #   info                    software | signals | antenna
 #   raw <hex>               what the reader makes of these bytes
@@ -72,8 +76,9 @@ int main() {
             a = l.substr(5) + "\r\n";
             Reader::Event e = Reader::None;
             for (char c : a) { Reader::Event x = r.feed((uint8_t)c); if (x != Reader::None) e = x; }
-            if (e != Reader::Line) printf("damaged\n");
-            else printf("%s\n", m.sentence(r.line(), now) == Model::Ok ? "ok" : "blocked");
+            const char *names[] = {"ok", "position", "blocked"};
+            if (e != Reader::Line) { m.damaged(); printf("damaged\n"); }
+            else printf("%s\n", names[m.sentence(r.line(), now)]);
         }
         else if (cmd == "settle") m.settle(now);
         else if (cmd == "fix") {
@@ -86,6 +91,9 @@ int main() {
             for (int k = 0; k < n; k++) printf("%s:%d:%d:%d:%d:%d ", kSysNames[o[k].sys], o[k].id, o[k].elev, o[k].azim, o[k].cn0, u[k]);
             printf("\n");
         }
+        else if (cmd == "raws") printf("%d %d\n", m.released, (int)m.verdicts);
+        else if (cmd == "errs") printf("%.1f\n", m.fix.rms);
+        else if (cmd == "off") m.dropErrors();
         else if (cmd == "count") printf("%d %d\n", (int)m.blocked, m.foreign(now, 3000));
         else if (cmd == "info") printf("%s|%s|%s\n", m.software, m.signals, m.antenna);
         else if (cmd == "raw") {
@@ -187,15 +195,15 @@ class GpsLogic(unittest.TestCase):
 
     def test_a_fix(self):
         out = self.ask("restart 0", nmea(self.GGA), self.gsa(1, 10, 12), self.gsa(3, 5), nmea(self.RMC), "fix", "settle", "fix")
-        self.assertEqual(out[:4], ["ok"] * 4)
+        self.assertEqual(out[:4], ["position", "ok", "ok", "position"])
         self.assertTrue(out[4].startswith("0 0 0 0 "))  # not before the receiver paused
         self.assertEqual(out[5], "1 0 301860840 1201564493 93.96 27 3 02:50:29 2025-06-24 A 0.514")
 
     def test_the_next_fix_ends_the_last_one(self):
         later = self.RMC.replace("025029", "025030").replace(",A,3011", ",V,3011")
-        out = self.ask("restart 0", nmea(self.RMC), nmea(later), "fix", "settle", "fix")
-        self.assertTrue(out[2].startswith("1 0 301860840"))
-        self.assertTrue(out[3].startswith("0 0 0 0"))
+        out = self.ask("restart 0", nmea(self.RMC), self.gsa(1, 10), nmea(later), "fix", "settle", "fix")
+        self.assertTrue(out[3].startswith("1 0 301860840"))
+        self.assertTrue(out[4].startswith("0 0 0 0"))
 
     def test_protocol_document_examples(self):
         out = self.ask("restart 0", "line $GNGGA,025029.00,3011.16504,N,12009.38696,E,1,27,0.6,93.96,M,7.05,M,,*77",
@@ -203,7 +211,7 @@ class GpsLogic(unittest.TestCase):
                        "line $GPTXT,01,01,02,SW=URANUS6,V6.1.0.0*1F", "line $GPTXT,01,01,01,ANTENNA OK*35",
                        "line $GPTXT,01,01,02,SM=00000C81,GPS,BD2,GAL*02", "info",
                        "line $GPTXT,01,01,02,SW=URANUS6,V6.1.0.0*1E")
-        self.assertEqual(out, ["ok"] * 5 + ["URANUS6,V6.1.0.0|00000C81,GPS,BD2,GAL|OK", "damaged"])
+        self.assertEqual(out, ["position"] * 2 + ["ok"] * 3 + ["URANUS6,V6.1.0.0|00000C81,GPS,BD2,GAL|OK", "damaged"])
 
     def test_satellites(self):
         out = self.ask("restart 0", nmea(self.GGA), self.gsa(1, 10, 44), self.gsa(3, 10),
@@ -244,11 +252,84 @@ class GpsLogic(unittest.TestCase):
 
     def test_nothing_counts_while_the_limit_is_sent(self):
         out = self.ask("at 1000", "restart 2500", nmea(self.GGA), self.gsa(4, 8), nmea(self.RMC), "settle", "fix", "count",
-                       "at 5000", nmea(self.RMC.replace("025029", "025033")), "settle", "fix")
+                       "at 5000", nmea(self.RMC.replace("025029", "025033")), self.gsa(1, 10), "settle", "fix")
         self.assertEqual(out[:3], ["blocked"] * 3)
         self.assertTrue(out[3].startswith("0 0 0 0 nan 0 1 "))
         self.assertEqual(out[4], "0 1")  # not counted as a failure of the limit
         self.assertTrue(out[-1].startswith("1 0 301860840"))
+
+    def fix(self, *between, rmc=None):
+        return ["restart 0", nmea(self.GGA), *between, nmea(rmc or self.RMC), "settle"]
+
+    def test_a_position_needs_its_satellites(self):
+        # No GSA: nothing says whose satellites it was made with. Not at the
+        # pause, not when the next fix begins.
+        out = self.ask(*self.fix(), "fix", "raws", nmea(self.RMC.replace("025029", "025030")), "fix", "raws")
+        self.assertTrue(out[2].startswith("0 0 0 0"))
+        self.assertTrue(out[5].startswith("0 0 0 0"))
+        self.assertEqual(out[6].split()[0], "0")
+        # The GSA of the fix before doesn't count, and one that lists nobody neither.
+        out = self.ask(*self.fix(self.gsa(1, 10)), "fix", nmea(self.RMC.replace("025029", "025030").replace("3011", "3012")),
+                       "settle", "fix", self.gsa(1), "settle", "fix", self.gsa(1, 10), "settle", "fix")
+        self.assertEqual([o.split()[2] for o in out if " " in o], ["301860840"] * 3 + ["302027507"])
+        # A damaged sentence may have been another system's GSA.
+        out = self.ask(*self.fix(self.gsa(1, 10), "line $GNGSA,A,3,08,,,,,,,,,,,,1.1,0.6,0.9,4*00"), "fix")
+        self.assertEqual(out[2], "damaged")
+        self.assertTrue(out[-1].startswith("0 0 0 0"))
+
+    def test_raw_positions_wait_for_the_verdict(self):
+        ok = self.ask(*self.fix(self.gsa(1, 10)), "raws")[-1]
+        no = self.ask(*self.fix(self.gsa(1, 10), self.gsa(4, 8)), "raws")[-1]
+        self.assertEqual((ok, no), ("1 2", "0 2"))  # the restart was the first
+
+    def test_a_foreign_fix_takes_back_what_was_shown(self):
+        out = self.ask(*self.fix(self.gsa(1, 10)), "fix", self.gsa(4, 8), "fix")
+        self.assertTrue(out[3].startswith("1 0 301860840"))
+        self.assertTrue(out[5].startswith("0 1 0 0"))
+
+    def test_other_systems_own_sentences(self):
+        for talker in ("GL", "GB", "BD", "GQ", "GI", "XX"):
+            for body in (self.RMC, self.GGA):
+                out = self.ask("restart 0", nmea(talker + body[2:]), self.gsa(1, 10), "settle", "fix")
+                self.assertEqual(out[0], "blocked")
+                self.assertTrue(out[-1].startswith("0 1 0 0"))
+        out = self.ask(*self.fix(self.gsa(1, 10), rmc="GP" + self.RMC[2:]), "fix")
+        self.assertTrue(out[-1].startswith("1 0 "))
+
+    def test_satellite_numbers(self):
+        # SBAS as 33 and up (this receiver) or as PRN; other numbers are nobody's.
+        for sat, held in ((44, 0), (131, 0), (34, 1), (121, 1), (65, 1), (99, 1), (0, 1)):
+            out = self.ask(*self.fix(self.gsa(1, 10, sat)), "fix")
+            self.assertEqual(out[-1].split()[:2], [str(1 - held), str(held)], sat)
+        self.assertEqual(self.ask("restart 0", self.gsa(3, 37))[0], "blocked")
+        out = self.ask("restart 0", nmea("GPGSV,1,1,01,131,34,210,41,1"), "sats")
+        self.assertEqual(out[1], "WAAS:44:34:210:41:0 ")
+
+    def test_an_old_position_is_not_new(self):
+        # The next fix has no RMC, or one that says there is no position.
+        gga = self.GGA.replace("025029", "025030")
+        out = self.ask(*self.fix(self.gsa(1, 10)), nmea(gga), self.gsa(1, 10), "settle", "raws",
+                       nmea(gga.replace("025030", "025031")), "raws")
+        self.assertEqual(out[-3:], ["1 2", "position", "0 3"])
+        out = self.ask(*self.fix(self.gsa(1, 10)), nmea(gga.replace("E,1,27", "E,0,00")), self.gsa(1, 10),
+                       nmea(self.RMC.replace("025029", "025030")), "settle", "fix")
+        self.assertTrue(out[-1].startswith("0 0 "))
+
+    def test_error_estimates_expire(self):
+        gst = "GNGST,025029.00,1.3,,,,0.9,1.1,1.1"
+        nxt = [nmea(self.RMC.replace("025029", "025038")), self.gsa(1, 10), "settle", "errs"]
+        self.assertEqual(self.ask(*self.fix(self.gsa(1, 10), nmea(gst)), "errs")[-1], "1.3")
+        self.assertEqual(self.ask(*self.fix(self.gsa(1, 10), nmea(gst)), "at 10000", *nxt)[-1], "1.3")
+        self.assertEqual(self.ask(*self.fix(self.gsa(1, 10), nmea(gst)), "at 11000", *nxt)[-1], "nan")
+        self.assertEqual(self.ask(*self.fix(self.gsa(1, 10), nmea(gst)), "off", *nxt)[-1], "nan")
+
+    def test_a_list_with_a_gap_is_dropped(self):
+        parts = [nmea(f"GPGSV,3,{k},09,{k:02d},44,188,47,1") for k in (1, 2, 3)]
+        whole = self.ask("restart 0", *parts, "sats")[-1]
+        self.assertEqual(whole.count("GPS"), 3)
+        for lost in (0, 1, 2):
+            rest = [p for k, p in enumerate(parts) if k != lost]
+            self.assertEqual(self.ask("restart 0", *parts, *rest, "sats")[-1], whole)
 
     # The stream -----------------------------------------------------------------
 
