@@ -441,9 +441,11 @@ local function drawFix()
   x = pair(2, 89, "DOP", string.format("P%s H%s V%s", f.pdop or "-", f.hdop or "-", f.vdop or "-"))
   local word = f.hdop and (f.hdop < 1 and "ideal" or f.hdop < 2 and "good" or f.hdop < 5 and "fair" or "poor") or ""
   text(x, 89, word, C.lgrey)
-  local e = f.err_lat and f.err_lon and math.sqrt(f.err_lat ^ 2 + f.err_lon ^ 2)
-  x = pair(2, 99, "ERROR", e and (e < 999 and string.format("%.1f m across", e) or "unknown") or "-")
-  if e and e < 999 and f.err_alt then text(x, 99, string.format("%.1f m up", f.err_alt), C.white) end
+  -- 999 m is what the receiver says when it doesn't know.
+  local lat, lon, up = f.err_lat, f.err_lon, f.err_alt
+  local across = lat and lon and (math.max(lat, lon) < 999 and string.format("%.1f m across", math.sqrt(lat ^ 2 + lon ^ 2)) or "unknown")
+  x = pair(2, 99, "ERROR", across or "-")
+  if up and up < 999 then text(x, 99, string.format("%.1f m up", up), C.white) end
   x = pair(2, 109, "FIRST FIX", firstSeen and string.format("%.1f s", firstSeen / 1000)
     or string.format("%d s..", (st.since_ms or 0) // 1000), firstSeen and C.white or C.orange)
   pair(x, 109, "ANTENNA", info.antenna ~= "" and info.antenna or "?")
