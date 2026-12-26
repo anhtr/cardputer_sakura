@@ -64,7 +64,7 @@ struct Status {
     int baud;
     uint32_t bytes, lines, badLines, blocked, refused, unanswered;
     uint32_t fixAgeMs;      // since the last fix report; UINT32_MAX = none yet
-    uint32_t firstFixMs;    // from start() or restart() until it had a position; 0 = not yet
+    uint32_t firstFixMs;    // from start() or restart() until it had a fix; 0 = not yet
     uint32_t sinceStartMs;  // since start() or restart()
 };
 Status status();

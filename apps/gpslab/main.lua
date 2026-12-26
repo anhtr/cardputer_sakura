@@ -65,6 +65,9 @@ local px, py, pn, pAt = {}, {}, 0, 0
 local lat0, lon0, lonScale = nil, nil, 1
 local drift = nil         -- { cx, cy, r50, r95, max } in meters, over the points kept
 local seenFix = nil       -- the last fix counted
+-- No fix now, only a position the receiver carries on from an earlier one.
+local old = false
+local realAt = nil        -- when the last real fix came
 
 -- sound and messages --------------------------------------------------------------
 
@@ -235,7 +238,13 @@ local function read(now)
   fix = gps.fix()
   if fix and fix.seq ~= seenFix then
     seenFix = fix.seq
-    if fix.valid then addPoint(fix) end
+    old = fix.valid and (fix.mode == "E" or fix.quality == 6)
+    if fix.valid and not old then
+      realAt = now
+      addPoint(fix)
+    end
+  elseif not fix then
+    old = false
   end
   local first = st.first_fix_ms and not firstSeen
   if now < heavyAt and not first then return end
@@ -291,8 +300,9 @@ end
 local function fixWord()
   if st.state ~= "running" then return st.state or "off", C.orange end
   if st.held then return "HELD BACK", C.red end
+  if old then return "OLD POSITION", C.orange end
   if fix and fix.valid then
-    return (fix.dims == 3 and "3D" or "2D") .. (fix.mode == "D" and " corrected" or fix.mode == "E" and " estimated" or " fix"), C.green
+    return (fix.dims == 3 and "3D" or "2D") .. (fix.mode == "D" and " corrected" or " fix"), C.green
   end
   return "no fix yet", C.orange
 end
@@ -392,11 +402,25 @@ end
 
 local DIRS = { "N", "NE", "E", "SE", "S", "SW", "W", "NW" }
 
+-- How long ago the last real fix was, if this app saw it.
+local function oldAge()
+  if not realAt then return "age unknown" end
+  local sec = (sys.millis() - realAt) // 1000
+  if sec < 100 then return sec .. " s old" end
+  return sec < 6000 and sec // 60 .. " min old" or sec // 3600 .. " h old"
+end
+
 local function drawFix()
   local f = fix or {}
   if f.valid then
-    screen.text(2, 14, degrees(f.lat_e7, "N", "S"), C.cyan, 2)
-    screen.text(2, 32, degrees(f.lon_e7, "E", "W"), C.cyan, 2)
+    local color = old and C.orange or C.cyan
+    screen.text(2, 14, degrees(f.lat_e7, "N", "S"), color, 2)
+    screen.text(2, 32, degrees(f.lon_e7, "E", "W"), color, 2)
+    if old then
+      tag(166, 16, "OLD", C.orange)
+      text(166, 26, oldAge(), C.white)
+      text(166, 36, "no fix now", C.lgrey)
+    end
   else
     screen.text(2, 14, st.held and "held back" or "no position", C.orange, 2)
     if st.held then
@@ -418,8 +442,8 @@ local function drawFix()
   local word = f.hdop and (f.hdop < 1 and "ideal" or f.hdop < 2 and "good" or f.hdop < 5 and "fair" or "poor") or ""
   text(x, 89, word, C.lgrey)
   local e = f.err_lat and f.err_lon and math.sqrt(f.err_lat ^ 2 + f.err_lon ^ 2)
-  x = pair(2, 99, "ERROR", e and string.format("%.1f m across", e) or "-")
-  if e and f.err_alt then text(x, 99, string.format("%.1f m up", f.err_alt), C.white) end
+  x = pair(2, 99, "ERROR", e and (e < 999 and string.format("%.1f m across", e) or "unknown") or "-")
+  if e and e < 999 and f.err_alt then text(x, 99, string.format("%.1f m up", f.err_alt), C.white) end
   x = pair(2, 109, "FIRST FIX", firstSeen and string.format("%.1f s", firstSeen / 1000)
     or string.format("%d s..", (st.since_ms or 0) // 1000), firstSeen and C.white or C.orange)
   pair(x, 109, "ANTENNA", info.antenna ~= "" and info.antenna or "?")
@@ -480,7 +504,7 @@ local function drawDrift()
   if not drift then
     text(116, 20, "Lay it still.", C.white)
     text(116, 34, pn > 0 and pn .. " of 5 points" or "Waiting for a", C.lgrey)
-    text(116, 44, pn > 0 and "" or "position.", C.lgrey)
+    text(116, 44, pn > 0 and "" or "new fix.", C.lgrey)
     return
   end
   local scale = SCALES[#SCALES]

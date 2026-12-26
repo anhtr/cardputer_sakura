@@ -470,6 +470,7 @@ function gps.fix()
   if f.valid and math.random() < 0.02 then f.valid, f.held = false, true end
   if f.valid then
     f.quality, f.mode, f.dims, f.used = 1, "A", 3, 9
+    if math.random() < 0.1 then f.quality, f.mode = 6, "E" end -- an old one carried on
     f.lat_e7, f.lon_e7 = math.random(-300, 300), -300000000 + math.random(-300, 300)
     f.alt, f.geoid, f.speed = 12.5, -8.1, math.random() * 2
     if math.random() < 0.7 then f.course = math.random() * 360 end

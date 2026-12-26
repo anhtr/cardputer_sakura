@@ -92,6 +92,7 @@ int main() {
             printf("\n");
         }
         else if (cmd == "raws") printf("%d %d\n", m.released, (int)m.verdicts);
+        else if (cmd == "has") printf("%d\n", m.position);
         else if (cmd == "errs") printf("%.1f\n", m.fix.rms);
         else if (cmd == "off") m.dropErrors();
         else if (cmd == "count") printf("%d %d\n", (int)m.blocked, m.foreign(now, 3000));
@@ -314,6 +315,17 @@ class GpsLogic(unittest.TestCase):
         out = self.ask(*self.fix(self.gsa(1, 10)), nmea(gga.replace("E,1,27", "E,0,00")), self.gsa(1, 10),
                        nmea(self.RMC.replace("025029", "025030")), "settle", "fix")
         self.assertTrue(out[-1].startswith("0 0 "))
+
+    def test_an_estimated_position_is_no_fix(self):
+        # Shown, with its mode, but not what `position` waits for: a real fix.
+        real = self.RMC
+        f = real.split(",")
+        f[12] = "E"
+        kept = self.ask(*self.fix(self.gsa(1, 10), rmc=",".join(f)), "fix", "has")
+        self.assertTrue(kept[-2].startswith("1 0 "))
+        self.assertIn(" E ", kept[-2])
+        self.assertEqual(kept[-1], "0")
+        self.assertEqual(self.ask(*self.fix(self.gsa(1, 10)), "has")[-1], "1")
 
     def test_error_estimates_expire(self):
         gst = "GNGST,025029.00,1.3,,,,0.9,1.1,1.1"
