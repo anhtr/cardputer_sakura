@@ -76,8 +76,8 @@ FCC says it may not.
   host-tested. No library: the protocol is text, and TinyGPSPlus (M5Stack's
   example) has neither the limits nor the binary settings.
 - **The firmware uses only GPS, Galileo and WAAS** (`gps_logic::allowed()`):
-  - The first thing it sends the receiver is which systems to receive, at every
-    start and after every restart. The command is made in one place and can't
+  - The first two things it sends the receiver are which WAAS satellites and which
+    systems to receive, at every start and after every restart. They are made in one place and can't
     name another system. WAAS is limited to its own satellites, and off by default.
   - An app can change settings but not send commands, so none can get around it.
   - It checks: every message says which system it is about. Messages about other
