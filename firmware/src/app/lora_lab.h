@@ -24,6 +24,10 @@
 
 namespace lora_lab {
 
+// NSS high, so the radio leaves the SPI bus to the SD card. main.cpp calls this
+// before it mounts the card: until then the pin floats. Harmless with no cap.
+void deselect();
+
 // Resets and sets up the radio with the default settings (lora_logic.h), idle
 // and disarmed. False with `err` ("no lora module", "radio: ...").
 bool start(const char *&err);

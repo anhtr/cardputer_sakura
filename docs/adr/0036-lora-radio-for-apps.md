@@ -94,14 +94,14 @@ reading of the rules, not legal advice.
 
 ## Consequences
 
-- **The SD card may not be seen at startup with the cap plugged in** (not
-  confirmed on the device). Until something drives G5, the radio's chip select
-  floats, and a selected radio talks over the card. M5Launcher holds G5 high
-  "for SD card compatibility", but that ends when it restarts into Sakura, and
-  Sakura mounts the card in `main.cpp` before any app code runs. The fix is
-  one line before `storage::mount()`, in a protected file, so it waits for the
-  owner's yes and is not part of this change. The home screen's "Retry SD" may help until
-  then.
+- **Sakura holds the radio's chip select (G5) high from startup.** Until
+  something drives G5 it floats, and a selected radio talks over the SD card,
+  so the card might not be seen with the cap plugged in. M5Launcher holds G5
+  high "for SD card compatibility", but that ends when it restarts into Sakura.
+  `main.cpp` (protected; the owner said yes to this line) calls
+  `lora_lab::deselect()` just before `storage::mount()`. G5 is then an output
+  whether or not a cap is there, so another accessory on the 14-pin header
+  must not drive that pin.
 - The band scan reads the signal strength at each step with the current
   bandwidth. It shows where something is, not a calibrated spectrum, and the
   radio receives no packets while it runs.
@@ -110,8 +110,9 @@ reading of the rules, not legal advice.
 - One module can receive others and scan, but a range test needs a second one.
 - The firmware grows by RadioLib's SX126x part (size in the pull request).
 - To check on the device: the radio is found; the noise floor is plausible
-  (around -110 to -120 dBm at 125 kHz, an estimate); the SD card keeps
-  working; a packet sent with the antenna on ends in SENT, not SEND ERR.
+  (around -110 to -120 dBm at 125 kHz, an estimate); the SD card is seen at
+  startup and keeps working; a packet sent with the antenna on ends in SENT,
+  not SEND ERR.
 
 ## Alternatives considered
 

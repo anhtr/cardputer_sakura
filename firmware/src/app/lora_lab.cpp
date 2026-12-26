@@ -155,13 +155,6 @@ bool fail(int16_t st, const char *&err) {
 
 bool ok(int16_t st, const char *&err) { return st == RADIOLIB_ERR_NONE || fail(st, err); }
 
-// NSS high: the radio leaves the SPI bus to the SD card.
-void deselect() {
-    gpio_set_level((gpio_num_t)kNss, 1);  // digitalWrite() only works after pinMode()
-    pinMode(kNss, OUTPUT);
-    digitalWrite(kNss, HIGH);
-}
-
 // ---------------------------------------------------------- antenna switch ---
 
 bool ioeRead(uint8_t reg, uint8_t &v) { return M5.In_I2C.readRegister(kIoeAddr, reg, &v, 1, kI2cHz); }
@@ -344,6 +337,12 @@ void serviceTx() {
 }
 
 }  // namespace
+
+void deselect() {
+    gpio_set_level((gpio_num_t)kNss, 1);  // digitalWrite() only works after pinMode()
+    pinMode(kNss, OUTPUT);
+    digitalWrite(kNss, HIGH);
+}
 
 bool started() { return s_mode != Mode::Off; }
 bool armed() { return s_armed; }
