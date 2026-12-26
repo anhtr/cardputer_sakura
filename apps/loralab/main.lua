@@ -1,5 +1,5 @@
 -- LoRa Lab
--- version: 0.2
+-- version: 0.3
 -- category: hardware
 -- Try the LoRa radio on M5Stack's Cap LoRa-1262 (SX1262) by hand: every radio
 -- setting on a key, live signal strength, received packets, a scan of the
@@ -9,7 +9,8 @@
 -- 902-928 MHz band), RAW (the chip's own state), HELP. On SET, up/down pick a
 -- row and left/right change it (Fn or the plain ; . , / keys). The letter
 -- keys are shortcuts that work on every page and move the cursor to their row:
---   p      preset: lab, Meshtastic, MeshCore, LoRaWAN uplink, 500 kHz
+--   p      preset: lab, Meshtastic LongFast, MediumFast and LongTurbo,
+--          MeshCore, LoRaWAN uplink, 500 kHz
 --   1 / q  frequency up/down         f      frequency step
 --   2 / w  bandwidth                 3 / e  spreading factor
 --   4 / r  coding rate               5 / t  sync word
@@ -66,12 +67,16 @@ local FLOOR_N = 64     -- readings in the noise floor
 local SCAN_LO, SCAN_STEP, SCAN_N = 902.0, 0.5, 53
 local LOG_EVERY_MS = 60000
 
--- What each preset sets. Meshtastic: LongFast, US slot 20; MeshCore: its
--- "USA/Canada (Recommended)" one, with the preamble its firmware uses at SF7;
+-- What each preset sets. Meshtastic (settings from its docs): in the slot its
+-- firmware picks in the US from the preset's name (20, 45 and 14), unless the
+-- user chose another. LongFast was its default until 2.8 made it LongTurbo.
+-- MeshCore: "USA/Canada (Recommended)", with its firmware's preamble at SF7.
 -- LoRaWAN: channel 0 of the US plan's second block, as The Things Network uses.
 local PRESETS = {
   { name = "lab", freq = 915.0, bw = 8, sf = 9, cr = 5, sync = 0x12, pre = 2 },
-  { name = "Meshtastic", freq = 906.875, bw = 9, sf = 11, cr = 5, sync = 0x2B, pre = 4 },
+  { name = "LongFast", by = "Meshtastic", freq = 906.875, bw = 9, sf = 11, cr = 5, sync = 0x2B, pre = 4 },
+  { name = "MediumFast", by = "Meshtastic", freq = 913.125, bw = 9, sf = 9, cr = 5, sync = 0x2B, pre = 4 },
+  { name = "LongTurbo", by = "Meshtastic", freq = 908.75, bw = 10, sf = 11, cr = 8, sync = 0x2B, pre = 4 },
   { name = "MeshCore", freq = 910.525, bw = 7, sf = 7, cr = 5, sync = 0x12, pre = 5 },
   { name = "LoRaWAN up", freq = 903.9, bw = 8, sf = 7, cr = 5, sync = 0x34, pre = 2 },
   { name = "500 kHz", freq = 915.0, bw = 10, sf = 9, cr = 5, sync = 0x12, pre = 2 },
@@ -261,7 +266,7 @@ end
 local function preset(dir)
   local n = copy(s)
   n.preset = (s.preset - 1 + dir) % #PRESETS + 1
-  for k, v in pairs(PRESETS[n.preset]) do if k ~= "name" then n[k] = v end end
+  for k, v in pairs(PRESETS[n.preset]) do if k ~= "name" and k ~= "by" then n[k] = v end end
   n.iq, n.crc, n.ldro = false, true, 1
   if applyAll(n) then
     say("preset " .. PRESETS[s.preset].name)
@@ -599,7 +604,7 @@ local function rowsNow()
   local rxOnly = not maySend()
   local symMs = (1 << s.sf) / BWS[s.bw]
   return {
-    { "p", "PRESET", PRESETS[s.preset].name, s.preset ~= 1, "sets rows below" },
+    { "p", "PRESET", PRESETS[s.preset].name, s.preset ~= 1, PRESETS[s.preset].by or "sets rows below" },
     { "1/q", "FREQ", string.format("%.3f", s.freq), s.freq ~= D.freq, rxOnly and "RX ONLY" or "MHz", rxOnly },
     { "f", "STEP", string.format("%g", STEPS[s.step] * 1000), s.step ~= D.step, "kHz" },
     { "2/w", "BANDW", string.format("%g", BWS[s.bw]), s.bw ~= D.bw, "kHz" },
