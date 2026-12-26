@@ -42,11 +42,11 @@ enum Step {
     kStepSetMode, kStepSetLimit, kStepGetMode, kStepGetLimit,
     kStepAskSoftware, kStepAskHardware, kStepAskChip, kStepAskSystems, kStepAskSignals, kSteps
 };
-constexpr uint32_t bit(Step s) { return 1UL << s; }
-constexpr uint32_t kSetUp = bit(kStepWaas) | bit(kStepSystems) | bit(kStepVersion) | bit(kStepSentences) |
-                            bit(kStepRate) | bit(kStepMotion) | bit(kStepGetMode) | bit(kStepGetLimit);
-constexpr uint32_t kAskAll = bit(kStepAskSoftware) | bit(kStepAskHardware) | bit(kStepAskChip) |
-                             bit(kStepAskSystems) | bit(kStepAskSignals);
+constexpr uint32_t flag(Step s) { return 1UL << s; }
+constexpr uint32_t kSetUp = flag(kStepWaas) | flag(kStepSystems) | flag(kStepVersion) | flag(kStepSentences) |
+                            flag(kStepRate) | flag(kStepMotion) | flag(kStepGetMode) | flag(kStepGetLimit);
+constexpr uint32_t kAskAll = flag(kStepAskSoftware) | flag(kStepAskHardware) | flag(kStepAskChip) |
+                             flag(kStepAskSystems) | flag(kStepAskSignals);
 
 enum class State { Search, Run };
 
@@ -147,20 +147,20 @@ void steps(uint32_t now) {
         Step step  = (Step)s->waiting;
         s->waiting = -1;
         if (++s->tries < 3) {
-            s->todo |= bit(step);
+            s->todo |= flag(step);
         } else {
             s->unanswered++;
             s->tries = 0;
             // What it has is not known, so nothing says otherwise.
-            if (step == kStepSetMode) s->todo |= bit(kStepGetMode);
-            if (step == kStepSetLimit) s->todo |= bit(kStepGetLimit);
+            if (step == kStepSetMode) s->todo |= flag(kStepGetMode);
+            if (step == kStepSetLimit) s->todo |= flag(kStepGetLimit);
             if (step == kStepGetMode) s->nav.hasMode = false;
             if (step == kStepGetLimit) s->nav.hasLimit = false;
         }
     }
     if (!s->todo || !after(now, s->nextStep)) return;
     Step step = (Step)__builtin_ctz(s->todo);
-    s->todo &= ~bit(step);
+    s->todo &= ~flag(step);
     s->nextStep = now + kGapMs;
     run(step, now);
 }
@@ -182,16 +182,16 @@ void frame(const Reader &r) {
         if (!answered(step)) return;
         if (r.id() == kIdNack) s->refused++;
         // Read it back either way: what it says now is what counts.
-        s->todo |= bit(step == kStepSetMode ? kStepGetMode : kStepGetLimit);
+        s->todo |= flag(step == kStepSetMode ? kStepGetMode : kStepGetLimit);
     } else if (r.cls() == kClsCfg && r.id() == kIdNavMode && r.length() == sizeof(s->nav.mode)) {
         answered(kStepGetMode);
-        if (s->todo & bit(kStepSetMode)) return;  // changed again meanwhile
+        if (s->todo & flag(kStepSetMode)) return;  // changed again meanwhile
         memcpy(s->nav.mode, p, sizeof(s->nav.mode));
         if (!s->nav.hasMode) memcpy(s->was.mode, p, sizeof(s->was.mode));
         s->nav.hasMode = true;
     } else if (r.cls() == kClsCfg && r.id() == kIdNavLimit && r.length() == sizeof(s->nav.limit)) {
         answered(kStepGetLimit);
-        if (s->todo & bit(kStepSetLimit)) return;
+        if (s->todo & flag(kStepSetLimit)) return;
         memcpy(s->nav.limit, p, sizeof(s->nav.limit));
         if (!s->nav.hasLimit) memcpy(s->was.limit, p, sizeof(s->was.limit));
         s->nav.hasLimit = true;
@@ -222,8 +222,8 @@ void setUp(uint32_t now) {
     s->silent   = false;
     s->reboot   = false;
     s->todo |= kSetUp | kAskAll;
-    if (s->modeChanged) s->todo |= bit(kStepSetMode);
-    if (s->limitChanged) s->todo |= bit(kStepSetLimit);
+    if (s->modeChanged) s->todo |= flag(kStepSetMode);
+    if (s->limitChanged) s->todo |= flag(kStepSetLimit);
     s->waiting    = -1;
     s->tries      = 0;
     s->nextStep   = now;
@@ -397,10 +397,10 @@ bool set(Key k, int v, const char *&err) {
         if (k == kKeyFixMode) {
             s->modeChanged = true;
             s->nav.mode[0] = (uint8_t)s->set.motion;  // $PCAS11's, in the same message
-            s->todo |= bit(kStepSetMode);
+            s->todo |= flag(kStepSetMode);
         } else {
             s->limitChanged = true;
-            s->todo |= bit(kStepSetLimit);
+            s->todo |= flag(kStepSetLimit);
         }
         return true;
     } else {
@@ -411,10 +411,10 @@ bool set(Key k, int v, const char *&err) {
             return false;
         }
         s->set = n;
-        if (k == kKeyGps || k == kKeyGalileo || k == kKeyWaas) s->todo |= bit(kStepWaas) | bit(kStepSystems) | bit(kStepAskSignals);
-        else if (k == kKeyRate) s->todo |= bit(kStepRate);
-        else if (k == kKeyMotion) s->todo |= bit(kStepMotion) | bit(kStepGetMode);
-        else s->todo |= bit(kStepSentences);
+        if (k == kKeyGps || k == kKeyGalileo || k == kKeyWaas) s->todo |= flag(kStepWaas) | flag(kStepSystems) | flag(kStepAskSignals);
+        else if (k == kKeyRate) s->todo |= flag(kStepRate);
+        else if (k == kKeyMotion) s->todo |= flag(kStepMotion) | flag(kStepGetMode);
+        else s->todo |= flag(kStepSentences);
         s_log.changed(millis());
         return true;
     }
@@ -507,7 +507,7 @@ void tick() {
             // Still other systems, though told: again.
             if (after(now, s->repeatAt) && s->model.foreign(now, 1500)) {
                 s->repeatAt = now + kRepeatMs;
-                s->todo |= bit(kStepWaas) | bit(kStepSystems) | bit(kStepVersion);
+                s->todo |= flag(kStepWaas) | flag(kStepSystems) | flag(kStepVersion);
             }
             if (!s->reboot && after(now, s->lastLineMs + kSilentMs)) {  // unplugged, or its speed changed
                 s->model.restart(now, 0);
