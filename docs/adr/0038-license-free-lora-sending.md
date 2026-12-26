@@ -42,13 +42,34 @@ no app and no setting can get around it:
 - **How loud:** at most -7 dBm below 500 kHz (2 dB for the chip and nearly
   1 dB more), anything the chip can do (22 dBm) at 500 kHz.
 - **The default power is -7 dBm** instead of -5.
-- **LoRa Lab's limit break only widens listening** (down to 863 MHz).
+- **LoRa Lab's limit break never goes past the law.** The owner asked for the
+  widest legal range of every setting there, and the practical part of it in
+  usual mode:
+
+  | Setting | Usual | Limit break |
+  |---|---|---|
+  | Frequency | 903 to 927 MHz: may be sent on at any bandwidth | 150 to 960 MHz, all the radio can hear |
+  | Bandwidth | 62.5 to 500 kHz | 7.8 to 500 kHz |
+  | Spreading factor | 7 to 12 | 5 to 12 |
+  | Power | up to 20 dBm at 500 kHz | up to 22 dBm at 500 kHz |
+  | Power below 500 kHz | up to -7 dBm | the same: this is the legal limit |
+  | Sync word | the three known ones | any |
+  | Preamble | 8 to 32 symbols | 6 to 65535 |
+  | Over-current limit | 60 to 140 mA | 20 to 140 mA |
+  | Scan time a step | 0.3 to 4 ms | 0.1 to 10 ms |
+
+  Turning it off brings every setting back into the usual range.
 
 The other limits of ADR 0036 stay: armed only, 5 s at most, a timeout in the
 radio, no continuous carrier.
 
 ## Consequences
 
+- Below 902 and above 928 MHz the app only listens; FREQ says "RX ONLY". The
+  cap's filter and antenna are made for 868 to 923 MHz, so it hears little far
+  from there. Tuning by hand is not a "scanning receiver" in the sense of
+  [47 CFR 15.3(v)](https://www.law.cornell.edu/cfr/text/47/15.3), and the SCAN
+  page stays in 902-928 MHz.
 - 125 and 250 kHz, Meshtastic's and LoRaWAN's settings included, only reach a
   short way. 500 kHz is the setting for distance.
 - Meshtastic's lowest US channel (902.125 MHz at 250 kHz) can be heard but not

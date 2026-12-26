@@ -43,7 +43,7 @@ add a new record and mark the old one "Superseded by ADR-NNNN".
 | [0035](0035-motion-sensor-for-apps.md) | Apps may set the BMI270 motion sensor (rate, range, filter, power modes, step counter, any/no-motion) and read it (`imu.*`) through its registers; undone on exit by running M5Unified's setup again; features polled, interrupt pins unused; off-datasheet combinations gated in the app | Accepted |
 | [0036](0036-lora-radio-for-apps.md) | Apps may use the SX1262 LoRa radio on M5Stack's cap (`lora.*`, through RadioLib): receive, scan the band, tune, and send single packets only when armed and only inside 902-928 MHz; asleep and off the SD card's bus on exit | Accepted |
 | [0037](0037-apps-leave-memory-free.md) | Lua may not take the last 16 KB of free heap: its allocator checks the real free heap as well as the app's limit, so garbage is collected instead of firmware code running out and resetting the device | Accepted |
-| [0038](0038-license-free-lora-sending.md) | The firmware sends LoRa only as the US allows without a license: two bandwidths inside 902-928 MHz, and at most -7 dBm below 500 kHz; no limit break for sending (changes ADR 0036) | Accepted |
+| [0038](0038-license-free-lora-sending.md) | The firmware sends LoRa only as the US allows without a license: two bandwidths inside 902-928 MHz, and at most -7 dBm below 500 kHz; LoRa Lab's limit break gives the widest legal ranges (changes ADR 0036) | Accepted |
 
 ## Writing a new one
 
