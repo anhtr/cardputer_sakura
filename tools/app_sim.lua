@@ -304,8 +304,9 @@ function lora.set(name, v)
   elseif name == "bw" then
     lora_num(v, "value", "lora.set")
     local found = false
-    for _, b in ipairs(LORA_BWS) do found = found or math.abs(b - v) < 0.05 end
+    for _, b in ipairs(LORA_BWS) do if math.abs(b - v) < 0.05 then found = b end end
     if not found then return nil, "out of range" end
+    v = found
   elseif LORA_RANGES[name] then
     lora_num(v, "value", "lora.set")
     local r = LORA_RANGES[name]

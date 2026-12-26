@@ -22,7 +22,7 @@ The rules, for one channel without hopping (our reading, not legal advice):
   narrower may make 50 mV/m at 3 m. P = E²d²/30 gives -1.2 dBm radiated, so
   -4.2 dBm at the chip with the cap's
   [3 dBi antenna](https://docs.m5stack.com/en/cap/Cap_LoRa-1262). The SX1262's
-  power steps are accurate to 2 dB
+  power steps are typically accurate to 2 dB
   ([datasheet](https://m5stack-doc.oss-cn-shenzhen.aliyuncs.com/1177/DS_SX1261_2_V2-2.pdf),
   table 3-9).
 - [47 CFR 15.215(c)](https://www.law.cornell.edu/cfr/text/47/15.215): the
@@ -74,7 +74,10 @@ radio, no continuous carrier.
   short way. 500 kHz is the setting for distance.
 - Meshtastic's lowest US channel (902.125 MHz at 250 kHz) can be heard but not
   answered.
-- **What software can't settle:** the figures count on the antenna that comes
+- **What software can't settle:** the power is worked out, not measured. The
+  2 dB are typical and not a guarantee, and RadioLib's power table comes from
+  [tests on a few modules](https://github.com/jgromes/RadioLib/issues/1628),
+  within 1 to 2 dB. The figures count on the antenna that comes
   with the cap; one with more gain radiates more. Harmonics and other stray
   signals depend on the cap's hardware and were not measured. M5Stack's page
   for the cap names no FCC certification, and we couldn't confirm one.

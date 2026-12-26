@@ -415,6 +415,7 @@ local function send()
   if not armed then say("press a to arm first", C.orange); buzz(); return end
   if sending then return end
   if not maySend() then say("RX only here", C.orange); buzz(); return end
+  if not capPower(s.bw) then return end -- firmware before ADR 0038 sends louder
   local text, x = testText(), lora.status()
   local ms, err = lora.send(text)
   if not ms then say("send: " .. tostring(err), C.red); buzz(); return end

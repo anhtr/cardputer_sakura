@@ -124,6 +124,13 @@ class LoraLogic(unittest.TestCase):
         no = "outside 902-928 MHz"
         self.assertEqual(self.ask(*q), ["ok", "ok", "ok", no, "ok", no, "ok", no, "ok", no, no, no, no])
 
+    def test_bandwidth_is_the_one_the_chip_gets(self):
+        # 124.96 is taken as 125, so the band edge is 125 kHz's too.
+        q = self.settings(freq=902.24994, bw=124.96) + ["tx", "desc"]
+        self.assertEqual(self.ask(*q), ["outside 902-928 MHz", "902.250 sf9 bw125 4/5 -7dBm|27"])
+        q = self.settings(bw=499.96, power=22) + ["tx"]
+        self.assertEqual(self.ask(*q), ["ok"])
+
     def test_power_limit_below_500_khz(self):
         q = []
         for bw, power in ((125, -7), (125, -6), (250, 22), (7.8, -6), (7.8, -9), (500, -6), (500, 22)):

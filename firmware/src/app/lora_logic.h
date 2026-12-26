@@ -65,7 +65,11 @@ inline bool valid(Key k, double v) {
 inline void put(Settings &s, Key k, double v) {
     switch (k) {
         case kFreq: s.freq = (float)v; break;
-        case kBw: s.bw = (float)v; break;
+        case kBw:
+            // The exact bandwidth the chip gets, which txProblem() goes by.
+            for (float b : kBandwidths)
+                if (fabs(v - b) < 0.05) s.bw = b;
+            break;
         case kSf: s.sf = (int)v; break;
         case kCr: s.cr = (int)v; break;
         case kSync: s.sync = (int)v; break;
@@ -104,7 +108,8 @@ inline double airMs(const Settings &s, int len) {
 //   bandwidths from the edges, as LoRaWAN's lowest 500 kHz channel (903.0).
 // - How loud, at 500 kHz: up to 1 W (47 CFR 15.247), which the chip can't reach.
 // - How loud, below 500 kHz: 50 mV/m at 3 m (15.249), -4.2 dBm at the chip. The
-//   chip's steps are accurate to 2 dB (datasheet table 3-9), so -7.
+//   chip's steps are typically accurate to 2 dB (datasheet table 3-9), so -7.
+//   That is worked out, not measured on this cap.
 constexpr float kTxLow = 902.0f, kTxHigh = 928.0f;
 constexpr float kWideKhz  = 500;
 constexpr int kNarrowDbm  = -7;
