@@ -263,7 +263,7 @@ end
 
 local now_ms, exit_requested = 0, false
 
--- LoRa radio (ADR 0036): argument checks and limits as in api.cpp and
+-- LoRa radio (ADR 0036, 0038): argument checks and limits as in api.cpp and
 -- lora_logic.h, noise on the band, and a packet now and then. Starting fails
 -- once in a while, as with no cap plugged in.
 local lora = {}
@@ -275,7 +275,7 @@ local lr = { mode = "off" }
 local function lora_default()
   return { mode = "standby", armed = false, tx_end = 0, preambles = 0, packets = 0, crc_errors = 0, sent = 0,
     set = { freq = 915.0, bw = 125, sf = 9, cr = 5, sync = 0x12, preamble = 8, crc = true, iq = false,
-      boost = false, ldro = 2, power = -5, ocp = 140 } }
+      boost = false, ldro = 2, power = -7, ocp = 140 } }
 end
 local function lora_settle() -- a finished transmission goes back to what it was
   if lr.mode == "tx" and now_ms >= lr.tx_end then lr.mode = lr.after; lr.sent = lr.sent + 1 end
@@ -371,7 +371,8 @@ function lora.send(data)
   if e then return nil, e end
   local x = lr.set
   if not lr.armed then return nil, "not armed" end
-  if x.freq - x.bw / 2000 < 902 or x.freq + x.bw / 2000 > 928 then return nil, "outside 902-928 MHz" end
+  if x.freq < 902 + x.bw / 500 or x.freq > 928 - x.bw / 500 then return nil, "outside 902-928 MHz" end
+  if x.bw < 500 and x.power > -7 then return nil, "too much power" end
   if #data < 1 or #data > 255 then return nil, "1 to 255 bytes" end
   local ms = lora_air(#data)
   if ms > 5000 then return nil, "over 5 s on the air" end

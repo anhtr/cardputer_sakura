@@ -25,7 +25,7 @@ struct Settings {
     bool iq       = false;   // inverted IQ (LoRaWAN downlinks)
     bool boost    = false;   // boosted receiver gain: hears more, draws more
     int ldro      = 2;       // low data rate optimization: 0 off, 1 on, 2 automatic
-    int power     = -5;      // dBm at the chip, -9..22
+    int power     = -7;      // dBm at the chip, -9..22
     int ocp       = 140;     // over-current limit, mA
 };
 
@@ -36,7 +36,7 @@ constexpr const char *kKeyNames[kKeys + 1] = {"freq", "bw",    "sf",   "cr",    
 constexpr float kBandwidths[10] = {7.8f, 10.4f, 15.6f, 20.8f, 31.25f, 41.7f, 62.5f, 125, 250, 500};
 
 // What the chip can do (datasheet table 3-7: 150 to 960 MHz). Where it may
-// transmit is txAllowed().
+// transmit, and how loud, is txProblem().
 inline bool valid(Key k, double v) {
     if (!(v == v)) return false;
     if (k == kFreq) return v >= 150 && v <= 960;
@@ -97,11 +97,24 @@ inline double airMs(const Settings &s, int len) {
     return syms * symbolMs(s);
 }
 
-// The US license-free band (47 CFR 15.247 and 15.249): the whole signal has
-// to fit in it. The firmware transmits nowhere else.
+// What the US allows without a license in 902-928 MHz, on one channel with the
+// cap's own 3 dBi antenna (ADR 0038). The firmware sends nothing else.
+//
+// - Where: the signal and its skirts stay in the band. The center keeps two
+//   bandwidths from the edges, as LoRaWAN's lowest 500 kHz channel (903.0).
+// - How loud, at 500 kHz: up to 1 W (47 CFR 15.247), which the chip can't reach.
+// - How loud, below 500 kHz: 50 mV/m at 3 m (15.249), -4.2 dBm at the chip. The
+//   chip's steps are accurate to 2 dB (datasheet table 3-9), so -7.
 constexpr float kTxLow = 902.0f, kTxHigh = 928.0f;
-inline bool txAllowed(const Settings &s) {
-    return s.freq - s.bw / 2000 >= kTxLow && s.freq + s.bw / 2000 <= kTxHigh;
+constexpr float kWideKhz  = 500;
+constexpr int kNarrowDbm  = -7;
+
+// Why these settings may not be sent with, or null if they may.
+inline const char *txProblem(const Settings &s) {
+    float keep = 2 * s.bw / 1000;
+    if (s.freq < kTxLow + keep || s.freq > kTxHigh - keep) return "outside 902-928 MHz";
+    if (s.bw < kWideKhz && s.power > kNarrowDbm) return "too much power";
+    return nullptr;
 }
 
 // Whether the image rejection calibrated at `a` MHz still holds at `b`. The

@@ -307,7 +307,7 @@ M5Stack warns it can permanently damage the radio.
 | `lora.rssi()` | Signal strength on the channel now, in dBm. Needs `lora.receive()`; `nil, error` otherwise |
 | `lora.sweep(start_mhz, step_mhz, count [, dwell_us])` | Signal strength at `count` (1 to 32) frequencies, `dwell_us` (100 to 10000, default 1000) each, as a list of dBm. Blocks for about `count` x (dwell + 0.1 ms). Leaves the radio idle on its own frequency: call `lora.receive()` again |
 | `lora.arm(on [, no_switch])` | Allows `lora.send()` until the app exits, `lora.stop()` or `lora.arm(false)`. Returns `true` or `nil, error`: `"no antenna switch"` or `"antenna switch is off"` when the cap's antenna switch can't be checked, because sending into an open switch can damage the radio. Pass `no_switch` true only when the user says it is a Cap LoRa868, which has none. Ask the user whether the antenna is on first |
-| `lora.send(data)` | Starts sending one packet of 1 to 255 bytes and returns at once with its time on air in ms (`lora.status()` then counts it in `sent` or `send_errors`), or `nil, error`: `"not armed"`, `"outside 902-928 MHz"` (the whole signal must fit in the US band), `"over 5 s on the air"`, `"sending"`. The radio receives again afterwards if it was |
+| `lora.send(data)` | Starts sending one packet of 1 to 255 bytes and returns at once with its time on air in ms (`lora.status()` then counts it in `sent` or `send_errors`), or `nil, error`: `"not armed"`, `"outside 902-928 MHz"`, `"too much power"` (see below), `"over 5 s on the air"`, `"sending"`. The radio receives again afterwards if it was |
 | `lora.airtime(bytes)` | Time on air in ms of a packet that long with the settings now |
 | `lora.status()` | `{mode, chip_mode, raw, errors, armed, preambles, headers, header_errors, crc_errors, packets, dropped, sent, send_errors}`: `mode` is what was asked for (`"off"`, `"standby"`, `"rx"`, `"tx"`), `chip_mode` what the radio reports, `raw` its status byte, `errors` its device error bits. The counts are since `lora.start()` |
 | `lora.info()` | `{chip, version, module, ldro_on}` plus every setting. `module` is `"Cap LoRa-1262"`, or `"no antenna switch"` (a Cap LoRa868, or a Cap LoRa-1262 whose switch didn't answer). `nil, error` when off |
@@ -325,14 +325,24 @@ M5Stack warns it can permanently damage the radio.
 | `"iq"` | Boolean: inverted IQ (LoRaWAN downlinks) | false |
 | `"boost"` | Boolean: boosted receiver gain, a little more reach for more current | false |
 | `"ldro"` | Low data rate optimization: 0 off, 1 on, 2 automatic | 2 |
-| `"power"` | -9 to 22 dBm at the chip. In the US, one narrow channel is limited to about -4 with the cap's antenna; more needs 500 kHz of bandwidth or frequency hopping (ADR 0036) | -5 |
+| `"power"` | -9 to 22 dBm at the chip. Below 500 kHz of bandwidth nothing is sent above -7 (see below) | -7 |
 | `"ocp"` | Over-current limit, 20 to 140 mA. Too low cuts the output at high power | 140 |
+
+**Sending is held to what the US allows without a license**, in the firmware,
+so an app can't get around it (ADR 0038):
+
+- `freq` at least two bandwidths inside 902-928 MHz: 902.25 to 927.75 at
+  125 kHz, 903 to 927 at 500 kHz;
+- `power` at most -7 dBm below 500 kHz of bandwidth, any at 500 kHz.
+
+Receiving has no such limits. The power figures count on the 3 dBi antenna
+that comes with the cap.
 
 Two radios hear each other only with the same `freq`, `bw`, `sf`, `sync` and
 `iq`.
 
 Changes show in the event log (if it is on) as `lora` rows (`"915.000 sf9
-bw125 4/5 -5dBm"`), once a run of changes settles, and each time sending
+bw125 4/5 -7dBm"`), once a run of changes settles, and each time sending
 starts as a `lora_tx` row (`lora.status()` counts how they ended).
 
 ## Network

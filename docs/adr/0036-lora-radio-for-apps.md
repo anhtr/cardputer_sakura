@@ -1,6 +1,6 @@
 # 0036. LoRa radio for apps
 
-- **Status:** Accepted
+- **Status:** Accepted; sending limits replaced by ADR 0038
 - **Date:** 2026-12-25
 
 ## Context

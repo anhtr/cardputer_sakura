@@ -17,7 +17,7 @@
 --   i      inverted IQ               b      boosted receiver gain
 --   o      low data rate opt.        7 / u  transmit power
 --   8 / j  over-current limit        9 / h  scan time per step
---   l      limit break               k      key beeps
+--   l      listen down to 863 MHz    k      key beeps
 --   a      arm transmitting (asks whether the antenna is on)
 --   s      send one test packet (only when armed)
 --   Del    reset everything     Enter  write a log row
@@ -26,10 +26,9 @@
 -- the strongest reading in its 0.5 MHz.
 --
 -- NEVER send without the antenna: M5Stack warns it can damage the radio. The
--- firmware sends only inside 902-928 MHz (US). Below 500 kHz bandwidth this app
--- keeps the power at -5 dBm or less (47 CFR 15.249, with the cap's 3 dBi
--- antenna) unless the limit break is on: more needs frequency hopping, which
--- this app doesn't do. Leaving the app (Fn+Esc) puts the radio to sleep.
+-- firmware sends only what the US allows without a license (ADR 0038): inside
+-- 902-928 MHz, and below 500 kHz bandwidth at -7 dBm or less. That counts on the
+-- cap's own antenna. The limit break only lets it listen lower. Leaving the app (Fn+Esc) puts the radio to sleep.
 --
 -- Log rows (Enter, each packet received, sent or failed to send, and every
 -- 60 s) go to log_b<boot>.csv in the app's data folder. No setting is saved.
@@ -50,7 +49,7 @@ local OCPS = { 60, 80, 100, 120, 140 }            -- mA
 local DWELLS = { 300, 1000, 2000, 4000 }          -- us per scan step
 local LDROS = { "auto", "off", "on" }             -- lora.set("ldro"): 2, 0, 1
 local LDRO_CODE = { 2, 0, 1 }
-local QUIET_DBM = -5   -- the most below 500 kHz without the limit break
+local QUIET_DBM = -7   -- the most below 500 kHz: the firmware sends nothing louder
 local MAX_DBM = 22
 local N = 150          -- signal readings kept: the graph is 1 px each
 local FLOOR_N = 64     -- readings in the noise floor
@@ -131,13 +130,17 @@ local function push(name, value)
   return ok
 end
 
-local function maxPower(bw, limit)
-  return (limit or BWS[bw] >= 500) and MAX_DBM or QUIET_DBM
+local function maxPower(bw) return BWS[bw] >= 500 and MAX_DBM or QUIET_DBM end
+
+-- Would the firmware send here? Two bandwidths from the band's edges.
+local function maySend()
+  local keep = BWS[s.bw] / 500
+  return s.freq >= 902 + keep and s.freq <= 928 - keep
 end
 
 -- Brings the power down to what bandwidth `bw` allows, before it is used.
-local function capPower(bw, limit)
-  local most = maxPower(bw, limit)
+local function capPower(bw)
+  local most = maxPower(bw)
   if s.power <= most then return true end
   if not push("power", most) then return false end
   s.power = most
@@ -184,7 +187,7 @@ end
 local function change(field, lo, hi, dir, name, value)
   local n = s[field] + dir
   if n < lo or n > hi then buzz(); return end
-  if field == "bw" and not capPower(n, s.limit) then return end
+  if field == "bw" and not capPower(n) then return end
   if name and not push(name, value and value(n) or n) then settingChanged(); return end
   s[field] = n
   blip((n - lo) / math.max(1, hi - lo))
@@ -201,7 +204,7 @@ end
 -- Puts all of `n` into the radio, the power first when it goes down. `s` only
 -- becomes `n` once all of it is in; otherwise it says what the radio has.
 local function applyAll(n)
-  n.power = math.min(n.power, maxPower(n.bw, n.limit))
+  n.power = math.min(n.power, maxPower(n.bw))
   local ok = (n.power >= s.power or push("power", n.power))
     and push("freq", n.freq) and push("bw", BWS[n.bw]) and push("sf", n.sf) and push("cr", n.cr)
     and push("sync", SYNCS[n.sync]) and push("preamble", PREAMBLES[n.pre]) and push("crc", n.crc)
@@ -226,8 +229,8 @@ end
 local function changePower(dir)
   local n = s.power + dir
   if n < -9 or n > MAX_DBM then buzz(); return end
-  if n > maxPower(s.bw, s.limit) then
-    say("under 500 kHz: LIMIT", C.orange)
+  if n > maxPower(s.bw) then
+    say("more needs 500 kHz", C.orange)
     buzz()
     return
   end
@@ -237,7 +240,6 @@ end
 
 local function toggleLimit()
   if s.limit then -- off only once the radio is back inside
-    if not capPower(s.bw, false) then return end
     if s.freq < 902 then
       if not push("freq", 915.0) then return end
       s.freq = 915.0
@@ -245,7 +247,7 @@ local function toggleLimit()
     s.limit = false
   else
     s.limit = true
-    say("limit break: know your rules", C.orange)
+    say("RX from 863 MHz", C.orange)
   end
   toggled(s.limit)
   settingChanged()
@@ -368,6 +370,7 @@ local function testText() return string.format("LoRa Lab %d", sentN + 1) end
 local function send()
   if not armed then say("press a to arm first", C.orange); buzz(); return end
   if sending then return end
+  if not maySend() then say("RX only here", C.orange); buzz(); return end
   local text, x = testText(), lora.status()
   local ms, err = lora.send(text)
   if not ms then say("send: " .. tostring(err), C.red); buzz(); return end
@@ -540,11 +543,11 @@ local function onOff(v) return v and "on" or "off" end
 
 -- The rows of the SET page: { keys, label, value, changed, note, bad }.
 local function rowsNow()
-  local loud = s.power > QUIET_DBM and BWS[s.bw] < 500
+  local rxOnly = not maySend()
   local symMs = (1 << s.sf) / BWS[s.bw]
   return {
     { "p", "PRESET", PRESETS[s.preset].name, s.preset ~= 1, "sets rows below" },
-    { "1/q", "FREQ", string.format("%.3f", s.freq), s.freq ~= D.freq, s.freq < 902 and "RX ONLY" or "MHz", s.freq < 902 },
+    { "1/q", "FREQ", string.format("%.3f", s.freq), s.freq ~= D.freq, rxOnly and "RX ONLY" or "MHz", rxOnly },
     { "f", "STEP", string.format("%g", STEPS[s.step] * 1000), s.step ~= D.step, "kHz" },
     { "2/w", "BANDW", string.format("%g", BWS[s.bw]), s.bw ~= D.bw, "kHz" },
     { "3/e", "SF", tostring(s.sf), s.sf ~= D.sf, string.format("%.2f ms/symbol", symMs) },
@@ -555,11 +558,11 @@ local function rowsNow()
     { "i", "INV IQ", onOff(s.iq), s.iq ~= D.iq, "LoRaWAN downlink" },
     { "b", "BOOST", onOff(s.boost), s.boost ~= D.boost, "receiver gain" },
     { "o", "LDRO", LDROS[s.ldro], s.ldro ~= D.ldro, "low data rate" },
-    { "7/u", "POWER", s.power .. " dBm", s.power ~= D.power, loud and "OVER 15.249" or "send power", loud },
+    { "7/u", "POWER", s.power .. " dBm", s.power ~= D.power, BWS[s.bw] < 500 and "-7 max here" or "send power" },
     { "8/j", "OCP", OCPS[s.ocp] .. " mA", s.ocp ~= D.ocp, "current limit" },
     { "9/h", "DWELL", string.format("%g ms", DWELLS[s.dwell] / 1000), s.dwell ~= D.dwell, "per SCAN step" },
     { "a", "ARM TX", armed and "ARMED" or "off", armed, "asks: antenna on?" },
-    { "l", "LIMIT", s.limit and "ON" or "off", s.limit, "863 MHz, power" },
+    { "l", "LIMIT", s.limit and "ON" or "off", s.limit, "listen from 863" },
     { "k", "SOUND", onOff(s.sound), not s.sound, "key beeps" },
   }
 end
@@ -708,7 +711,7 @@ local HELP = {
   "SCAN: \27\26 marker, g tunes to it",
   "a arm, then s sends one test packet.",
   "NEVER send without the antenna on.",
-  "Under 500 kHz: -5 dBm unless l (limit)",
+  "Under 500 kHz: -7 dBm at most (US)",
   "k beeps  Enter log row  Del reset",
   "Fn+Esc leaves; the radio sleeps.",
 }
