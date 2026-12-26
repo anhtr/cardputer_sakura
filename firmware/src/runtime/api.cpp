@@ -16,6 +16,8 @@
 #include "../app/events.h"
 #include "../app/imu_lab.h"
 #include "../app/imu_logic.h"
+#include "../app/lora_lab.h"
+#include "../app/lora_logic.h"
 #include "../app/panel_lab.h"
 #include "../app/sakura_files.h"
 #include "../app/screen_off.h"
@@ -346,7 +348,9 @@ int pushErr(lua_State *L, const char *err) {
     return 2;
 }
 
-int pushOk(lua_State *L, bool ok, const char *err) {
+// `err` by reference: callers pass the call that sets it as `ok`, and C++ may
+// read a plain argument before that call has run.
+int pushOk(lua_State *L, bool ok, const char *const &err) {
     if (!ok) return pushErr(L, err);
     lua_pushboolean(L, true);
     return 1;
@@ -636,6 +640,181 @@ int l_imuReset(lua_State *L) {
     bool ok = imu_lab::reset(err);
     lua_host::touch();  // the config upload takes a moment
     return pushOk(L, ok, err);
+}
+
+// ------------------------------------------------------------------ lora ---
+// The SX1262 LoRa radio on M5Stack's LoRa cap, for apps/loralab (ADR 0036).
+// Off until lora.start(); cleanup() puts it back to sleep.
+
+// lora.start() -> true | nil, err
+int l_loraStart(lua_State *L) {
+    const char *err = "";
+    bool ok = lora_lab::start(err);
+    lua_host::touch();
+    return pushOk(L, ok, err);
+}
+
+int l_loraStop(lua_State *) {
+    lora_lab::stop();
+    return 0;
+}
+
+// lora.set(name, value) -> true | nil, err
+int l_loraSet(lua_State *L) {
+    auto k = (lora_logic::Key)luaL_checkoption(L, 1, nullptr, lora_logic::kKeyNames);
+    double v = lua_isboolean(L, 2) ? lua_toboolean(L, 2) : (double)luaL_checknumber(L, 2);
+    if (!lora_logic::valid(k, v)) return pushErr(L, "out of range");
+    const char *err = "";
+    return pushOk(L, lora_lab::set(k, v, err), err);
+}
+
+int l_loraReceive(lua_State *L) {
+    const char *err = "";
+    return pushOk(L, lora_lab::receive(err), err);
+}
+
+int l_loraStandby(lua_State *L) {
+    const char *err = "";
+    return pushOk(L, lora_lab::standby(err), err);
+}
+
+// lora.rssi() -> dbm | nil, err
+int l_loraRssi(lua_State *L) {
+    float dbm;
+    const char *err = "";
+    if (!lora_lab::rssi(dbm, err)) return pushErr(L, err);
+    lua_pushnumber(L, dbm);
+    return 1;
+}
+
+// lora.sweep(start_mhz, step_mhz, count [, dwell_us]) -> {dbm, ...} | nil, err
+int l_loraSweep(lua_State *L) {
+    float start = luaL_checknumber(L, 1), step = luaL_checknumber(L, 2);
+    lua_Integer n = luaL_checkinteger(L, 3), dwell = luaL_optinteger(L, 4, 1000);
+    if (n < 1 || n > lora_lab::kMaxSweep) return luaL_argerror(L, 3, "1..32");
+    if (dwell < 100 || dwell > 10000) return luaL_argerror(L, 4, "100..10000");
+    if (!lora_logic::valid(lora_logic::kFreq, start) ||
+        !lora_logic::valid(lora_logic::kFreq, start + step * (n - 1)))
+        return pushErr(L, "out of range");
+    float dbm[lora_lab::kMaxSweep];
+    const char *err = "";
+    if (!lora_lab::sweep(start, step, (int)n, (uint32_t)dwell, dbm, err)) return pushErr(L, err);
+    lua_createtable(L, (int)n, 0);
+    for (int i = 0; i < n; i++) {
+        lua_pushnumber(L, dbm[i]);
+        lua_rawseti(L, -2, i + 1);
+    }
+    return 1;
+}
+
+void setNum(lua_State *L, const char *k, lua_Number v) {
+    lua_pushnumber(L, v);
+    lua_setfield(L, -2, k);
+}
+
+void setStr(lua_State *L, const char *k, const char *v) {
+    lua_pushstring(L, v);
+    lua_setfield(L, -2, k);
+}
+
+// lora.packet() -> data, {...} | nil
+int l_loraPacket(lua_State *L) {
+    const lora_lab::Packet *p = lora_lab::takePacket();
+    if (!p) {
+        lua_pushnil(L);
+        return 1;
+    }
+    lua_pushlstring(L, (const char *)p->data, p->len);
+    lua_createtable(L, 0, 6);
+    setNum(L, "rssi", p->rssi);
+    setNum(L, "snr", p->snr);
+    setNum(L, "signal", p->signal);
+    setNum(L, "freq_error", p->freqErr);
+    setBool(L, "crc_ok", p->crcOk);
+    setInt(L, "ms", (lua_Integer)p->ms);
+    return 2;
+}
+
+// lora.airtime(bytes) -> ms, with the settings now
+int l_loraAirtime(lua_State *L) {
+    lua_Integer n = luaL_checkinteger(L, 1);
+    if (n < 1 || n > lora_logic::kMaxLen) return luaL_argerror(L, 1, "1..255");
+    lua_pushnumber(L, (lua_Number)lora_logic::airMs(lora_lab::settings(), (int)n));
+    return 1;
+}
+
+// lora.arm(on [, no_switch]) -> true | nil, err
+int l_loraArm(lua_State *L) {
+    const char *err = "";
+    return pushOk(L, lora_lab::arm(lua_toboolean(L, 1), lua_toboolean(L, 2), err), err);
+}
+
+// lora.send(data) -> airtime_ms | nil, err
+int l_loraSend(lua_State *L) {
+    size_t len;
+    const char *data = luaL_checklstring(L, 1, &len);
+    float ms;
+    const char *err = "";
+    if (len > (size_t)lora_logic::kMaxLen) return pushErr(L, "1 to 255 bytes");
+    if (!lora_lab::send((const uint8_t *)data, (int)len, ms, err)) return pushErr(L, err);
+    lua_pushnumber(L, ms);
+    return 1;
+}
+
+// lora.status() -> {...} (fields in docs/APP_API.md)
+int l_loraStatus(lua_State *L) {
+    lora_lab::Status s = lora_lab::status();
+    lua_createtable(L, 0, 13);
+    setStr(L, "mode", s.mode);
+    setStr(L, "chip_mode", s.chipMode);
+    setInt(L, "raw", s.raw);
+    setInt(L, "errors", s.errors);
+    setBool(L, "armed", lora_lab::armed());
+    setInt(L, "preambles", s.preambles);
+    setInt(L, "headers", s.headers);
+    setInt(L, "header_errors", s.headerErrs);
+    setInt(L, "crc_errors", s.crcErrs);
+    setInt(L, "packets", s.packets);
+    setInt(L, "dropped", s.dropped);
+    setInt(L, "sent", s.sent);
+    setInt(L, "send_errors", s.sendErrs);
+    return 1;
+}
+
+// lora.info() -> {...} | nil, err
+int l_loraInfo(lua_State *L) {
+    if (!lora_lab::started()) return pushErr(L, "not started");
+    const lora_logic::Settings &s = lora_lab::settings();
+    lua_createtable(L, 0, 15);
+    setStr(L, "chip", "SX1262");
+    setStr(L, "version", lora_lab::info().version);
+    setStr(L, "module", lora_lab::info().module);
+    setNum(L, "freq", s.freq);
+    setNum(L, "bw", s.bw);
+    setInt(L, "sf", s.sf);
+    setInt(L, "cr", s.cr);
+    setInt(L, "sync", s.sync);
+    setInt(L, "preamble", s.preamble);
+    setBool(L, "crc", s.crc);
+    setBool(L, "iq", s.iq);
+    setBool(L, "boost", s.boost);
+    setInt(L, "ldro", s.ldro);
+    setBool(L, "ldro_on", lora_logic::ldroOn(s));
+    setInt(L, "power", s.power);
+    setInt(L, "ocp", s.ocp);
+    return 1;
+}
+
+// lora.registers(addr [, count]) -> string of bytes | nil, err
+int l_loraRegisters(lua_State *L) {
+    lua_Integer addr = luaL_checkinteger(L, 1), n = luaL_optinteger(L, 2, 1);
+    if (addr < 0 || addr > 0x0FFF) return luaL_argerror(L, 1, "0..0xFFF");
+    if (n < 1 || n > 16) return luaL_argerror(L, 2, "1..16");
+    uint8_t buf[16];
+    const char *err = "";
+    if (!lora_lab::readRegs((uint16_t)addr, buf, (int)n, err)) return pushErr(L, err);
+    lua_pushlstring(L, (const char *)buf, (size_t)n);
+    return 1;
 }
 
 // ------------------------------------------------------------------ wifi ---
@@ -1198,6 +1377,14 @@ void registerAll(lua_State *L) {
         {"reset", l_imuReset},   {nullptr, nullptr}};
     newLib(L, "imu", imu);
 
+    static const luaL_Reg lora[] = {
+        {"start", l_loraStart},     {"stop", l_loraStop},       {"set", l_loraSet},
+        {"receive", l_loraReceive}, {"standby", l_loraStandby}, {"rssi", l_loraRssi},
+        {"sweep", l_loraSweep},     {"packet", l_loraPacket},   {"airtime", l_loraAirtime},
+        {"arm", l_loraArm},         {"send", l_loraSend},       {"status", l_loraStatus},
+        {"info", l_loraInfo},       {"registers", l_loraRegisters}, {nullptr, nullptr}};
+    newLib(L, "lora", lora);
+
     static const luaL_Reg wifi[] = {
         {"radio", l_wifiRadio},       {"tx_power", l_wifiTxPower},   {"power_save", l_wifiPowerSave},
         {"protocol", l_wifiProtocol}, {"bandwidth", l_wifiBandwidth}, {"listen_interval", l_wifiListen},
@@ -1242,6 +1429,7 @@ void tick() {
     panel_lab::tick();
     cpu_lab::tick();  // ADR 0033
     imu_lab::tick();  // ADR 0035
+    lora_lab::tick();  // ADR 0036: takes in packets, ends a transmission
     wifi_lab::tick();  // ADR 0034
 }
 
@@ -1264,6 +1452,9 @@ void cleanup() {
     // The motion sensor (ADR 0035): set up again as at boot if the app changed
     // anything, so a setting never outlives the app.
     imu_lab::restore();
+    // The LoRa radio (ADR 0036): asleep, nothing sent any more, off the SD
+    // card's bus.
+    lora_lab::restore();
     s_direct = s_overdrawn = false;
     if (s_canvas) {
         s_canvas->deleteSprite();

@@ -41,6 +41,7 @@ add a new record and mark the old one "Superseded by ADR-NNNN".
 | [0033](0033-cpu-clock-and-light-sleep-for-apps.md) | Apps may set the CPU clock (`cpu.freq`) and light-sleep between frames (`cpu.light_sleep`); 240 MHz is put back first thing on exit; below 80 MHz refused while Wi-Fi is on, and gated in the app; automatic light sleep not available (framework built without power management) | Accepted |
 | [0034](0034-wifi-radio-settings-for-apps.md) | Apps may set the Wi-Fi transmit power, power save, listen interval, protocol and bandwidth (`wifi.*`), scan, ping and time a download; undone on exit by restarting the radio; turning it on and off stays with `wifi_setup`; out-of-range values gated in the app | Accepted |
 | [0035](0035-motion-sensor-for-apps.md) | Apps may set the BMI270 motion sensor (rate, range, filter, power modes, step counter, any/no-motion) and read it (`imu.*`) through its registers; undone on exit by running M5Unified's setup again; features polled, interrupt pins unused; off-datasheet combinations gated in the app | Accepted |
+| [0036](0036-lora-radio-for-apps.md) | Apps may use the SX1262 LoRa radio on M5Stack's cap (`lora.*`, through RadioLib): receive, scan the band, tune, and send single packets only when armed and only inside 902-928 MHz; asleep and off the SD card's bus on exit | Accepted |
 
 ## Writing a new one
 

@@ -13,6 +13,7 @@
 
 #include "app/app.h"
 #include "app/events.h"
+#include "app/lora_lab.h"
 #include "app/sys_input.h"
 #include "system/boot_guard.h"
 #include "system/config.h"
@@ -76,6 +77,7 @@ void setup() {
         while (true) delay(1000);
     }
 
+    lora_lab::deselect();  // a plugged-in LoRa cap shares the SD card's bus (ADR 0036)
     storage::mount();  // apps live on the SD card; fine if there is none
     splash();
 
