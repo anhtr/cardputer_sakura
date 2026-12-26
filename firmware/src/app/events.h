@@ -4,8 +4,9 @@
 // the LED going on or off (ADR 0027), battery_low and power_off (ADR 0026),
 // an app's low-level backlight and panel changes (ADR 0032), and its CPU
 // clock and light sleep (`cpu`, ADR 0033), its Wi-Fi radio settings
-// (`wifi_radio`, ADR 0034), and the LoRa radio's settings and each packet it
-// starts to send (`lora`, `lora_tx`, ADR 0036).
+// (`wifi_radio`, ADR 0034), the LoRa radio's settings and each packet it
+// starts to send (`lora`, `lora_tx`, ADR 0036), and the GPS receiver's settings
+// (`gps`, ADR 0039; never a position, because these files are synced).
 // Only events the firmware sees happen, never states or guesses: charging is
 // not logged, because the Cardputer can only guess it from the voltage
 // (battery_detect.h). ADR 0021.
