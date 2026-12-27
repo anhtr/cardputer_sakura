@@ -640,7 +640,7 @@ function mic.wave(n, every)
   int(n, "count", "mic.wave"); int(every, "every", "mic.wave", true)
   every = every or 1
   if n < 1 or n > 1024 then fail(2, "bad argument #1 to 'wave' (1..1024)") end
-  if every < 1 or n * every > 1024 then fail(2, "bad argument #2 to 'wave' (count x every is at most 1024)") end
+  if every < 1 or every > 1024 // n then fail(2, "bad argument #2 to 'wave' (count x every is at most 1024)") end
   if not mic_ready() then return nil end
   local t = {}
   for k = 1, n do t[k] = string.pack("<i2", math.random(-900, 900)) end
@@ -833,7 +833,7 @@ function net.get(url, max) str(url, "url", "net.get"); int(max, "max_bytes", "ne
   if url:sub(1, 8) == "https://" and network ~= "https" then return nil, "https not declared" end
   return nil, "offline (simulator)" end
 
-local files = {}
+local files = {} -- real temporary files, so that they don't count as the app's memory
 local storage = {}
 local function fname(n, fn)
   str(n, "name", fn)
@@ -843,10 +843,25 @@ local function fname(n, fn)
   end
   return n
 end
-function storage.read(n) return files[fname(n, "storage.read")] end
-function storage.write(n, d) str(d, "data", "storage.write"); files[fname(n, "storage.write")] = tostring(d); return true end
+function storage.read(n)
+  local f = files[fname(n, "storage.read")]
+  if not f then return nil end
+  f:seek("set")
+  return f:read("a")
+end
+function storage.write(n, d)
+  str(d, "data", "storage.write")
+  n = fname(n, "storage.write")
+  if files[n] then files[n]:close() end
+  files[n] = assert(io.tmpfile())
+  files[n]:write(tostring(d))
+  return true
+end
 function storage.append(n, d) str(d, "data", "storage.append"); n = fname(n, "storage.append")
-  files[n] = (files[n] or "") .. tostring(d); return true end
+  files[n] = files[n] or assert(io.tmpfile())
+  files[n]:seek("end")
+  files[n]:write(tostring(d))
+  return true end
 function storage.exists(n) return files[fname(n, "storage.exists")] ~= nil end
 
 local app_memory -- defined below, once the simulator's own memory is known
@@ -901,11 +916,7 @@ env.require = app_require
 
 collectgarbage("collect")
 local baseline = collectgarbage("count") * 1024 -- the simulator's own memory
-app_memory = function()
-  local on_card = 0 -- the files the app wrote: on the device they are not in memory
-  for _, text in pairs(files) do on_card = on_card + #text end
-  return math.max(0, collectgarbage("count") * 1024 - baseline - on_card)
-end
+app_memory = function() return math.max(0, collectgarbage("count") * 1024 - baseline) end
 
 local function guarded(fn, ...)
   local start = os.clock()

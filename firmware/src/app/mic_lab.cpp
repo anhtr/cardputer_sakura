@@ -89,6 +89,7 @@ uint16_t s_playLen[kPlayBlocks];
 std::atomic<uint32_t> s_read{0}, s_queued{0}, s_released{0};
 std::atomic<bool> s_queueing{false}, s_feeding{false};
 uint32_t s_playLeft = 0, s_playEnd = 0;
+bool s_playEnding = false;  // s_playEnd is set
 float s_factor    = 1;
 State s_after     = kListening;  // what a clip or a beep goes back to
 bool s_beeping    = false;
@@ -141,10 +142,9 @@ bool codecOn() {
 
 void codecOff() {
     if (!s_codecOn) return;
-    wr(0x0D, 0xFC);
-    wr(0x0E, 0x6A);
-    wr(0x00, 0x00);
-    s_codecOn = false;
+    bool ok = wr(0x0D, 0xFC);
+    ok      = wr(0x0E, 0x6A) && ok;
+    s_codecOn = !(wr(0x00, 0x00) && ok);  // tried again by stop() if it failed
 }
 
 // ---------------------------------------------------------------- samples ---
@@ -296,10 +296,13 @@ bool ours(const char *name, char *path, size_t n) {
     return true;
 }
 
+void countLost() { s_lost += s_overflows.exchange(0); }
+
 void finishRecording(bool keep, const char *why) {
     if (s_state != kRecording) return;
     s_state     = kListening;
     s_error     = why;
+    countLost();
     s_clip.lost = s_lost - s_recLost;
     s_clip.peak = dbByte(s_recMeter.peakDb());
     char path[64];
@@ -315,8 +318,8 @@ void finishRecording(bool keep, const char *why) {
     }
     s_file.close();
     if (!keep) {
-        SD.remove(path);
-        s_name[0] = 0;
+        if (SD.remove(path)) s_name[0] = 0;
+        else if (!*s_error) s_error = "sd card: not erased";
         return;
     }
     char d[settle_log::kTextMax];  // never what was heard
@@ -375,7 +378,7 @@ void takeSamples() {
         if (i2s_channel_read(s_rx, s_block, kBlockBytes, &got, 0) != ESP_OK || got != kBlockBytes) break;
         takeBlock();
     }
-    s_lost += s_overflows.exchange(0);
+    countLost();
 }
 
 // ---------------------------------------------------------------- playing ---
@@ -440,11 +443,14 @@ void feed() {
     readAhead();
     queueNext();
     if (s_playLeft || s_released != s_read) {
-        s_playEnd = 0;
+        s_playEnding = false;
         return;
     }
     // The last block is still in the speaker's own buffers for a moment.
-    if (!s_playEnd) s_playEnd = millis() | 1;
+    if (!s_playEnding) {
+        s_playEnding = true;
+        s_playEnd    = millis();
+    }
     if (millis() - s_playEnd > 80) endPlaying();
 }
 
@@ -535,13 +541,19 @@ bool set(Key k, double v, const char *&err) {
     Settings prev = s_set;
     s_set         = next;
     // Written when it is next switched on if it is off now.
-    if (s_codecOn && !writeSettings()) {
+    if (s_running && !writeSettings()) {
         s_set = prev;
         err   = "i2c error";
+        if (!writeSettings()) {  // some may be in, some not
+            deaf();
+            forgetSamples();
+            s_state = kPaused;
+            s_error = err;
+        }
         return false;
     }
     changed();
-    if (!s_codecOn) return true;
+    if (!s_running) return true;
     if (rate) {
         forgetSamples();
         if (!runInput(err)) {
@@ -650,6 +662,7 @@ bool record(const char *&err) {
         return false;
     }
     s_recMeter.clear();
+    countLost();  // from before it
     s_recLost = s_lost;
     s_error   = "";
     s_state   = kRecording;
@@ -662,7 +675,7 @@ bool endRecording(bool keep, const char *&err) {
         return false;
     }
     finishRecording(keep, "");
-    if (keep && *s_error) {
+    if (*s_error) {
         err = s_error;
         return false;
     }
@@ -748,14 +761,17 @@ bool play(const char *name, float boostDb, const char *&err) {
     s_error    = "";
     s_factor   = powf(10, boostDb / 20);
     s_playLeft = s_clip.bytes;
-    s_playEnd  = 0;
+    s_playEnding = false;
     s_read = s_queued = s_released = 0;
     M5.Speaker.end();  // the callback may only change while it is stopped
     M5.Speaker.setBufferReleaseCallback(nullptr, onReleased);
     s_feeding = true;
     s_state   = kPlaying;
     readAhead();
-    return true;
+    if (s_queued) return true;
+    err = *s_error ? s_error : "the speaker didn't start";
+    endPlaying();
+    return false;
 }
 
 void endPlaying() {
@@ -812,6 +828,9 @@ bool beforeBeep(uint32_t ms) {
     if (s_state == kOff) return true;
     s_pinsTaken = true;
     if (s_state == kPaused && !s_beeping) return true;
+    uint32_t end = millis() + ms + 60;  // the tone, and what is left in the speaker's buffers
+    // Beeps can overlap: the one that ends last counts.
+    if (!s_beeping || (int32_t)(end - s_beepAt) > 0) s_beepAt = end;
     if (!s_beeping) {
         deaf();
         forgetSamples();
@@ -819,7 +838,6 @@ bool beforeBeep(uint32_t ms) {
         s_state   = kPaused;
         s_beeping = true;
     }
-    s_beepAt = millis() + ms + 60;  // the tone, and what is left in the speaker's buffers
     return true;
 }
 

@@ -53,11 +53,13 @@ M5Unified's `M5.Mic` sets one fixed gain and offers none of these.
 - **Loudness is calculated**: dB SPL = dBFS + 132 - gains, from the microphone's -38 dBV at 94 dB and
   the codec's full scale of 1 V. The app says "about" and has a MATCH setting for a
   real meter. With automatic gain on it shows none, because the codec doesn't say what gain it uses.
+- **Volume:** Mic Lab plays at 80% of the speaker's range at most, because issue #53 warns that full
+  volume can damage it. `sound.volume()` stays as it is for every app.
 - **Memory:** about 23 KB while the microphone runs (16 KB of it lets the app or the SD card be slow
   for half a second at 16 kHz). Playing a clip uses what the input gave back, so it can't fail
   halfway for lack of memory, and neither can going back to the microphone.
-- **The simulator** no longer counts the files an app wrote as the app's memory: on the device they are
-  on the SD card.
+- **The simulator** keeps the files an app writes in temporary files, so that they no longer count as the
+  app's memory: on the device they are on the SD card.
 
 ## Consequences
 

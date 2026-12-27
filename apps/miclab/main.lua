@@ -47,6 +47,7 @@ local AUTO_DB = { -30.1, -24.1, -20.6, -18.1, -16.1, -14.5, -13.2, -12.0, -11.0,
 local GATE_DB = { -96, -90, -84, -78, -72, -66, -60, -54, -51, -48, -45, -42, -39, -36, -33, -30 }
 local MIC_MAX = 123       -- dB: the microphone itself distorts from here (its datasheet)
 local LOG_EVERY_MS = 60000
+local MAX_VOLUME = 80     -- %: the small speaker can't take all of it for long (issue #53)
 local BANDS, ROWS, COLS, HIST = 72, 86, 104, 118
 
 local page = "set"
@@ -98,6 +99,7 @@ local function push(name, value)
   end
   s = mic.settings()
   hold = {}
+  if name == "rate" then fall, fAt, fTimes = {}, 0, {} end -- its scale is another one now
   if name ~= "gate" and name ~= "gate_wait" then hist, hAt = {}, 0 end
   beep(700)
   return true
@@ -252,6 +254,7 @@ end
 
 local function startTest()
   if s.auto or s.gate >= 0 then say("switch auto gain and gate off", C.orange); buzz(); return end
+  if beeps then say("switch key beeps off (k)", C.orange); return end -- they stop the microphone
   if st.state ~= "listening" then say("the microphone is off", C.orange); return end
   test = nil
   local was = s.gain
@@ -746,7 +749,7 @@ local function drawRec()
     if boost(c) > 0 then x = text(x - 2, 114, string.format("+%ddB", boost(c)), C.yellow) + 6 end
     x = text(x, 114, "VOL", C.lgrey) + 4
     screen.rect(x, 114, 32, 7, C.dim)
-    screen.rect(x + 1, 115, 30 * volume // 100, 5, C.cyan, true)
+    screen.rect(x + 1, 115, 30 * volume // MAX_VOLUME, 5, C.cyan, true)
   else
     local x = pair(2, 114, nClips == 1 and "CLIP" or "CLIPS", nClips .. ", " .. clipKb .. " KB")
     x = pair(x, 114, "PEAK", string.format("%.0f", c.peak))
@@ -820,6 +823,7 @@ end
 
 -- Changes row `n` of the SET page: down (-1) or up (1).
 local function change(n, d)
+  if test and test.k then say("the test is running", C.orange); return end
   local k, name, by, lo, hi = 0, nil, nil, nil, nil
   for _, _, name_, by_, lo_, hi_ in ITEMS:gmatch(ITEM) do
     k = k + 1
@@ -874,7 +878,7 @@ local function recKey(k, c, arrow)
   end
   if st.state == "playing" then
     if arrow == "left" or arrow == "right" then
-      volume = math.max(0, math.min(100, volume + (arrow == "right" and 10 or -10)))
+      volume = math.max(0, math.min(MAX_VOLUME, volume + (arrow == "right" and 10 or -10)))
       sound.volume(volume * 255 // 100)
     elseif arrow then
       mic.play()

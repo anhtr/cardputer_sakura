@@ -921,7 +921,7 @@ int l_micLevel(lua_State *L) {
 int l_micWave(lua_State *L) {
     lua_Integer n = luaL_checkinteger(L, 1), every = luaL_optinteger(L, 2, 1);
     if (n < 1 || n > mic_logic::kFft) return luaL_argerror(L, 1, "1..1024");
-    if (every < 1 || n * every > mic_logic::kFft) return luaL_argerror(L, 2, "count x every is at most 1024");
+    if (every < 1 || every > mic_logic::kFft / n) return luaL_argerror(L, 2, "count x every is at most 1024");
     const int16_t *x = mic_lab::newest();
     if (!x) return 0;
     int room = mic_logic::kFft - (int)(n * every), at = room;

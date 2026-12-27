@@ -430,7 +430,7 @@ dBFS + 132 - (gain + scale - 24 + volume), worked out from the datasheets.
 | `mic.tone([from_hz])` | The strongest frequency above `from_hz` (default 60): `hz, dbfs`, or `nil` when none stands out |
 | `mic.registers(addr, [count])` | The codec's registers as they are now, a string of 1 to 16 bytes, or `nil, error`. Read only |
 | `mic.record()` | Records to a new clip until `mic.record(false)`, at most 10 s. Returns its name or `nil, error` (`"starting"`, `"paused"`, `"busy"`, `"no sd card"`, `"sd card full or not writable"`...) |
-| `mic.record(false, [erase])` | Ends it. `erase` true throws it away. Returns `true` or `nil, error` |
+| `mic.record(false, [erase])` | Ends it. `erase` true throws it away. Returns `true` or `nil, error` (`"sd card: not erased"`: the clip is still there, under its name) |
 | `mic.clips()` | `list, count, kb`. The 20 newest clips: `{name, ms, kb, rate, gain, auto, peak, lost}`. `rate` is 0 if the file can't be read, `gain` all gains together (dB), `auto` automatic gain, `peak` in dBFS. `count` and `kb` are of all clips |
 | `mic.envelope([name])` | The outline of a clip, or of the one being recorded: a byte for each 1/234 of 10 s, the peak as in `mic.spectrum()`. `nil` if there is none |
 | `mic.play(name, [boost_db])` | Plays a clip, up to 48 dB louder than it was recorded (the file stays as it is). Returns `true` or `nil, error`. `mic.play()` stops |
