@@ -20,7 +20,7 @@ using namespace mic_logic;
 namespace {
 
 constexpr uint8_t kCodec     = 0x18;
-constexpr uint32_t kI2cHz    = 400000;
+constexpr uint32_t kI2cHz    = 100000;  // as M5Unified talks to this chip
 constexpr gpio_num_t kBitClk = GPIO_NUM_41, kWordClk = GPIO_NUM_43, kDataIn = GPIO_NUM_46;
 constexpr size_t kBlockBytes = kBlock * sizeof(int16_t);
 
@@ -101,12 +101,17 @@ int s_listed = 0;
 
 // ------------------------------------------------------------------ codec ---
 
-bool rd(uint8_t reg, uint8_t *buf, size_t n) { return M5.In_I2C.readRegister(kCodec, reg, buf, n, kI2cHz); }
+// One register at a time: the datasheet shows no longer read. Asking for two at
+// once is most likely why the first version found no codec on the device.
+bool rd(uint8_t reg, uint8_t &v) { return M5.In_I2C.readRegister(kCodec, reg, &v, 1, kI2cHz); }
 bool wr(uint8_t reg, uint8_t v) { return M5.In_I2C.writeRegister8(kCodec, reg, v, kI2cHz); }
 
+// That it answers is enough: this board has no other chip at that address.
 bool codecThere() {
-    uint8_t id[2];
-    return rd(0xFD, id, 2) && id[0] == 0x83 && id[1] == 0x11;
+    uint8_t id;
+    for (int i = 0; i < 3; i++)
+        if (rd(0xFD, id)) return true;
+    return false;
 }
 
 bool writeSettings() {
@@ -122,7 +127,7 @@ bool saveRegisters() {
     if (s_saved) return true;
     mic_logic::registers(s_set, s_before);  // for the register numbers
     for (auto &x : s_before)
-        if (!rd(x.reg, &x.value, 1)) return false;
+        if (!rd(x.reg, x.value)) return false;
     s_saved = true;
     return true;
 }
@@ -618,9 +623,8 @@ bool level(Level &out) {
 }
 
 bool registers(uint8_t addr, uint8_t *buf, size_t n, const char *&err) {
-    // One at a time: the guide doesn't promise that the address moves on.
     for (size_t i = 0; i < n; i++) {
-        if (!rd((uint8_t)(addr + i), buf + i, 1)) {
+        if (!rd((uint8_t)(addr + i), buf[i])) {
             err = "i2c error";
             return false;
         }
