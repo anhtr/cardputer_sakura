@@ -1,6 +1,6 @@
 # 0040. GPS orbit data over Wi-Fi
 
-- **Status:** Accepted
+- **Status:** Accepted; when it retries and how it waits for the time are superseded by ADR-0041
 - **Date:** 2026-12-27
 
 ## Context

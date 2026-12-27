@@ -14,6 +14,10 @@ void begin();
 // True once SNTP has set the clock since this boot.
 bool syncedThisBoot();
 
+// The clock is right: set by SNTP since this boot, or before a restart, which
+// it survives (only losing power stops it).
+bool known();
+
 // How many times SNTP has set the clock since boot. Goes up by one per sync,
 // so a caller can tell whether a sync happened since it last looked.
 uint32_t syncCount();
