@@ -544,6 +544,211 @@ local function option(v, list, name, fn)
   for _, o in ipairs(list) do if v == o then return end end
   fail(3, ("bad argument '%s' to '%s' (invalid option '%s')"):format(name, fn, tostring(v)))
 end
+
+-- The microphone (ADR 0042): a made-up room. Sometimes it doesn't start, the
+-- codec stays silent or the SD card fails.
+local mic = {}
+local MIC_RANGES = { gain = { 0, 30, 3 }, scale = { 0, 42, 6 }, volume = { -95.5, 32, 0.5 }, cut1 = { 0, 31, 1 }, cut2 = { 0, 31, 1 },
+  auto_max = { 0, 15, 1 }, auto_min = { 0, 15, 1 }, auto_step = { 0, 15, 1 }, gate = { -1, 15, 1 }, gate_wait = { 0, 15, 1 } }
+local MIC_FLAGS = { low_cut = true, auto = true, low_power = true }
+local MIC_RATES = { [8000] = true, [11025] = true, [16000] = true, [22050] = true, [32000] = true, [44100] = true, [48000] = true }
+local function mic_defaults()
+  return { gain = 24, scale = 24, volume = 0.0, rate = 16000, low_cut = true, cut1 = 12, cut2 = 10, auto = false, auto_max = 11,
+    auto_min = 7, auto_step = 5, gate = -1, gate_wait = 0, low_power = false }
+end
+local mr = { state = "off", set = mic_defaults(), clips = {}, n = 0, lost = 0, name = "", error = "" }
+local function mic_wake() mr.state, mr.t0 = "starting", now_ms end
+local function mic_now() -- what the firmware's loop would have done by now
+  if mr.state == "starting" and now_ms - mr.t0 > 1100 then
+    mr.state, mr.silent = "listening", math.random() < 0.05
+  elseif mr.state == "beep" and now_ms > mr.beep_end then mic_wake()
+  elseif mr.state == "recording" and now_ms - mr.t0 >= 10000 then mic.record(false)
+  elseif mr.state == "recording" and math.random() < 0.002 then
+    mic.record(false)
+    mr.error = "sd card full or not writable"
+  elseif mr.state == "playing" and now_ms - mr.t0 > mr.total then mic.play() end
+end
+local function mic_find(name)
+  for k, c in ipairs(mr.clips) do if c.name == name then return c, k end end
+end
+local function mic_ready()
+  mic_now()
+  return (mr.state == "listening" or mr.state == "recording") and now_ms - mr.t0 > 80
+end
+function mic.start()
+  if mr.state ~= "off" then return true end
+  if math.random() < 0.02 then return nil, "not enough memory" end
+  mr.set, mr.lost, mr.name, mr.error = mic_defaults(), 0, "", ""
+  mic_wake()
+  return true
+end
+function mic.stop()
+  if mr.state == "recording" then mic.record(false) end
+  mr.state = "off"
+end
+function mic.pause(on)
+  mic_now()
+  if mr.state == "off" then return nil, "not started" end
+  if mr.state == "recording" and on then mic.record(false) end
+  if on then mr.state = "paused" elseif mr.state == "paused" or mr.state == "playing" then mic_wake() end
+  return true
+end
+function mic.set(name, v)
+  str(name, "name", "mic.set")
+  local r = MIC_RANGES[name]
+  if not r and not MIC_FLAGS[name] and name ~= "rate" then
+    fail(2, ("bad argument #1 to 'set' (invalid option '%s')"):format(tostring(name)))
+  end
+  if type(v) == "boolean" then v = v and 1 or 0 end
+  if type(v) ~= "number" then fail(2, "bad argument #2 to 'set' (number expected)") end
+  mic_now()
+  if mr.state == "off" then return nil, "not started" end
+  if mr.state == "recording" then return nil, "recording" end
+  if name == "rate" then
+    if not MIC_RATES[v] then return nil, "out of range" end
+  elseif r and (v < r[1] or v > r[2] or v % r[3] ~= 0) then return nil, "out of range" end
+  if math.random() < 0.002 then return nil, "i2c error" end
+  if MIC_FLAGS[name] then mr.set[name] = v ~= 0
+  elseif name == "volume" then mr.set.volume = v + 0.0
+  else mr.set[name] = math.tointeger(v) end
+  if name == "rate" and mr.state ~= "paused" and mr.state ~= "playing" then mic_wake() end
+  return true
+end
+function mic.settings()
+  local t = {}
+  for k, v in pairs(mr.set) do t[k] = v end
+  return t
+end
+function mic.status()
+  mic_now()
+  local t = { state = mr.state == "beep" and "paused" or mr.state, silent = mr.silent or false, lost = mr.lost, name = mr.name, error = mr.error }
+  if mr.state == "recording" then
+    t.ms = now_ms - mr.t0
+    t.kb, t.peak, t.clipped = t.ms * mr.set.rate // 512000, -30 - math.random() * 5, 0
+  elseif mr.state == "playing" then
+    t.ms, t.total_ms = now_ms - mr.t0, mr.total
+  end
+  return t
+end
+function mic.level()
+  if not mic_ready() or mr.silent then return nil end
+  local rms = -80 + math.random() * 60
+  return { rms = rms, weighted = rms - math.random() * 6, peak = math.min(0, rms + 12), offset = math.random() * 10 - 5, lo = -900, hi = 950,
+    clipped = math.random() < 0.02 and 3 or 0 }
+end
+function mic.wave(n, every)
+  int(n, "count", "mic.wave"); int(every, "every", "mic.wave", true)
+  every = every or 1
+  if n < 1 or n > 1024 then fail(2, "bad argument #1 to 'wave' (1..1024)") end
+  if every < 1 or n * every > 1024 then fail(2, "bad argument #2 to 'wave' (count x every is at most 1024)") end
+  if not mic_ready() then return nil end
+  local t = {}
+  for k = 1, n do t[k] = string.pack("<i2", math.random(-900, 900)) end
+  return table.concat(t)
+end
+local function mic_bytes(n, lo, hi)
+  local t = {}
+  for k = 1, n do t[k] = string.char(math.random(lo, hi)) end
+  return table.concat(t)
+end
+function mic.spectrum(n)
+  int(n, "bands", "mic.spectrum")
+  if n < 1 or n > 512 then fail(2, "bad argument #1 to 'spectrum' (1..512)") end
+  if not mic_ready() then return nil end
+  return mic_bytes(n, 0, 255)
+end
+function mic.tone(from)
+  if from ~= nil and (type(from) ~= "number" or from < 0 or from > 3000) then fail(2, "bad argument #1 to 'tone' (0..3000)") end
+  if not mic_ready() or math.random() < 0.3 then return nil end
+  return 60 + math.random() * (mr.set.rate / 2 - 60), -90 + math.random() * 80
+end
+function mic.registers(addr, n)
+  int(addr, "addr", "mic.registers"); int(n, "count", "mic.registers", true)
+  n = n or 1
+  if addr < 0 or addr > 0xFF then fail(2, "bad argument #1 to 'registers' (0..0xFF)") end
+  if n < 1 or n > 16 or addr + n > 0x100 then fail(2, "bad argument #2 to 'registers' (1..16)") end
+  if math.random() < 0.01 then return nil, "i2c error" end
+  return mic_bytes(n, 0, 255)
+end
+function mic.record(on, erase)
+  if on == nil or on then
+    mic_now()
+    if mr.state ~= "listening" then
+      return nil, mr.state == "off" and "not started" or mr.state == "starting" and "starting"
+        or (mr.state == "paused" or mr.state == "beep") and "paused" or "busy"
+    end
+    if math.random() < 0.05 then return nil, "sd card full or not writable" end
+    mr.n = mr.n + 1
+    mr.state, mr.t0, mr.name, mr.error = "recording", now_ms, ("b66_%03d.wav"):format(mr.n), ""
+    return mr.name
+  end
+  if mr.state ~= "recording" then return nil, "not recording" end
+  local ms = math.min(10000, now_ms - mr.t0)
+  mr.state = "listening"
+  if erase or ms == 0 then mr.name = ""; return true end
+  table.insert(mr.clips, 1, { name = mr.name, ms = ms, kb = ms * mr.set.rate // 512000 + 1, rate = math.random() < 0.05 and 0 or mr.set.rate,
+    gain = mr.set.gain + mr.set.scale - 24 + mr.set.volume, auto = mr.set.auto, peak = -40 + math.random() * 40, lost = 0 })
+  mr.clips[25] = nil -- enough to have more than are listed
+  return true
+end
+function mic.clips()
+  local t, kb = {}, 0
+  for k, c in ipairs(mr.clips) do
+    if k <= 20 then t[k] = {}; for n, v in pairs(c) do t[k][n] = v end end
+    kb = kb + c.kb
+  end
+  return t, #mr.clips, kb
+end
+function mic.envelope(name)
+  str(name, "name", "mic.envelope", true)
+  if not name then
+    if mr.state ~= "recording" then return nil end
+    return mic_bytes(math.max(1, math.min(234, (now_ms - mr.t0) * 234 // 10000)), 0, 255)
+  end
+  local c = mic_find(name)
+  if not c or c.rate == 0 then return nil end
+  return mic_bytes(math.max(1, c.ms * 234 // 10000), 0, 255)
+end
+function mic.play(name, boost)
+  if name == nil then
+    if mr.state == "playing" then mic_wake() end
+    return true
+  end
+  str(name, "name", "mic.play")
+  if boost ~= nil and (type(boost) ~= "number" or boost < 0 or boost > 48) then fail(2, "bad argument #2 to 'play' (0..48)") end
+  mic_now()
+  if mr.state == "off" then return nil, "not started" end
+  if mr.state == "recording" then return nil, "recording" end
+  local c = mic_find(name)
+  if not c or c.rate == 0 then return nil, "no such clip" end
+  mr.state, mr.t0, mr.total, mr.name, mr.error = "playing", now_ms, c.ms, name, ""
+  return true
+end
+function mic.erase(name)
+  str(name, "name", "mic.erase")
+  mic_now()
+  if mr.state == "recording" or mr.state == "playing" then return nil, "busy" end
+  local c, k = mic_find(name)
+  if not c then return nil, "no such clip" end
+  if math.random() < 0.05 then return nil, "sd card error" end
+  table.remove(mr.clips, k)
+  return true
+end
+function mic.erase_all()
+  mic_now()
+  if mr.state == "recording" or mr.state == "playing" then return nil, "busy" end
+  local n = #mr.clips
+  mr.clips = {}
+  return n
+end
+-- A beep stops the microphone; there is none while a clip is recorded or played.
+local sim_tone = sound.tone
+function sound.tone(f, ms)
+  sim_tone(f, ms)
+  if mr.state == "starting" or mr.state == "listening" or mr.state == "beep" then
+    mr.state, mr.beep_end = "beep", now_ms + (ms or 100) + 60
+  end
+end
 function wifi.radio(on)
   if network == "none" then return nil, "network not declared" end
   wf = { on = on and true or false, tx = 20, ps = "min", proto = "bgn", bw = 20, listen = 3 }
@@ -680,7 +885,7 @@ local fake_os = { clock = function() return now_ms / 1000 end, time = function()
 -- sandbox ---------------------------------------------------------------------
 local env = setmetatable({
   screen = screen, keys = keys, sound = sound, led = led, net = net, storage = storage, sys = sys, os = fake_os,
-  backlight = backlight, lcd = lcd, cpu = cpu, wifi = wifi, imu = imu, lora = lora, gps = gps,
+  backlight = backlight, lcd = lcd, cpu = cpu, wifi = wifi, imu = imu, lora = lora, gps = gps, mic = mic,
   print = function() end,
 }, { __index = _G })
 env._G = env
@@ -696,7 +901,11 @@ env.require = app_require
 
 collectgarbage("collect")
 local baseline = collectgarbage("count") * 1024 -- the simulator's own memory
-app_memory = function() return math.max(0, collectgarbage("count") * 1024 - baseline) end
+app_memory = function()
+  local on_card = 0 -- the files the app wrote: on the device they are not in memory
+  for _, text in pairs(files) do on_card = on_card + #text end
+  return math.max(0, collectgarbage("count") * 1024 - baseline - on_card)
+end
 
 local function guarded(fn, ...)
   local start = os.clock()

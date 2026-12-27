@@ -12,6 +12,7 @@
 #include "events.h"
 #include "lora_lab.h"
 #include "low_battery_logic.h"
+#include "mic_lab.h"
 #include "screen_off.h"
 
 namespace low_battery {
@@ -64,6 +65,7 @@ void warn(float mv) {
     }
     wifi_setup::off();
     lora_lab::restore();  // an app may have left the radio receiving (ADR 0036)
+    mic_lab::restore();   // ends and saves a recording (ADR 0042)
     M5.Led.setAllColor(0, 0, 0);
     screen_off::enter();  // backlight 0, panel asleep; the device log sees it dark
     // Deep sleep clears RAM: write the device log's partial minute and the

@@ -8,7 +8,8 @@
 // starts to send (`lora`, `lora_tx`, ADR 0036), and the GPS receiver's settings
 // (`gps`) and startup check (`gps_limit`, ADR 0039; never a position, because
 // these files are synced), and its orbit data option and downloads
-// (`gps_orbits`, ADR 0040).
+// (`gps_orbits`, ADR 0040), and the microphone's settings and each clip it records
+// (`mic`, `mic_clip`, ADR 0042; never what was heard).
 // Only events the firmware sees happen, never states or guesses: charging is
 // not logged, because the Cardputer can only guess it from the voltage
 // (battery_detect.h). ADR 0021.

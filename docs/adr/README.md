@@ -47,6 +47,7 @@ add a new record and mark the old one "Superseded by ADR-NNNN".
 | [0039](0039-gps-receiver-for-apps.md) | Apps may use the GPS receiver on M5Stack's LoRa cap (`gps.*`): position, satellites, raw messages and its settings; the firmware switches on only GPS, Galileo and WAAS, the ones the US allows without a license, at every startup and in every app, and holds back a position made with others; positions stay out of the logs unless asked for | Accepted |
 | [0040](0040-gps-orbit-data-over-wifi.md) | An option, off by default: the home screen downloads the GPS satellites' orbits (NOAA, hourly) before a GPS app opens, and the firmware gives them to the receiver with the time and a rough place, for weaker signals and a faster fix; the place stays in the device's flash, and switching it off erases it; nothing is saved for good in the receiver | Accepted (amended by 0041) |
 | [0041](0041-gps-orbit-data-clock-and-retries.md) | GPS orbit data uses the time kept over a restart, waits up to 20 s for it after a power-off, takes its memory before Wi-Fi comes on, and holds off for 10 minutes only when there is no Wi-Fi | Accepted |
+| [0042](0042-microphone-for-apps.md) | Apps can use the built-in microphone: the audio codec's own settings, levels, wave, spectrum and registers; off unless an app asks; only `mic.record()` saves sound, up to 10 s a clip, in `/mic_clips` on the SD card, which is never synced; the speaker and the microphone take turns; the 3.5 mm port is output only | Accepted |
 
 ## Writing a new one
 

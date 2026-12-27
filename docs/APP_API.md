@@ -148,6 +148,9 @@ wide in `screen.text_width`.
 | `sound.volume(0..255)` | Speaker volume |
 | `sound.stop()` | Silence |
 
+While an app has the microphone on, a beep stops it for about a second, and
+there is none while a clip is recorded or played (see Microphone).
+
 ## LED
 
 The RGB LED next to the screen (one WS2812). Nothing changes on it until the
@@ -396,6 +399,63 @@ systems stay off until the cap loses power.
 Changes show in the event log (if it is on) as `gps` rows (`"gps+gal 1Hz
 portable"`), once a run of changes settles; never a position.
 
+## Microphone
+
+The built-in microphone and the ES8311 audio codec behind it (`apps/miclab`,
+ADR 0042). `mic` is `nil` on firmware older than 0.24: check `if mic then`. It is
+off until `mic.start()`, and off again when the app exits. The 3.5 mm port is an
+output only.
+
+**The microphone hears people.** Only `mic.record()` saves sound, in `/mic_clips` on
+the SD card, which file sync does not upload. Record only when the user asks for it,
+and show that it is recording.
+
+The speaker shares its pins, so only one of them runs at a time: a beep or a clip
+stops the microphone, which then needs about a second to come back (`"starting"`).
+
+Levels are in dBFS: 0 is where the codec clips. Loudness in dB SPL is roughly
+dBFS + 132 - (gain + scale - 24 + volume), worked out from the datasheets.
+
+| Function | |
+|---|---|
+| `mic.start()` | Turns the microphone on with the default settings. Returns `true` or `nil, error` (`"no audio codec"`, `"not enough memory"`...). The first sound comes after about a second |
+| `mic.stop()` | Turns it off and gives its memory back (about 23 KB). Ends a recording and keeps it |
+| `mic.pause(on)` | Off and on again with the same settings. Returns `true` or `nil, error` |
+| `mic.set(name, value)` | Changes one setting (below). Returns `true` or `nil, error` (`"out of range"`, `"not started"`, `"recording"`, `"i2c error"`) |
+| `mic.settings()` | Every setting |
+| `mic.status()` | `{state, silent, lost, name, error}`. `state`: `"off"`, `"starting"`, `"listening"`, `"paused"`, `"recording"` or `"playing"`. `silent`: the codec sends only zeros. `lost`: blocks of 512 samples dropped because the app or the SD card was too slow. `name`: the clip recorded or played last. `error`: why it ended early, or why the microphone didn't come back, `""` otherwise. While recording also `ms`, `kb`, `peak` (dBFS) and `clipped` (samples); while playing `ms` and `total_ms` |
+| `mic.level()` | What came in since the last call: `{rms, weighted, peak, offset, lo, hi, clipped}`, or `nil` if nothing did. `rms` (without the offset; a full sine is 0), `weighted` (A-weighted, like the ear) and `peak` in dBFS; `offset`, `lo` and `hi` in samples (-32768 to 32767) |
+| `mic.wave(count, [every], [still])` | The newest samples, oldest first, as a string of 2 bytes each (`string.unpack("<i2", w, 2 * k - 1)`), or `nil`. `every`: takes one in so many. `count` x `every` is at most 1024. `still` starts it where the wave rises through its middle, so that a drawing stands still |
+| `mic.spectrum(bands)` | The loudest frequency in each of 1 to 512 equal parts of 0 to rate / 2, from the newest 1024 samples, as a string of a byte each: dBFS = byte / 2 - 127.5. `nil` before that many came in |
+| `mic.tone([from_hz])` | The strongest frequency above `from_hz` (default 60): `hz, dbfs`, or `nil` when none stands out |
+| `mic.registers(addr, [count])` | The codec's registers as they are now, a string of 1 to 16 bytes, or `nil, error`. Read only |
+| `mic.record()` | Records to a new clip until `mic.record(false)`, at most 10 s. Returns its name or `nil, error` (`"starting"`, `"paused"`, `"busy"`, `"no sd card"`, `"sd card full or not writable"`...) |
+| `mic.record(false, [erase])` | Ends it. `erase` true throws it away. Returns `true` or `nil, error` |
+| `mic.clips()` | `list, count, kb`. The 20 newest clips: `{name, ms, kb, rate, gain, auto, peak, lost}`. `rate` is 0 if the file can't be read, `gain` all gains together (dB), `auto` automatic gain, `peak` in dBFS. `count` and `kb` are of all clips |
+| `mic.envelope([name])` | The outline of a clip, or of the one being recorded: a byte for each 1/234 of 10 s, the peak as in `mic.spectrum()`. `nil` if there is none |
+| `mic.play(name, [boost_db])` | Plays a clip, up to 48 dB louder than it was recorded (the file stays as it is). Returns `true` or `nil, error`. `mic.play()` stops |
+| `mic.erase(name)` | Erases a clip for good. Returns `true` or `nil, error`. Ask the user first |
+| `mic.erase_all()` | Erases every clip. Returns how many or `nil, error` |
+
+| Setting | Values | Default |
+|---|---|---|
+| `"gain"` | The amplifier: 0 to 30 dB in steps of 3 | 24 |
+| `"scale"` | The codec's coarse gain: 0 to 42 dB in steps of 6 | 24 |
+| `"volume"` | Its fine gain: -95.5 to 32 dB in steps of 0.5. With `"auto"` on, the most it may use | 0 |
+| `"rate"` | Samples a second: 8000, 11025, 16000, 22050, 32000, 44100 or 48000 | 16000 |
+| `"low_cut"` | Boolean: the high-pass filter | true |
+| `"cut1"`, `"cut2"` | Its two coefficients as the chip takes them, 0 to 31. Its maker doesn't say what they mean in Hz | 12, 10 |
+| `"auto"` | Boolean: automatic gain | false |
+| `"auto_max"`, `"auto_min"` | The loudest and quietest level it aims for, 0 (-30.1 dB) to 15 (-6 dB) | 11, 7 |
+| `"auto_step"` | How slowly it moves: 0.25 dB every 2 << n samples, 0 to 15 | 5 |
+| `"gate"` | Mutes what is quieter: -1 off, 0 (-96 dB) to 15 (-30 dB) | -1 |
+| `"gate_wait"` | How long it has to be quiet first: (n + 1) x 2048 samples, 0 to 15 | 0 |
+| `"low_power"` | Boolean: less current for the amplifier and the converter | false |
+
+Changes show in the event log (if it is on) as `mic` rows, once a run of
+changes settles, and each clip as a `mic_clip` row with its length; never what was
+heard.
+
 ## Network
 
 | Function | |
@@ -492,6 +552,6 @@ Not available: `os.execute`, `os.exit`, `debug`, loading C modules.
 ## Adding a new ability
 
 Apps can only use what this file lists. To give apps something new (IR,
-the audio codec, Bluetooth...), add a C++ function in `firmware/src/runtime/api.cpp`, register
+the audio codec's output, Bluetooth...), add a C++ function in `firmware/src/runtime/api.cpp`, register
 it in `registerAll()`, add a matching stub in `tools/app_sim.lua`, and document
 it here. That is a firmware change, so it ships as a firmware update.
