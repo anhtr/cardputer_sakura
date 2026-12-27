@@ -7,7 +7,8 @@
 namespace led_lab {
 
 // Gives M5.Led our bus. Before the first M5.Led call since boot: M5Unified sets up its
-// own only at that call, and ours then takes its place. Later calls do nothing.
+// own only at that call, and ours then takes its place. Later calls only open a bus that
+// could not be opened again before.
 void begin();
 
 // New bit times in ns (0 high, 0 low, 1 high, 1 low), from the next color sent. False
