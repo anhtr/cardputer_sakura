@@ -104,6 +104,20 @@ function sound.stop() end
 local led = {}
 function led.set(r, g, b) int(r, "r", "led.set"); int(g, "g", "led.set"); int(b, "b", "led.set") end
 function led.brightness(v) int(v, "level", "led.brightness") end
+-- As led_timing.h: 50 to 5000 ns in steps of 25.
+local led_ns = { 300, 900, 900, 300 }
+function led.timing(...)
+  if select("#", ...) > 0 then
+    local new = { ... }
+    for i = 1, 4 do int(new[i], "time " .. i, "led.timing") end
+    for i = 1, 4 do
+      if new[i] < 50 or new[i] > 5000 then return nil, "out of range" end
+      new[i] = (new[i] + 12) // 25 * 25
+    end
+    led_ns = new
+  end
+  return led_ns[1], led_ns[2], led_ns[3], led_ns[4]
+end
 
 -- Low-level backlight and panel (ADR 0032): argument checks and plausible
 -- answers; the effect itself needs the device.

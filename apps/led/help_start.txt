@@ -1,0 +1,19 @@
+=THIS HELP||How to use this help
+Left and right change the page. Up and down change the item. Each page of LED Lab has a help page with the same name.
+>Press down to read the next item.
+=LED||A crystal that glows
+A tiny crystal lights up when electricity goes through it. What it is made of sets its color, so one crystal can only make one color.
+=THREE IN ONE||Red, green and blue
+Yours has three crystals, called chips, under one clear lid. They sit so close together that your eye mixes them into one color.
+~mix
+=THE NUMBERS||From 0 to 255
+Each chip gets a number. 0 is off and 255 is all it can do. Three numbers make a color: 255, 0, 0 is pure red.
+=HOW IT DIMS||Fast on and off
+A chip is always fully on or off. It switches about 2000 times a second, too fast to see. More time on looks brighter.
+~pwm
+=ITS POWER||Shared with the screen
+One switch feeds both the screen's light and the LED. That is why the screen goes to full brightness while this app is open.
+=LIMIT||Why it stops at 64
+A quarter of the most it can do. Already bright up close, and it saves battery. Press l to go up to 255, and don't look into it.
+=FLASHING||Never over 3 a second
+Fast flashes can cause a seizure in some people. So no pattern here goes over 3 a second, whatever you set.

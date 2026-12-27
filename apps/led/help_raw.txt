@@ -1,0 +1,20 @@
+=THE WIRE||How the LED is told
+One wire goes to the LED. It is either high (3.3 volts) or low, and changes very fast.
+=24 BITS||Three numbers
+Each number from 0 to 255 is 8 ones and zeros. Green goes first, then red, then blue.
+=A BIT||One or zero
+Every bit starts high. A short high is a 0, a long high is a 1. The LED tells them apart by the time alone.
+~bit
+=NANOSECONDS||Very short times
+A billionth of a second, ns. Light goes only 30 centimeters in one of them.
+=SENT AS|zx|The times in use
+Four of them: how long a 0 and a 1 are high, and then low. Change them with left and right.
+=ASKS FOR||What the maker wants
+The range from the LED's datasheet. "out" means outside of it. The usual 1 LOW is, and it works.
+=BREAK IT|l|Wrong on purpose
+Without LIMIT you can go further. At some point the LED takes a 0 for a 1, and the color goes wrong, even full white.
+>Raise 0 HIGH bit by bit.
+=TOOK||The whole color
+About 29 millionths of a second. Then the line rests, and the LED shows it.
+=ONE WAY||No answer
+The LED can't say what it got. Only your eyes can tell.

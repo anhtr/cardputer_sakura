@@ -28,8 +28,8 @@ add a new record and mark the old one "Superseded by ADR-NNNN".
 | [0020](0020-memory-report-and-heap-log.md) | Memory report on request (steps, memtest at each network level); heap columns in the battery log | Accepted |
 | [0021](0021-hardware-event-log.md) | Hardware event log: real events only (screen, Wi-Fi, USB host, clock, app start/exit), its own file and switch | Accepted (amended by 0027, 0028) |
 | [0022](0022-device-log-and-app-low-point.md) | Battery log renamed to the device log (own module, `logs/device/`); heap low point per app as an `app_exit` event | Accepted (amended by 0027, 0028) |
-| [0023](0023-rgb-led-app-api.md) | RGB LED for apps (`led.set`, `led.brightness`): borrowed while the app runs, off on exit; backlight held at full while in use (shared power pin) | Accepted, partly superseded by 0024 |
-| [0024](0024-app-may-dim-backlight-with-led.md) | Apps may dim the backlight with `screen.brightness()` while using the LED (it then flickers) | Accepted |
+| [0023](0023-rgb-led-app-api.md) | RGB LED for apps (`led.set`, `led.brightness`): borrowed while the app runs, off on exit; backlight held at full while in use (shared power pin) | Accepted, partly superseded by 0024 (amended by 0043) |
+| [0024](0024-app-may-dim-backlight-with-led.md) | Apps may dim the backlight with `screen.brightness()` while using the LED (it then flickers) | Accepted (amended by 0043) |
 | [0025](0025-sync-files-to-a-github-repo.md) | Sync `/files_sakura` to a GitHub repo set on the device (per-device folder, encrypted secrets only, growing files re-uploaded whole) | Accepted (amended by 0029) |
 | [0026](0026-low-battery-power-off.md) | Warn at 3.35 V, turn off (deep sleep) at 3.30 V to protect the battery | Accepted |
 | [0027](0027-backlight-column-and-led-events.md) | `backlight_avg` column in the device log; `led_on`/`led_off` in the event log | Accepted |
@@ -48,6 +48,7 @@ add a new record and mark the old one "Superseded by ADR-NNNN".
 | [0040](0040-gps-orbit-data-over-wifi.md) | An option, off by default: the home screen downloads the GPS satellites' orbits (NOAA, hourly) before a GPS app opens, and the firmware gives them to the receiver with the time and a rough place, for weaker signals and a faster fix; the place stays in the device's flash, and switching it off erases it; nothing is saved for good in the receiver | Accepted (amended by 0041) |
 | [0041](0041-gps-orbit-data-clock-and-retries.md) | GPS orbit data uses the time kept over a restart, waits up to 20 s for it after a power-off, takes its memory before Wi-Fi comes on, and holds off for 10 minutes only when there is no Wi-Fi | Accepted |
 | [0042](0042-microphone-for-apps.md) | Apps can use the built-in microphone: the audio codec's own settings, levels, wave, spectrum and registers; off unless an app asks; only `mic.record()` saves sound, up to 10 s a clip, in `/mic_clips` on the SD card, which is never synced; the speaker and the microphone take turns; the 3.5 mm port is output only | Accepted |
+| [0043](0043-led-timing-and-flash-limit.md) | LED Lab: apps may set the RGB LED's bit timing (`led.timing`), through a bus of ours under M5Unified's LED code; undone on exit; no pattern flashes more than 3 times in any second, and with a dim backlight the color is sent at most twice a second; current and light calculated from the datasheet | Accepted |
 
 ## Writing a new one
 

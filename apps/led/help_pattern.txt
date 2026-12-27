@@ -1,0 +1,24 @@
+=THE DRAWING||One round
+Time goes from left to right, brightness from bottom to top. The white line is now.
+=STEADY||No change
+Just the color, always on.
+=BLINK||On and off
+Half of the round on, half off.
+=BREATHE||A slow wave
+Goes up and down smoothly, like breathing. With CURVE on eye it looks even smoother.
+>Set ROUND to 5 seconds.
+=HEARTBEAT||Two beats, a pause
+A strong beat, a weaker one, then a rest, like a real heart.
+>One second is a calm heart.
+=CANDLE||An unsteady flame
+Three waves of different speed added up. It never goes fully dark.
+>Pick orange and dim the room.
+=RAINBOW||All around the wheel
+The hue goes around once in a round, as bright as the color you picked.
+=MORSE|m|Letters as light
+A dot is short, a dash is three dots long. SOS is three dots, three dashes, three dots.
+>Press m and type your name.
+=AVG||Current, on average
+A pattern that is dark half of the time uses half of the battery.
+=FLASHES||How many a second
+At most 3, or ROUND stops. Faster ones can cause a seizure in some people, 16 to 25 most of all.
