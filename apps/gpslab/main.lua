@@ -1,5 +1,5 @@
 -- GPS Lab
--- version: 0.1
+-- version: 0.2
 -- category: hardware
 -- Try the GPS receiver on M5Stack's Cap LoRa-1262 (AT6668) by hand: its
 -- settings on keys, the position and how good it is, every satellite's signal, how
@@ -18,6 +18,7 @@
 --   v      satellite list (GSV) rate n      accuracy estimate (GST) on/off
 --   o      other sentences on RAW    p      positions in the log
 --   u      km/h or mph               k      key beeps
+--   a      orbit data over Wi-Fi (ADR 0040), from the next time the app opens
 --   h      hot start    c  cold start (both: watch the time to the first fix)
 --   z      new center for DRIFT      Space  stop and go on RAW
 --   Del    reset everything          Enter  write a log row
@@ -27,7 +28,8 @@
 --
 -- Log rows (Enter, the first fix after a start, and every 60 s) go to
 -- log_b<boot>.csv in the app's data folder, which file sync uploads. They
--- have no position in them unless LOG POS is on. No setting is saved.
+-- have no position in them unless LOG POS is on. No setting is saved but ORBIT
+-- DATA, which the firmware keeps.
 
 local C = {
   white = screen.WHITE, black = screen.BLACK, navy = screen.NAVY,
@@ -56,6 +58,7 @@ local logPos, mph, beeps = false, false, true
 local st, fix, sats = {}, nil, {}
 local nSeen, nUsed, meanCn0 = 0, 0, nil
 local info = {}
+local orb = nil           -- gps.assist(): the orbit data option, nil before firmware 0.23
 local raw, rawAt, paused = {}, 0, false
 local logName = "log_b" .. tostring(sys.boot or 0) .. ".csv"
 local rows, logAt, readAt, drawAt, changedAt, firstSeen = 0, 0, 0, 0, 0, nil
@@ -166,7 +169,8 @@ end
 
 local HEAD = "boot,uptime_ms,utc,why,since_s,gps,galileo,waas,rate_hz,motion,fix_mode,min_cn0,min_elev,min_sats,"
   .. "state,valid,held,quality,mode,dims,used,seen,cn0_mean,pdop,hdop,vdop,rms_m,err_lat_m,err_lon_m,err_alt_m,"
-  .. "first_fix_ms,damaged,blocked,drift_n,drift_cep50_m,drift_r95_m,drift_max_m,lat_e7,lon_e7,alt_m,speed_mps\n"
+  .. "first_fix_ms,damaged,blocked,drift_n,drift_cep50_m,drift_r95_m,drift_max_m,lat_e7,lon_e7,alt_m,speed_mps,"
+  .. "orbits_sent,orbits_taken\n"
 
 -- True once the row is on the card.
 local function writeRow(why_)
@@ -193,6 +197,8 @@ local function writeRow(why_)
   fields[#fields + 1] = where and x.lon_e7 or ""
   fields[#fields + 1] = where and f("%.1f", x.alt) or ""
   fields[#fields + 1] = where and f("%.2f", x.speed) or ""
+  fields[#fields + 1] = orb and orb.sent or 0
+  fields[#fields + 1] = orb and orb.accepted or 0
   for k, v in ipairs(fields) do fields[k] = tostring(v) end
   if not storage.append(logName, table.concat(fields, ",") .. "\n") then
     say("log: SD card error", C.red)
@@ -251,6 +257,7 @@ local function read(now)
   heavyAt = now + 500
   s = gps.settings() or s
   info = gps.info() or info
+  orb = gps.assist and gps.assist()
   sats = gps.sats()
   nSeen, nUsed, meanCn0 = 0, 0, nil
   local sum = 0
@@ -342,6 +349,16 @@ end
 local function onOff(v) return v and v ~= 0 and "on" or "off" end
 
 -- The rows of the SET page: { keys, label, value, changed, note }.
+-- What the orbit data does now, in 15 characters.
+local function orbitNote()
+  if not orb then return "needs fw 0.23" end
+  if not orb.on then return "over Wi-Fi" end
+  if orb.sent > 0 then return orb.sent .. " sent, " .. orb.accepted .. " ok" end
+  if orb.why ~= "" then return orb.why:sub(1, 15) end
+  if orb.satellites == 0 then return "from next start" end
+  return orb.satellites .. " sat " .. (orb.age_min or 0) .. " min"
+end
+
 local function rowsNow()
   local function own(v, fmt) return v and string.format(fmt, v) or "?" end
   return {
@@ -359,6 +376,7 @@ local function rowsNow()
     { "o", "MORE RAW", onOff(s.vtg), s.vtg ~= D.vtg, "VTG GLL ZDA" },
     { "h", "HOT START", "go", false, "keeps orbits" },
     { "c", "COLD START", "go", false, "forgets the sky" },
+    { "a", "ORBIT DATA", onOff(orb and orb.on), orb and orb.on, orbitNote() },
     { "p", "LOG POS", onOff(logPos), logPos, logPos and "GETS SYNCED" or "position in log" },
     { "u", "SPEED", mph and "mph" or "km/h", mph, nil },
     { "k", "SOUND", onOff(beeps), not beeps, "key beeps" },
@@ -565,6 +583,7 @@ local HELP = {
   "p log positions: they get SYNCED",
   "u mph  k beeps  Enter log  Del reset",
   "Fn+Esc leaves; the settings go back.",
+  "a GPS orbits from NOAA over Wi-Fi",
 }
 
 local function drawHelp()
@@ -619,6 +638,15 @@ local ITEMS = {
   function() restart("hot") end,
   function() restart("cold") end,
   function()
+    if not orb then buzz(); return end
+    local want = not orb.on
+    local ok, err = gps.assist(want)
+    if not ok then say(tostring(err), C.red); buzz(); return end
+    orb = gps.assist()
+    say(want and "orbits come when you next open this app" or "off: orbits and rough place erased")
+    toggled(want)
+  end,
+  function()
     logPos = not logPos
     if logPos then say("positions will be synced", C.red) else say("no positions in the log") end
     toggled(logPos)
@@ -630,7 +658,7 @@ local ITEMS = {
 -- shortcut -> its row, negative for down
 local SHORTCUTS = {
   g = 1, e = 2, w = 3, ["1"] = 4, q = -4, m = 5, ["3"] = 6, d = -6, ["4"] = 7, r = -7, ["5"] = 8, t = -8,
-  ["6"] = 9, y = -9, v = 10, n = 11, o = 12, h = 13, c = 14, p = 15, u = 16, k = 17,
+  ["6"] = 9, y = -9, v = 10, n = 11, o = 12, h = 13, c = 14, a = 15, p = 16, u = 17, k = 18,
 }
 
 -- Arrow keys arrive as k.up.. with Fn, or as the plain ; . , / characters.

@@ -7,6 +7,7 @@
 #include <new>
 
 #include "events.h"
+#include "gps_assist.h"
 #include "settle_log.h"
 
 namespace gps_lab {
@@ -39,6 +40,8 @@ constexpr uint32_t kSilentMs   = 5000;  // then it is looked for again
 constexpr uint32_t kRepeatMs   = 5000;  // the limit again, while other systems show up
 constexpr uint32_t kProofMs    = 3000;  // limitAtStart(): this long with no other system heard
 constexpr uint32_t kGuardMs    = 30000; // and it gives up after this
+constexpr uint32_t kAssistMs   = 1500;  // orbit data: not before the receiver runs, and has said if it has a fix
+constexpr uint32_t kOrbitGapMs = 30;    // between two satellites
 
 // What is still to be told or asked, in this order: the limits come first.
 enum Step {
@@ -76,6 +79,17 @@ struct Gps {
     Line ring[kLines];
     int head = 0, count = 0;
     uint32_t verdicts = 0;    // of the model, as the lines have them
+    // Orbit data (ADR 0040), once after every start: read, then sent one by one.
+    enum { AssistDue, AssistSending, AssistDone } assist = AssistDue;
+    uint32_t assistAt = 0;
+    uint8_t *orbits = nullptr;
+    int orbitCount = 0, orbitsSent = 0, orbitsTaken = 0;
+    const char *assistWhy = "";
+    // The last real fix, in tenths of a degree, for the next start.
+    bool place = false;
+    int lat10 = 0, lon10 = 0;
+    uint32_t placeSeq = 0;
+    ~Gps() { free(orbits); }
 };
 Gps *s = nullptr;
 bool s_owed = false;  // limitAtStart() or an app was cut short before the receiver was told its limits
@@ -211,6 +225,8 @@ void frame(const Reader &r) {
         if (r.id() == kIdNack) s->refused++;
         // Read it back either way: what it says now is what counts.
         s->todo |= flag(step == kStepSetMode ? kStepGetMode : kStepGetLimit);
+    } else if (r.cls() == kClsAck && r.length() >= 2 && p[0] == gps_orbits::kClsMsg) {
+        s->orbitsTaken += r.id() == kIdAck;
     } else if (r.cls() == kClsCfg && r.id() == kIdNavMode && r.length() == sizeof(s->nav.mode)) {
         answered(kStepGetMode);
         if (s->todo & flag(kStepSetMode)) return;  // changed again meanwhile
@@ -261,6 +277,68 @@ void setUp(uint32_t now) {
     s->repeatAt   = now + kQuietMs;
     s->lastLineMs = now;
     s->model.restart(now, kQuietMs);
+    free(s->orbits);
+    s->orbits     = nullptr;
+    s->assist     = Gps::AssistDue;
+    s->assistAt   = now + kAssistMs;
+    s->orbitCount = s->orbitsSent = s->orbitsTaken = 0;
+    s->assistWhy  = "";
+}
+
+// --------------------------------------------------------- orbit data ---
+
+void sendOrbit(uint8_t cls, uint8_t id, const uint8_t *p, int len) {
+    uint8_t out[gps_orbits::kRecord + 10];
+    uart_write_bytes(kPort, (const char *)out, frameBinary(out, cls, id, p, len));
+}
+
+// After the settings: the time and the place, then each satellite's orbit. Not
+// if the receiver has a fix, which is better than anything known here.
+void assist(uint32_t now) {
+    if (s->guard || s->assist == Gps::AssistDone || s->todo & ~kAskAll || s->waiting >= 0 || !after(now, s->assistAt)) return;
+    if (s->assist == Gps::AssistDue) {
+        s->assist = Gps::AssistDone;
+        if (!gps_assist::on()) return;
+        if (s->model.position) {
+            s->assistWhy = "has a fix";
+            return;
+        }
+        s->orbits     = (uint8_t *)malloc(gps_orbits::kSats * gps_orbits::kRecord);
+        s->assistWhy  = "not enough memory";
+        s->orbitCount = s->orbits ? gps_assist::load(s->orbits, s->assistWhy) : 0;
+        uint8_t aid[gps_orbits::kAid];
+        if (s->orbitCount && gps_assist::aid(aid)) {
+            sendOrbit(gps_orbits::kClsAid, gps_orbits::kIdAidIni, aid, sizeof(aid));
+            char t[48];
+            snprintf(t, sizeof(t), "time%s, orbits of %d satellites", gps_assist::info().place ? ", rough place" : "",
+                     s->orbitCount);
+            keep('>', t);
+            s->assistWhy = "";
+            s->assist    = Gps::AssistSending;
+        }
+    } else if (s->orbitsSent < s->orbitCount) {
+        sendOrbit(gps_orbits::kClsMsg, gps_orbits::kIdGpsEph, s->orbits + s->orbitsSent++ * gps_orbits::kRecord,
+                  gps_orbits::kRecord);
+    } else {
+        s->assist = Gps::AssistDone;
+    }
+    s->assistAt = now + kOrbitGapMs;
+    if (s->assist == Gps::AssistDone) {
+        free(s->orbits);
+        s->orbits = nullptr;
+    }
+}
+
+// Where the last real fix was, for the next start. Saved at the end, so not
+// at every step.
+void notePlace() {
+    if (s->placeSeq == s->model.seq) return;
+    s->placeSeq  = s->model.seq;
+    const Fix &f = s->model.fix;
+    if (!f.valid || f.mode == 'E' || !(f.hdop < 10)) return;
+    s->place = true;
+    s->lat10 = (int)lroundf(f.lat / 1e6f);
+    s->lon10 = (int)lroundf(f.lon / 1e6f);
 }
 
 void found(uint32_t now) {
@@ -430,6 +508,7 @@ void stop() {
     if (!s) return;
     s_owed = s_owed || s->state == State::Search;
     if (s->guard) return close();
+    if (s->place) gps_assist::notePlace(s->lat10, s->lon10);
     // In the middle of a restart it can't be told anything: until it speaks again.
     for (uint32_t t0 = millis(); s->reboot && millis() - t0 < 1500;) {
         receive(millis());
@@ -549,6 +628,7 @@ Status status() {
     Status r = {};
     r.state    = "off";
     r.fixAgeMs = UINT32_MAX;
+    r.assistWhy = "";
     if (!app()) return r;
     uint32_t now = millis();
     r.state      = s->state == State::Run ? "running" : s->silent ? "silent" : "searching";
@@ -561,6 +641,9 @@ Status status() {
     r.blocked    = s->model.blocked;
     r.refused    = s->refused;
     r.unanswered = s->unanswered;
+    r.orbitsSent  = s->orbitsSent;
+    r.orbitsTaken = s->orbitsTaken;
+    r.assistWhy   = s->assistWhy;
     if (s->model.fixMs) r.fixAgeMs = now - s->model.fixMs;
     r.firstFixMs   = s->firstFixMs;
     r.sinceStartMs = now - s->begunMs;
@@ -586,7 +669,8 @@ void tick() {
             }
         } else {
             if (s->reboot && now - s->begunMs >= kRebootMs) setUp(now);
-            if (!s->reboot) steps(now);
+            if (!s->reboot) steps(now), assist(now);
+            notePlace();
             // Still other systems, though told: again.
             if (after(now, s->repeatAt) && s->model.foreign(now, 1500)) {
                 s->repeatAt = now + kRepeatMs;

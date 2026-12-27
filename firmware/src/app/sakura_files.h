@@ -20,9 +20,9 @@
 // over and over (logs) carry the boot number, which only goes up, even
 // across a reflash (it is kept on the card as well as in flash).
 //
-// Not in here: the app code (/apps, replaced by app sync) and the firmware
-// files shared with the launcher (/sakura). Those are copies of what is on
-// GitHub, not data made on the device.
+// Not in here: the app code (/apps, replaced by app sync), the firmware files
+// shared with the launcher (/sakura) and downloads that can be fetched again
+// (/sakura_cache, ADR 0040). Those are copies, not data made on the device.
 #pragma once
 #include <Arduino.h>
 

@@ -14,6 +14,7 @@
 #include "../app/battery.h"
 #include "../app/cpu_lab.h"
 #include "../app/events.h"
+#include "../app/gps_assist.h"
 #include "../app/gps_lab.h"
 #include "../app/gps_logic.h"
 #include "../app/imu_lab.h"
@@ -828,8 +829,31 @@ int l_loraRegisters(lua_State *L) {
 // gps.start() -> true | nil, err
 int l_gpsStart(lua_State *L) {
     const char *err = "";
+    gps_assist::usedBy(lua_host::appFolder());
     bool ok = gps_lab::start(err);
     return pushOk(L, ok, err);
+}
+
+// gps.assist() -> {on, place, satellites, age_min, sent, accepted, why}
+// gps.assist(on) -> true | nil, err
+int l_gpsAssist(lua_State *L) {
+    if (!lua_isnoneornil(L, 1)) {
+        luaL_checktype(L, 1, LUA_TBOOLEAN);
+        const char *err = "";
+        bool ok = gps_assist::setOn(lua_toboolean(L, 1), err);
+        return pushOk(L, ok, err);
+    }
+    gps_assist::Info i = gps_assist::info();
+    gps_lab::Status st = gps_lab::status();
+    lua_createtable(L, 0, 7);
+    setBool(L, "on", i.on);
+    setBool(L, "place", i.place);
+    setInt(L, "satellites", i.satellites);
+    if (i.ageMin >= 0) setInt(L, "age_min", i.ageMin);
+    setInt(L, "sent", st.orbitsSent);
+    setInt(L, "accepted", st.orbitsTaken);
+    setStr(L, "why", st.assistWhy);
+    return 1;
 }
 
 int l_gpsStop(lua_State *) {
@@ -1554,7 +1578,7 @@ void registerAll(lua_State *L) {
     static const luaL_Reg gps[] = {
         {"start", l_gpsStart}, {"stop", l_gpsStop},       {"set", l_gpsSet},   {"settings", l_gpsSettings},
         {"fix", l_gpsFix},     {"restart", l_gpsRestart}, {"sats", l_gpsSats}, {"line", l_gpsLine},
-        {"status", l_gpsStatus}, {"info", l_gpsInfo},     {nullptr, nullptr}};
+        {"status", l_gpsStatus}, {"info", l_gpsInfo},     {"assist", l_gpsAssist}, {nullptr, nullptr}};
     newLib(L, "gps", gps);
 
     static const luaL_Reg wifi[] = {

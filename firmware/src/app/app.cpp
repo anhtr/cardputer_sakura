@@ -19,6 +19,7 @@
 #include "clock_sync.h"
 #include "events.h"
 #include "file_sync.h"
+#include "gps_assist.h"
 #include "gps_lab.h"
 #include "home_logic.h"
 #include "low_battery.h"
@@ -651,6 +652,7 @@ void open(const Item &item) {
             home::pushRecent(s_recent, item.folder.c_str());
             saveList(kRecentFile, s_recent);
             memory_policy::Network need = readNetwork(item.folder);
+            gps_assist::beforeApp(item.folder);  // while there is Wi-Fi and memory for it
             net_policy::beforeApp(need);
             device_log::setActivity(("app:" + item.folder).c_str(),
                                     app_sync::appVersion(item.folder).c_str());
@@ -841,6 +843,7 @@ void app_setup() {
     net_policy::begin();
     battery::begin();
     file_sync::begin();
+    gps_assist::begin();
     gps_lab::limitAtStart();  // in the background: the GPS on a plugged-in LoRa cap (ADR 0039)
     scan();
     draw();
