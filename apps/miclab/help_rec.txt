@@ -1,0 +1,18 @@
+=RECORD|SPC|Make a recording
+Space starts it, and Space again stops and saves it. It stops by itself after 10 seconds. Del while recording throws it away. Ask people before you record them.
+=THE SHAPE||What you recorded
+Loud parts are tall, quiet parts are thin. While it plays, a white line shows where it is.
+>Count slowly to three: you get three bumps.
+=PLAY|ENT|Listen to it
+Enter plays the picked recording, and Enter again stops. It uses the speaker, or headphones in the 3.5 mm port. The port only sends sound out, so a headset's microphone does nothing.
+=VOLUME|,/|While it plays
+Left and right while a recording plays. It stops at 80%, because the small speaker can be damaged at full power.
+=LOUDER|n|Help for quiet ones
+Quiet recordings are played louder, by the dB shown. n switches that off, so that you hear them as they are. The file doesn't change.
+=MADE WITH||The settings it had
+All gains together and the RATE, so you can tell later which was which.
+>Record the same words with two gains and compare them.
+=ERASE|DEL|Remove one
+Del removes the picked one and z removes all. Both ask first. An erased recording can't be brought back.
+=WHERE IT IS||On the SD card
+In the folder mic_clips, as WAV files that any computer plays. They are never sent to GitHub.

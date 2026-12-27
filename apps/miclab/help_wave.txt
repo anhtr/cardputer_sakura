@@ -1,0 +1,20 @@
+=THE LINE||The wave itself
+The shaking of the air, drawn from left to right. Taller is louder. Closer together is a higher sound.
+>Whistle: smooth hills. Say "sss": a wild scribble.
+=TIME|,/|How much time you see
+"1.5 ms/div" means that each box is 1.5 thousandths of a second wide. Left and right show less or more time.
+=+512 -512||How tall the picture is
+The numbers at the top and bottom edge. The picture zooms by itself, so look here before you call a wave big. The most is 32768.
+=LOW HIGH||Lowest and highest
+The smallest and biggest sample of the last tenth of a second. In silence both are near 0. At 32767 the wave gets cut off.
+=OFFSET||Is the middle at 0?
+A wave should swing evenly around 0. OFFSET is how far its middle is off. A few is normal, and it does no harm.
+~offset
+=TONE||The strongest pitch
+How often the strongest sound repeats in a second. "-" means that no single tone stands out, as in noise.
+=NOTE||The same as a music note
+A4 is the A that orchestras tune to, 440 Hz. "+12c" means a little too high: 100c would be the next note.
+>Use it to tune a guitar.
+=CLIP||Cut off samples
+The same count as CLIPPED on LEVEL. If it goes up, lower the MIC GAIN with q. z sets it back to 0.
+~clip
