@@ -23,6 +23,8 @@
 // Not in here: the app code (/apps, replaced by app sync), the firmware files
 // shared with the launcher (/sakura) and downloads that can be fetched again
 // (/sakura_cache, ADR 0040). Those are copies, not data made on the device.
+// The microphone's recordings (/mic_clips, ADR 0042) are, and stay out of here
+// so that file sync never uploads them.
 #pragma once
 #include <Arduino.h>
 

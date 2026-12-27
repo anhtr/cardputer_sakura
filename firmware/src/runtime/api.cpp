@@ -21,6 +21,8 @@
 #include "../app/imu_logic.h"
 #include "../app/lora_lab.h"
 #include "../app/lora_logic.h"
+#include "../app/mic_lab.h"
+#include "../app/mic_logic.h"
 #include "../app/panel_lab.h"
 #include "../app/sakura_files.h"
 #include "../app/screen_off.h"
@@ -265,6 +267,9 @@ int l_keyDown(lua_State *L) {
 int l_tone(lua_State *L) {
     int freq = luaL_checkinteger(L, 1);
     int ms   = luaL_optinteger(L, 2, 100);
+    // The microphone shares the speaker's pins (ADR 0042): it stops for the
+    // beep, and there is none while a clip is recorded or played.
+    if (!mic_lab::beforeBeep(constrain(ms, 1, 10000))) return 0;
     M5Cardputer.Speaker.tone(constrain(freq, 20, 20000), constrain(ms, 1, 10000));
     return 0;
 }
@@ -275,6 +280,7 @@ int l_volume(lua_State *L) {
 }
 
 int l_stop(lua_State *L) {
+    mic_lab::endPlaying();  // a clip needs its own way out (ADR 0042)
     M5Cardputer.Speaker.stop();
     return 0;
 }
@@ -817,6 +823,241 @@ int l_loraRegisters(lua_State *L) {
     const char *err = "";
     if (!lora_lab::readRegs((uint16_t)addr, buf, (int)n, err)) return pushErr(L, err);
     lua_pushlstring(L, (const char *)buf, (size_t)n);
+    return 1;
+}
+
+// ------------------------------------------------------------------- mic ---
+// The built-in microphone, for apps/miclab (issue #53, ADR 0042). Off until
+// mic.start(); cleanup() switches it off and puts the codec's settings back.
+// Only mic.record() saves sound, in a folder that file sync doesn't upload.
+
+// mic.start() -> true | nil, err
+int l_micStart(lua_State *L) {
+    const char *err = "";
+    bool ok = mic_lab::start(err);
+    return pushOk(L, ok, err);
+}
+
+int l_micStop(lua_State *L) {
+    mic_lab::stop();
+    return 0;
+}
+
+// mic.pause(on) -> true | nil, err
+int l_micPause(lua_State *L) {
+    const char *err = "";
+    bool ok = mic_lab::pause(lua_toboolean(L, 1), err);
+    return pushOk(L, ok, err);
+}
+
+// mic.set(name, value) -> true | nil, err (names in docs/APP_API.md)
+int l_micSet(lua_State *L) {
+    auto k = (mic_logic::Key)luaL_checkoption(L, 1, nullptr, mic_logic::kKeyNames);
+    double v = lua_isboolean(L, 2) ? lua_toboolean(L, 2) : (double)luaL_checknumber(L, 2);
+    const char *err = "";
+    bool ok = mic_lab::set(k, v, err);
+    return pushOk(L, ok, err);
+}
+
+// mic.settings() -> {...}
+int l_micSettings(lua_State *L) {
+    const mic_logic::Settings &s = mic_lab::settings();
+    lua_newtable(L);
+    setInt(L, "gain", s.gain);
+    setInt(L, "scale", s.scale);
+    setNum(L, "volume", s.volume);
+    setInt(L, "rate", s.rate);
+    setBool(L, "low_cut", s.lowCut);
+    setInt(L, "cut1", s.cut1);
+    setInt(L, "cut2", s.cut2);
+    setBool(L, "auto", s.autoGain);
+    setInt(L, "auto_max", s.autoMax);
+    setInt(L, "auto_min", s.autoMin);
+    setInt(L, "auto_step", s.autoStep);
+    setInt(L, "gate", s.gate);
+    setInt(L, "gate_wait", s.gateWait);
+    setBool(L, "low_power", s.lowPower);
+    return 1;
+}
+
+// mic.status() -> {state, silent, lost, name, error, ms, total_ms, kb, peak, clipped}
+int l_micStatus(lua_State *L) {
+    static const char *const kStates[] = {"off", "starting", "listening", "paused", "recording", "playing"};
+    mic_lab::Status s = mic_lab::status();
+    lua_newtable(L);
+    setStr(L, "state", kStates[s.state]);
+    setBool(L, "silent", s.silent);
+    setInt(L, "lost", s.lost);
+    setStr(L, "name", s.name);
+    setStr(L, "error", s.error);
+    if (s.state == mic_lab::kRecording) {
+        setInt(L, "ms", s.ms);
+        setInt(L, "kb", s.kb);
+        setNum(L, "peak", s.peak);
+        setInt(L, "clipped", s.clipped);
+    } else if (s.state == mic_lab::kPlaying) {
+        setInt(L, "ms", s.ms);
+        setInt(L, "total_ms", s.totalMs);
+    }
+    return 1;
+}
+
+// mic.level() -> {rms, weighted, peak, offset, lo, hi, clipped} | nil
+int l_micLevel(lua_State *L) {
+    mic_lab::Level v;
+    if (!mic_lab::level(v)) return 0;
+    lua_newtable(L);
+    setNum(L, "rms", v.rms);
+    setNum(L, "weighted", v.weighted);
+    setNum(L, "peak", v.peak);
+    setNum(L, "offset", v.offset);
+    setInt(L, "lo", v.lo);
+    setInt(L, "hi", v.hi);
+    setInt(L, "clipped", v.clipped);
+    return 1;
+}
+
+// mic.wave(count [, every [, still]]) -> samples as a string, 2 bytes each | nil
+int l_micWave(lua_State *L) {
+    lua_Integer n = luaL_checkinteger(L, 1), every = luaL_optinteger(L, 2, 1);
+    if (n < 1 || n > mic_logic::kFft) return luaL_argerror(L, 1, "1..1024");
+    if (every < 1 || every > mic_logic::kFft / n) return luaL_argerror(L, 2, "count x every is at most 1024");
+    const int16_t *x = mic_lab::newest();
+    if (!x) return 0;
+    int room = mic_logic::kFft - (int)(n * every), at = room;
+    if (lua_toboolean(L, 3)) {
+        float mid = 0;
+        for (int i = 0; i < mic_logic::kFft; i++) mid += x[i];
+        at = mic_logic::trigger(x, room, mid / mic_logic::kFft);
+    }
+    luaL_Buffer b;
+    char *out = luaL_buffinitsize(L, &b, (size_t)n * 2);
+    for (int i = 0; i < n; i++) memcpy(out + 2 * i, x + at + i * every, 2);  // both sides are little-endian
+    luaL_pushresultsize(&b, (size_t)n * 2);
+    return 1;
+}
+
+// mic.spectrum(bands) -> a byte per band | nil
+int l_micSpectrum(lua_State *L) {
+    lua_Integer n = luaL_checkinteger(L, 1);
+    if (n < 1 || n > mic_logic::kBins) return luaL_argerror(L, 1, "1..512");
+    const float *p = mic_lab::spectrum();
+    if (!p) return 0;
+    luaL_Buffer b;
+    char *out = luaL_buffinitsize(L, &b, (size_t)n);
+    mic_logic::bands(p, (int)n, (uint8_t *)out);
+    luaL_pushresultsize(&b, (size_t)n);
+    return 1;
+}
+
+// mic.tone([from_hz]) -> hz, dbfs | nil
+int l_micTone(lua_State *L) {
+    lua_Number from = luaL_optnumber(L, 1, 60);
+    if (!(from >= 0 && from <= 3000)) return luaL_argerror(L, 1, "0..3000");
+    const float *p = mic_lab::spectrum();
+    float hz, level;
+    if (!p || !mic_logic::strongest(p, mic_lab::settings().rate, from, hz, level)) return 0;
+    lua_pushnumber(L, hz);
+    lua_pushnumber(L, level);
+    return 2;
+}
+
+// mic.registers(addr [, count]) -> bytes | nil, err
+int l_micRegisters(lua_State *L) {
+    lua_Integer addr = luaL_checkinteger(L, 1), n = luaL_optinteger(L, 2, 1);
+    if (addr < 0 || addr > 0xFF) return luaL_argerror(L, 1, "0..0xFF");
+    if (n < 1 || n > 16 || addr + n > 0x100) return luaL_argerror(L, 2, "1..16");
+    uint8_t buf[16];
+    const char *err = "";
+    if (!mic_lab::registers((uint8_t)addr, buf, (size_t)n, err)) return pushErr(L, err);
+    lua_pushlstring(L, (const char *)buf, (size_t)n);
+    return 1;
+}
+
+// mic.record() -> name | nil, err
+// mic.record(false [, erase]) -> true | nil, err
+int l_micRecord(lua_State *L) {
+    const char *err = "";
+    if (!lua_isnoneornil(L, 1) && !lua_toboolean(L, 1)) {
+        bool ok = mic_lab::endRecording(!lua_toboolean(L, 2), err);
+        return pushOk(L, ok, err);
+    }
+    if (!mic_lab::record(err)) return pushErr(L, err);
+    lua_pushstring(L, mic_lab::status().name);
+    return 1;
+}
+
+// mic.clips() -> {{name, ms, kb, rate, gain, auto, peak, lost}, ...}, count, kb
+int l_micClips(lua_State *L) {
+    int all;
+    uint32_t kb;
+    int n = mic_lab::scan(all, kb);
+    lua_createtable(L, n, 0);
+    for (int i = 0; i < n; i++) {
+        mic_lab::ClipInfo c;
+        if (!mic_lab::clip(i, c)) break;
+        char name[32];
+        mic_logic::makeName(name, sizeof(name), c.boot, c.number);
+        lua_createtable(L, 0, 8);
+        setStr(L, "name", name);
+        setInt(L, "ms", c.clip.ms());
+        setInt(L, "kb", (mic_logic::kHeader + c.clip.bytes + 1023) / 1024);
+        setInt(L, "rate", c.clip.rate);
+        setNum(L, "gain", c.clip.gain / 10.0f);
+        setBool(L, "auto", c.clip.autoGain);
+        setNum(L, "peak", mic_logic::byteDb(c.clip.peak));
+        setInt(L, "lost", c.clip.lost);
+        lua_rawseti(L, -2, i + 1);
+    }
+    lua_pushinteger(L, all);
+    lua_pushinteger(L, kb);
+    return 3;
+}
+
+// mic.envelope([name]) -> a byte per 1/234 of 10 s | nil. No name: the
+// recording that runs.
+int l_micEnvelope(lua_State *L) {
+    if (lua_isnoneornil(L, 1)) {
+        const mic_logic::Clip *now = mic_lab::recording();
+        if (!now) return 0;
+        lua_pushlstring(L, (const char *)now->envelope, (size_t)now->steps());
+        return 1;
+    }
+    mic_lab::ClipInfo c;
+    if (!mic_lab::find(luaL_checkstring(L, 1), c)) return 0;
+    lua_pushlstring(L, (const char *)c.clip.envelope, (size_t)c.clip.steps());
+    return 1;
+}
+
+// mic.play(name [, boost_db]) -> true | nil, err; mic.play() stops
+int l_micPlay(lua_State *L) {
+    if (lua_isnoneornil(L, 1)) {
+        mic_lab::endPlaying();
+        lua_pushboolean(L, true);
+        return 1;
+    }
+    const char *name = luaL_checkstring(L, 1);
+    lua_Number boost = luaL_optnumber(L, 2, 0);
+    if (!(boost >= 0 && boost <= mic_lab::kMaxBoost)) return luaL_argerror(L, 2, "0..48");
+    const char *err = "";
+    bool ok = mic_lab::play(name, boost, err);
+    return pushOk(L, ok, err);
+}
+
+// mic.erase(name) -> true | nil, err
+int l_micErase(lua_State *L) {
+    const char *err = "";
+    bool ok = mic_lab::erase(luaL_checkstring(L, 1), err);
+    return pushOk(L, ok, err);
+}
+
+// mic.erase_all() -> how many | nil, err. A function of its own, so that a
+// missing name can't erase everything.
+int l_micEraseAll(lua_State *L) {
+    const char *err = "";
+    int n = mic_lab::eraseAll(err);
+    if (n < 0) return pushErr(L, err);
+    lua_pushinteger(L, n);
     return 1;
 }
 
@@ -1581,6 +1822,15 @@ void registerAll(lua_State *L) {
         {"status", l_gpsStatus}, {"info", l_gpsInfo},     {"assist", l_gpsAssist}, {nullptr, nullptr}};
     newLib(L, "gps", gps);
 
+    static const luaL_Reg mic[] = {
+        {"start", l_micStart},       {"stop", l_micStop},           {"pause", l_micPause}, {"set", l_micSet},
+        {"settings", l_micSettings}, {"status", l_micStatus},       {"level", l_micLevel}, {"wave", l_micWave},
+        {"spectrum", l_micSpectrum}, {"tone", l_micTone},           {"registers", l_micRegisters},
+        {"record", l_micRecord},     {"clips", l_micClips},         {"envelope", l_micEnvelope},
+        {"play", l_micPlay},         {"erase", l_micErase},         {"erase_all", l_micEraseAll},
+        {nullptr, nullptr}};
+    newLib(L, "mic", mic);
+
     static const luaL_Reg wifi[] = {
         {"radio", l_wifiRadio},       {"tx_power", l_wifiTxPower},   {"power_save", l_wifiPowerSave},
         {"protocol", l_wifiProtocol}, {"bandwidth", l_wifiBandwidth}, {"listen_interval", l_wifiListen},
@@ -1627,6 +1877,7 @@ void tick() {
     imu_lab::tick();  // ADR 0035
     lora_lab::tick();  // ADR 0036: takes in packets, ends a transmission
     gps_lab::tick();   // ADR 0039: takes in what the receiver sent
+    mic_lab::tick();   // ADR 0042: takes in samples, feeds the speaker
     wifi_lab::tick();  // ADR 0034
 }
 
@@ -1654,6 +1905,9 @@ void cleanup() {
     lora_lab::restore();
     // The GPS receiver (ADR 0039): its settings as they were, the line closed.
     gps_lab::restore();
+    // The microphone (ADR 0042): off, a recording saved, the codec's settings
+    // as they were.
+    mic_lab::restore();
     s_direct = s_overdrawn = false;
     if (s_canvas) {
         s_canvas->deleteSprite();
