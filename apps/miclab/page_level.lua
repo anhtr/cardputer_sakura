@@ -8,7 +8,7 @@ local WORDS = { { 30, "very quiet" }, { 45, "a quiet room" }, { 58, "a busy room
 function P.draw()
   if not lv then nothing(50); return end
   local loud = lv.loud
-  local big = not loud and "auto" or loud < 99.95 and string.format("%.1f", loud) or string.format("%.0f", loud)
+  local big = not loud and "auto" or math.abs(loud) < 99.95 and string.format("%.1f", loud) or string.format("%.0f", loud)
   screen.text(2, 13, big, C.cyan, 4)
   local at = math.max(102, 6 + #big * 24) -- "-19.5" is wider than "35.2"
   text(at, 15, loud and (weight and "dBA" or "dB") or "gain on:", C.white)

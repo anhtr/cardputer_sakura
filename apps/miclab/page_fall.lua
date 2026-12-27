@@ -3,7 +3,7 @@
 local P = { title = "WATERFALL", foot = "\24\25 color|SPC hold" }
 
 local ROWS, COLS = 86, 104
-local fall, fAt, fTimes, floorDb = {}, 0, {}, -92
+local fall, fAt, fTimes = {}, 0, {}
 
 function P.zero() fall, fAt, fTimes = {}, 0, {} end
 function P.set(name) if name == "rate" then P.zero() end end -- its scale is another one now

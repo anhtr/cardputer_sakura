@@ -63,6 +63,7 @@ local on, why = false, ""
 s, st, lv = D, { state = "off", name = "", error = "" }, nil -- settings, status, newest level
 cal, weight, beeps = 0, true, false
 louder, volume = true, 60 -- REC: how clips are played
+every, mark, floorDb = 1, 12, -92 -- WAVE: samples per dot; SPECTRUM: the marked band; WATERFALL: black, dBFS
 busy, result = false, nil -- GAIN: a test runs, and the last one's result
 clipped = 0
 hist, hAt = {}, 0
@@ -134,6 +135,7 @@ local function resetAll()
   if P.reset then P.reset() end
   mic.stop()
   cal, weight, busy, result = 0, true, false, nil
+  every, mark, floorDb = 1, 12, -92
   start()
   if on then say("reset") end
 end

@@ -362,7 +362,7 @@ void takeBlock() {
             if (s_heard) s_since = now;
             else if (now - s_since < kSilentMs) return;
         }
-        s_silent = !s_heard && s_set.gate < 0;  // the noise gate sends zeros too
+        s_silent = !s_heard && (s_set.gate < 0 || s_block[0] != 0);  // the noise gate sends zeros too
         if (s_heard && now - s_since < kSettleMs) return;
         s_state = kListening;
     } else if (s_silent) {

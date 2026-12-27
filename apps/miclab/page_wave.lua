@@ -2,8 +2,6 @@
 
 local P = { title = "WAVE", foot = "\27\26 time|SPC hold" }
 
-local every = 1 -- samples per dot
-
 function P.draw()
   local top, half = 12, 44
   local mid = top + half

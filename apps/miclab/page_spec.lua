@@ -4,7 +4,6 @@ local P = { title = "SPECTRUM", foot = "\27\26 mark|z zero|SPC hold" }
 
 local BANDS = 72
 local spec, hold = nil, {}
-local mark = 12 -- the marked band, from 0
 
 function P.zero() hold = {} end
 P.set = P.zero
