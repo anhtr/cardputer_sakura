@@ -31,10 +31,12 @@ constexpr const char *kFile  = "/sakura_cache/gps_orbits.bin";
 constexpr const char *kNew   = "/sakura_cache/gps_orbits.new";
 
 constexpr uint32_t kConnectMs  = 8000;
-constexpr uint32_t kClockMs    = 4000;   // for the time, once connected
+// For the time, once connected. SNTP waits up to 5 s before it asks, and the
+// answer took over 4 s after two starts in five.
+constexpr uint32_t kClockMs    = 12000;
 constexpr uint32_t kDownloadMs = 20000;  // the whole download
 constexpr uint32_t kStallMs    = 4000;
-constexpr uint32_t kAgainMs    = 10 * 60 * 1000;  // after a failure, so no wait at every start outdoors
+constexpr uint32_t kAgainMs    = 10 * 60 * 1000;  // after no Wi-Fi, so no wait at every start outdoors
 constexpr uint32_t kMaxPlain   = 2 * 1024 * 1024;
 // Still free once the download has its own memory: the TLS connection takes up
 // to about 50 KB, and what then runs short could reset the device.
@@ -56,7 +58,7 @@ bool cancel() {
 }
 
 // The time now in GPS seconds; 0 if the clock was not set since power-on.
-uint32_t now() { return clock_sync::syncedThisBoot() ? gpsTime(time(nullptr)) : 0; }
+uint32_t now() { return clock_sync::known() ? gpsTime(time(nullptr)) : 0; }
 
 void readCache() {
     if (s_cacheRead) return;
@@ -190,13 +192,16 @@ const char *download(const char *url, Work &w, uint32_t &bytes) {
     return err;
 }
 
-const char *fetch(uint32_t &bytes, int &count) {
-    Work w;  // first, while there is a piece of memory that long
-    if (!w.ready() || heap_caps_get_free_size(MALLOC_CAP_INTERNAL) < kTlsFree) return "not enough memory";
+const char *fetch(Work &w, uint32_t &bytes, int &count) {
+    if (heap_caps_get_free_size(MALLOC_CAP_INTERNAL) < kTlsFree) return "not enough memory";
     char u[96];
     time_t utc = time(nullptr);
     url(u, sizeof(u), utc, 0);
     const char *err = download(u, w, bytes);
+    if (err && !strcmp(err, "no connection")) {  // once more: Wi-Fi may have just come up
+        delay(500);
+        err = download(u, w, bytes);
+    }
     if (err && !strcmp(err, "not there")) {
         url(u, sizeof(u), utc, 1);
         err = download(u, w, bytes);
@@ -273,27 +278,43 @@ void beforeApp(const String &folder) {
     uint32_t t0 = millis(), bytes = 0;
     int count       = 0;
     const char *err = nullptr;
-    if (!wifi_setup::isConnected()) {
+    // Its memory first: with Wi-Fi on there may be no piece left that is long enough.
+    std::unique_ptr<Work> w{new (std::nothrow) Work};
+    if (!w || !w->ready()) {
+        w.reset();
+        wifi_setup::off();
+        w.reset(new (std::nothrow) Work);
+        if (!w || !w->ready()) err = "not enough memory";
+    }
+    if (!err && !wifi_setup::isConnected()) {
         ui::line(0, "Connecting to Wi-Fi...");
         if (!wifi_setup::on(kConnectMs, cancel)) err = "no Wi-Fi";
     }
-    for (uint32_t w0 = millis(); !err && !clock_sync::syncedThisBoot();) {
-        if (cancel()) err = "skipped";
-        else if (millis() - w0 > kClockMs) err = "no clock";
-        delay(20);
+    if (!err && !clock_sync::known()) {
+        ui::line(0, "Setting the clock...    ");
+        clock_sync::resync();  // a first try before Wi-Fi was up is only repeated after 15 s
+        for (uint32_t w0 = millis(); !err && !clock_sync::known();) {
+            if (cancel()) err = "skipped";
+            else if (millis() - w0 > kClockMs) err = "no clock";
+            delay(20);
+        }
     }
     if (!err) {
         ui::line(0, "Getting GPS orbits...   ");
-        err = fetch(bytes, count);
+        err = fetch(*w, bytes, count);
     }
-    s_failedAt = err ? max<uint32_t>(millis(), 1) : 0;
+    unsigned free = heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024;
+    unsigned most = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024;
+    w.reset();
+    s_failedAt = err && !strcmp(err, "no Wi-Fi") ? max<uint32_t>(millis(), 1) : 0;
     char d[40];
-    if (err) snprintf(d, sizeof(d), "failed: %s", err);
+    if (err) snprintf(d, sizeof(d), "failed: %s, %u/%u KB", err, free, most);
     else snprintf(d, sizeof(d), "%d satellites, %u KB, %u ms", count, (unsigned)(bytes / 1024), (unsigned)(millis() - t0));
     events::log("gps_orbits", d);
     if (err && strcmp(err, "skipped")) {
         ui::line(1, String("No new data: ") + err, TFT_YELLOW);
-        delay(1200);
+        ui::line(2, info().satellites ? "The last data is still good" : "Starting without it");
+        delay(1500);
     }
 }
 
@@ -333,7 +354,7 @@ int load(uint8_t *records, const char *&why) {
 }
 
 bool aid(uint8_t out[kAid]) {
-    if (!clock_sync::syncedThisBoot()) return false;
+    if (!clock_sync::known()) return false;
     struct timeval tv;
     gettimeofday(&tv, nullptr);
     aidIni(out, s_place, s_lat10, s_lon10, gpsTime(tv.tv_sec), tv.tv_usec);

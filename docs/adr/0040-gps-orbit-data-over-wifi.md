@@ -36,8 +36,8 @@ themselves, which takes about half a minute of good signal for each.
   connection about as much again, and Wi-Fi its own; next to an app there is no room.
   So `gps_assist::beforeApp()` runs before Wi-Fi goes off for the app, with a
   screen that Fn+Esc skips, if the option is on, the app is the one that last used
-  the receiver, and the copy is an hour old. After a failure it waits 10 minutes
-  before it tries again, so that opening the app outdoors is not slow every time.
+  the receiver, and the copy is an hour old. Without Wi-Fi it waits 10
+  minutes before it tries again, so that opening the app outdoors is not slow every time.
 - **Unzipped and read on the way.** Only the newest set of each satellite is kept,
   already packed as the receiver wants it: 2.3 KB. `gps_orbits.h` does this and has
   host tests; the inflate code is in the chip's ROM.
@@ -63,17 +63,23 @@ themselves, which takes about half a minute of good signal for each.
   hardly answers can cost up to about 30 s.
 - NOAA's server sees the device's internet address and which file it asks for, like
   any website. Not the place.
+- The time is needed too. After a restart the clock is still right; after a power-off it
+  comes over Wi-Fi, which took more than 4 s after 19 of 50 starts in the event logs.
+  So it waits up to 12 s. (The first version waited 4 s, even after a restart, and
+  then sent nothing.)
 - Right after midnight UTC the new day's file is not there yet. The day before's is
   used, whose newest sets are then two to three hours old.
 - A cold start is no longer a fair test of the receiver by itself while the option is on. GPS
   Lab's log says how many orbits were given.
 - A trip of more than a few hundred kilometers makes the place wrong until the next
   fix, which may take longer because of it. Off and on again clears it.
-- **Not checked on hardware:** that the receiver takes the data (`accepted` counts its
-  confirmations), what it gains, and that the home screen has the memory. In the device
+- **On the device** (December 26, indoors): the download took 4 s with Wi-Fi off before, and
+  the receiver confirmed all 32 satellites. Not known yet: what it gains, and whether
+  the home screen always has the memory. In the device
   log, 121 to 180 KB were free with Wi-Fi on and the longest piece was 39 KB; the
   download needs one of 32 KB, and 60 KB left after it has all of its own. If not, it says
-  so and the app opens as before.
+  so and the app opens as before. So the download takes its memory before Wi-Fi
+  comes on, and a failure is logged with the free memory and its longest piece.
 - The first four bytes of `MSG-GPSEPH` are "reserved" in the specification. They are
   filled with the sum of the rest, which that same test found in the maker's own files.
 

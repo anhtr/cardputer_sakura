@@ -25,6 +25,8 @@ void begin() {
 
 bool syncedThisBoot() { return s_syncs > 0; }
 
+bool known() { return syncedThisBoot() || time(nullptr) > 1700000000; }
+
 uint32_t syncCount() { return s_syncs; }
 
 void resync() {
