@@ -1,0 +1,17 @@
+=WHAT IT IS||Nothing in between
+What the chip really sends and how it is set, before Mic Lab turns it into dB or pictures. Good for finding faults.
+=SAMPLES||The newest 24 numbers
+Each one is how high the wave is at one moment, from -32768 to 32767. In silence they are near 0. All the same number means that no sound comes in.
+=REGISTERS||The chip's switches
+A register is a small box in the chip that holds one number. Changing the number changes what the chip does. SET does that for you.
+=YELLOW||The box's address
+Which register it is. The chip's data sheet, the maker's manual, lists what each one does by this number.
+=WHITE||What is in the box
+Written in hex, a short way to write numbers. After 9 it goes on with A to F, so 0F is 15, and 10 is 16.
+=GRAY TEXT||What it means
+The same number in plain words.
+>Press q, come back to RAW and see how row 14 changed.
+=BOTTOM ROW||Four more registers
+There was no room to spell these out. 0E is power, 0F is low power, 1A is the gate and 1B is part of the low cut.
+=LOST||Sound that got lost
+Counts pieces of sound that came in while the Cardputer was too busy. It should stay 0. If it grows, use a lower RATE.

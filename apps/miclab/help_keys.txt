@@ -1,0 +1,19 @@
+=PAGES|TAB|Next page
+Goes through SET, LEVEL, WAVE, SPECTRUM, WATERFALL, GAIN, RAW, REC and HELP, and then starts over.
+=ARROWS|;.,/|Move around
+Up, down, left and right are printed on these four keys. They work with or without Fn.
+=HELP|?|Help for this page
+Opens the help for the page you are on. Tab goes back there. The first help page is a cheat sheet with all keys.
+=HOLD|SPC|Microphone off and on
+While it is off, WATERFALL keeps its picture. On GAIN it starts the test, and on REC it records.
+=LOG|ENT|Write it down
+Saves the numbers of this moment as a row in a file on the SD card. Never sound. The file is copied to your GitHub with file sync.
+=START OVER|z|Forget the highest
+MAX, AVG, MIN, the graph and the red marks begin again. On REC, z erases all recordings.
+=RESET|DEL|Back to normal
+All settings go back to how they were at the start. You can't break anything: when in doubt, press Del. On REC it erases a recording.
+=SHORTCUTS|1q|Change without SET
+The yellow keys on SET work on every page, so you can watch a picture while you change something. 1 is more gain, q is less.
+>Go to WAVE, talk, and press q a few times.
+=LEAVE|Fn Esc|Close Mic Lab
+The microphone goes off and all settings are forgotten. Your recordings and the log stay on the SD card.

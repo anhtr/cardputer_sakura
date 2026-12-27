@@ -1,0 +1,23 @@
+=BIG NUMBER||How loud it is now
+The loudness in decibels. It is calculated from the maker's data, so take it as "about". MATCH on SET corrects it.
+>Whisper, talk, then clap.
+=dBA|f|The unit
+dB counts loudness. The A means that sounds your ear hears less well are counted less. Other meters show dBA too, so you can compare. f switches it.
+=THE WORDS||What it compares to
+"A quiet room" or "talking nearby" gives you a feeling for the number. The words change at 30, 45, 58, 70 and 85 dB.
+>See which one your room gets.
+=MAX AVG MIN|z|Loudest, usual, quietest
+Since you opened the app or pressed z. MIN is a good way to see how quiet your room really is.
+>Press z, keep still for ten seconds, and read MIN.
+=THE BAR||How full the chip is
+Empty is on the left. On the right, at 0, the chip can't count higher. The white line is the highest moment. Keep it out of the red.
+=PEAK||The highest moment
+The tallest point of the wave in the last tenth of a second, in dBFS. A clap has a high peak though it is short.
+=ROOM LEFT||How much more fits
+Before the sound gets cut off. 20 dB or more is safe. Turns orange below 6: lower the MIC GAIN then.
+=CLIPPED||Cut off, too loud
+The wave was taller than the chip can count, so its top is flat and it sounds harsh. Counts those samples. It should stay 0.
+~clip
+=THE GRAPH||The last minute
+Now is on the right, a minute ago on the left. Each step is about half a second. Good for things that come and go.
+>Leave it next to a fridge and see when it switches on.

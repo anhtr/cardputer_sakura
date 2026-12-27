@@ -1,0 +1,20 @@
+=THE BARS||Which sounds are in it
+Any sound is a mix of low and high ones. Each bar is one small range, low on the left, high on the right. Taller is stronger.
+~freq
+=RED MARKS|z|The highest so far
+Each bar leaves a red mark at its highest point, so you can see short sounds too. z clears them.
+=LEFT NUMBERS||How strong
+In dBFS, with the minus left out to save room: 20 means -20 and is strong, 80 means -80 and is weak.
+>Look at the bars in a silent room. That is the noise you always have.
+=BOTTOM ROW||From low to high
+In Hz, 8k is 8000. It ends at half the RATE, because the chip can't hear higher than that.
+>Press 4 for a wider view.
+=LOUDEST||The strongest one
+Its frequency, its music note and how strong it is.
+>Look for 50 or 60 Hz and its doubles: that is hum from power lines.
+=MARK|,/|Pick one bar
+Left and right move the yellow bar. MARK is its frequency in Hz, so you can read any bar exactly.
+>Whistle one note and put the mark on its bar.
+=NOW AND MAX||The marked bar
+How strong it is now, and the strongest since z.
+>Put the mark on a hum, then switch things off in the room until NOW drops.

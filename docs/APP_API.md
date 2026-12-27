@@ -539,7 +539,7 @@ The standard `io` library also works with full paths like `sys.data_dir .. "/fil
 | `sys.version` | Firmware build code, a number like `261129001` (yymmddNNN); bigger is newer |
 | `sys.version_name` | Firmware version string, e.g. `"0.2.261129001"`. `nil` on older firmware |
 | `sys.app_version` | This app's version string, e.g. `"0.1.261129001"` (`"0.0.0"` if unknown). `nil` on older firmware |
-| `sys.app`, `sys.app_dir` | Folder name, and full path of its code `/sd/apps/<name>` |
+| `sys.app`, `sys.app_dir` | Folder name, and full path of its code `/sd/apps/<name>`. Files put in the app's folder are there too: `io.open(sys.app_dir .. "/help.txt")` reads one |
 | `sys.data_dir` | Full path of its data folder, `/sd/files_sakura/apps/<name>` (what `storage` uses). `nil` on older firmware |
 | `sys.boot` | Boot number: goes up by one every time the firmware starts, and never goes back, even after a reflash. `nil` on older firmware |
 | `sys.utc()` | The time as `"2026-11-29T01:01:00Z"` (UTC), or `nil` if the clock was not set. There is no clock chip: it is set from the internet once Wi-Fi connects (every boot tries, whatever the app declares). `nil` on older firmware |

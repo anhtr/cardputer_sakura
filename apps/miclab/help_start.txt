@@ -1,0 +1,24 @@
+=THIS HELP||How to use this help
+Left and right change the page. Up and down change the item. Each page of Mic Lab has a help page with the same name.
+>Press down to read the next item.
+=SOUND||What sound is
+Air that shakes. Something moves, like a string or your voice, and pushes the air back and forth. The wave travels to your ear, or to a microphone.
+>Hold your throat and hum. You feel it shake.
+=MICROPHONE||The microphone
+A tiny plate inside the Cardputer that shakes with the air. It turns the shaking into a small, changing voltage. More shaking gives more voltage. It is on whenever the dot at the top is red.
+=AUDIO CHIP||The chip that listens
+It makes the microphone's small voltage bigger, then measures it thousands of times a second. Each measurement is a number. Mic Lab shows and changes how it does that.
+=SAMPLE||One measurement
+A sample is how high the wave is at one moment. Many samples in a row draw the wave, like dots that you join.
+~rate
+=DECIBEL (dB)||How we count loudness
+Each 10 dB more sounds about twice as loud. A quiet room is about 35 dB, a conversation 60, a noisy street 80.
+>Watch LEVEL while you talk.
+=dBFS||The chip's own scale
+0 is the biggest number the chip can write down, so all sounds are below it: -60 is quiet, -10 is strong. It says how full the chip is, not how loud the room is.
+=FREQUENCY||Low and high sounds
+How many times a second the air shakes, in hertz (Hz). A low hum is about 100 Hz, a whistle 1000 to 3000. 1k means 1000.
+~freq
+=GAIN||Making it bigger
+Gain is how much a signal is boosted. Too little and quiet sounds drown in noise. Too much and loud ones get cut off, which is called clipping.
+~clip

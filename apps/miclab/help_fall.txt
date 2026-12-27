@@ -1,0 +1,17 @@
+=THE PICTURE||Sound as a picture
+SPECTRUM over time. Each thin column is one moment. New ones come in on the right and old ones leave on the left, after about 3 seconds.
+>Whistle up and down and draw a hill.
+=UP AND DOWN||Low and high
+Low sounds are at the bottom, high ones at the top, in Hz. A voice is a stack of stripes, "sss" is a cloud near the top.
+=COLORS||How strong
+Black is too quiet to show, then blue, red, yellow, and white for the strongest. The strip at the bottom shows them in order.
+=COLOR RANGE|;.|Show quiet sounds
+The two numbers beside the strip: black is at the left one, white at the right one. Press down to see quieter sounds, up for only the loud ones.
+=TIME||How far back
+"2.1 s ago" is the age of the left edge. Now is on the right. Two things close together in time are close together here too.
+>Clap twice: you get two tall lines.
+=TONE||The strongest pitch
+The same as on WAVE: how often the strongest sound repeats in a second. "-" means that no single tone stands out, as in noise.
+=HOLD|SPC|Stop and look
+Space switches the microphone off, and the picture stays, so you can look at it in peace. Space again goes on.
+>Say your name, then press Space.

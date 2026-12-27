@@ -1,5 +1,5 @@
 -- Mic Lab
--- version: 0.1
+-- version: 0.2
 -- category: hardware
 -- Try the built-in microphone by hand: the audio chip's settings on keys, how
 -- loud it is, the wave, its spectrum, what each gain can hear, the raw samples and
@@ -19,6 +19,7 @@
 --   Space  microphone off and on (GAIN: the test; REC: record)
 --   z      starts MAX, AVG, MIN and the red marks over
 --   Del    reset everything          Enter  write a log row
+--   ?      help for this page        (on HELP, arrows pick the page and the item)
 -- On REC: Space records and stops, Enter plays and stops, n plays quiet clips
 -- louder or as they are, Del erases one clip, z all. Both ask first.
 --
@@ -33,7 +34,7 @@
 -- /mic_clips on the SD card, which it doesn't.
 --
 -- Memory: with the microphone on there is little left, so only the page on screen is
--- loaded (page_*.lua, log.lua) and dropped again. What the pages share is global
+-- loaded (page_*.lua, log.lua, help_*) and dropped again. What the pages share is global
 -- here, and only here. A page is a table: title, foot (its keys), draw(now), and
 -- if it needs them every (ms between frames), key(k, c, arrow) (true: used),
 -- read() with each reading, tick(now) each frame, zero(), set(name) after a setting,
@@ -60,6 +61,8 @@ local page, P = 1, nil    -- its number in ORDER, and its table
 cursor = 1                -- the row picked on SET
 local msg, msgColor, msgUntil = "", C.white, 0
 local on, why = false, ""
+helpAt, helpItem = 1, 1   -- HELP: what it shows
+local backTo              -- the page that ? was pressed on
 s, st, lv = D, { state = "off", name = "", error = "" }, nil -- settings, status, newest level
 cal, weight, beeps = 0, true, false
 louder, volume = true, 60 -- REC: how clips are played
@@ -352,9 +355,20 @@ function on_key(k)
   drawAt = 0 -- show the change at once
   local c = k.char and k.char:lower()
   local arrow = k.up and "up" or k.down and "down" or k.left and "left" or k.right and "right" or (c and ARROWS[c])
-  if on and P.key and P.key(k, c, arrow) then return end
+  if (on or not P.title) and P.key and P.key(k, c, arrow) then return end
   if k.backspace or k.delete then resetAll(); return end
-  if k.tab then openPage(page % #ORDER + 1); beep(700, 15); return end
+  if k.tab then
+    helpAt, helpItem = 1, 1 -- HELP opens on its cheat sheet
+    openPage(backTo or page % #ORDER + 1)
+    backTo = nil
+    beep(700, 15)
+    return
+  end
+  if c == "?" and P.title then
+    backTo, helpAt, helpItem = page, page + 2, 1 -- the help pages are the cheat sheet, START HERE and then these
+    openPage(#ORDER)
+    return
+  end
   if not on then return end
   if c == " " then
     hold_()

@@ -1,0 +1,43 @@
+=MIC GAIN|1q|How much to boost
+The first boost, right after the microphone. Turn it up for quiet sounds, down for loud ones. This is the setting to try first.
+~gain
+=SCALE|2w|A second, coarse boost
+Works like MIC GAIN, in bigger steps of 6 dB. 24 dB is the chip's normal value. Leave it there unless you are curious.
+>Look at the gain at the top of the screen: it adds up all three boosts.
+=VOLUME|3e|A third, fine boost
+Makes the finished numbers bigger or smaller, 0.5 dB at a time. It comes last, so it can't repair a sound that was already cut off.
+=RATE|4r|Measurements a second
+More samples catch higher sounds: it hears up to half this number. 16000 is plenty for a voice. More also makes bigger recordings.
+~rate
+=LOW CUT|h|Removes rumble
+Takes out the very lowest sounds, such as wind, bumps and a table that shakes. Voices stay as they are.
+>Tap the table with it on, then off, and watch WAVE.
+=CUT ST 1|5t|Fine-tunes the low cut
+One of two raw numbers in the chip that shape LOW CUT. It isn't in Hz, so the way to learn it is to change it and look.
+>Watch the left end of SPECTRUM.
+=CUT ST 2|6y|Fine-tunes the low cut
+The second raw number for LOW CUT. It works together with CUT ST 1. If the sound gets odd, press Del: all settings go back to normal.
+=AUTO GAIN|a|The chip sets the gain
+It turns quiet sounds up and loud ones down by itself. Good for recordings. Loudness in dB isn't shown then, because the chip doesn't say what gain it picked.
+=AUTO MAX|7u|Auto: not louder than
+For AUTO GAIN. If the sound gets above this level, the chip turns the gain down. Closer to 0 is louder, but leaves less room for a sudden shout.
+=AUTO MIN|8i|Auto: not quieter than
+For AUTO GAIN. If the sound stays below this level, the chip turns the gain up. In a silent room it then boosts the hiss too.
+=AUTO STEP|9o|Auto: how slowly
+For AUTO GAIN. The gain moves 0.25 dB each time this many samples went by. A big number is slow and smooth, a small one quick and jumpy.
+=GATE|g|Mutes the quiet parts
+Below this level the chip sends silence, so you don't hear hiss between words. Set too high, it swallows soft words too.
+~gate
+=GATE WAIT|b|Wait before muting
+How long it has to be quiet before GATE mutes. Longer keeps the ends of words, shorter mutes sooner after you stop talking.
+>Turn GATE on and record yourself with a short and a long wait.
+=LOW POWER|l|Uses less battery
+Runs the chip's boost and its measuring part on less power. The sound may get a little noisier.
+>Compare MIN on LEVEL with it on and off.
+=WEIGHTING|f|Count like an ear
+Ears hear very low and very high sounds less well. A counts them less, as most sound meters do (dBA). Flat counts all the same.
+=MATCH|cv|Match a real meter
+The loudness here is calculated, so it can be off. MATCH adds or takes away a few dB. It is 0 again next time.
+>Hold a meter next to it and press c or v.
+=SOUND|k|Key beeps
+Beeps when you press keys. Off at first, because the speaker and the microphone share wires: each beep stops the microphone for about a second.

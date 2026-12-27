@@ -1,0 +1,16 @@
+=THE TEST|SPC|What can it hear?
+Listens for a second at each of the 11 MIC GAIN values and finds the quietest and loudest sound that fits.
+>In a quiet room, press Space and keep still for 12 seconds.
+=THE BARS||From quiet to loud
+One bar per gain. Left end: anything quieter drowns in noise. Right end: anything louder gets cut off.
+~bars
+=LEFT END||The noise floor
+Every microphone has a little noise of its own. Your room adds more. If someone talks during the test, this end is wrong.
+=RIGHT END||The limit
+Calculated, not measured, so the test needs no loud sound. The more gain, the sooner it is full. The microphone itself distorts from 123 dB, about as loud as a siren up close.
+=YELLOW BAR||Best for talking
+The highest gain that still takes 105 dB, so that a laugh or a shout close by isn't cut off.
+=USE IT|m|Set that gain
+Press m to set the MIC GAIN to the yellow bar. It stays until you change it, press Del or leave the app.
+=GRAY ROW||The gain in use
+The row with the gray label is the MIC GAIN that is set now. During the test it moves down as each gain gets its turn.

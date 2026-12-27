@@ -866,7 +866,7 @@ function storage.exists(n) return files[fname(n, "storage.exists")] ~= nil end
 
 local app_memory -- defined below, once the simulator's own memory is known
 local sys = { version = 0, version_name = "0.0.0", app_version = "0.0.0",
-  app = app_dir:match("([^/]+)/?$"), app_dir = "/sd/apps/x", data_dir = "/sd/files_sakura/apps/x",
+  app = app_dir:match("([^/]+)/?$"), app_dir = app_dir, data_dir = "/sd/files_sakura/apps/x",
   boot = 42 }
 function sys.millis() return now_ms end
 function sys.micros() return (now_ms * 1000) & 0xFFFFFFFF end
@@ -949,7 +949,7 @@ guarded(main)
 if type(env.on_start) == "function" then guarded(env.on_start) end
 
 -- random keyboard -------------------------------------------------------------
-local chars = "abcdefghijklmnopqrstuvwxyz0123456789 ;,./-=[]'\\`ABCXYZ!@#"
+local chars = "abcdefghijklmnopqrstuvwxyz0123456789 ;,./-=[]'\\`ABCXYZ!@#?"
 local specials = { "enter", "backspace", "delete", "tab", "up", "down", "left", "right" }
 local function random_event()
   local ev = { enter = false, backspace = false, delete = false, tab = false, space = false,
