@@ -84,7 +84,7 @@ function on_exit() end          -- when the app is closing
   volume, say), list them with `screen.off_keys()`.
 - One call may not run longer than **3 seconds**, or the app is stopped with
   "app froze". Do long work in small pieces across `on_frame` calls.
-- An app gets roughly **120 KB** of memory (it depends on what the system is using). It always leaves 16 KB of the device's memory free. Running out raises "not enough memory".
+- An app gets roughly **120 KB** of memory (it depends on what the system is using). It always leaves 16 KB of the device's memory free. Running out raises "not enough memory". An app with many pages can keep each in a file of its own and load only the one on screen: `P = require("page_x")`, then `package.loaded.page_x = nil` so that it goes when `P` does (`apps/miclab`).
 - An error shows the message and line number on screen, then returns to the launcher.
 - When the battery runs low, a **warning** may cover the screen for a few
   seconds (the app keeps running; redraw on the next frame if you only draw on
@@ -423,7 +423,7 @@ dBFS + 132 - (gain + scale - 24 + volume), worked out from the datasheets.
 | `mic.pause(on)` | Off and on again with the same settings. Returns `true` or `nil, error` |
 | `mic.set(name, value)` | Changes one setting (below). Returns `true` or `nil, error` (`"out of range"`, `"not started"`, `"recording"`, `"i2c error"`) |
 | `mic.settings()` | Every setting |
-| `mic.status()` | `{state, silent, lost, name, error}`. `state`: `"off"`, `"starting"`, `"listening"`, `"paused"`, `"recording"` or `"playing"`. `silent`: the codec sends only zeros. `lost`: blocks of 512 samples dropped because the app or the SD card was too slow. `name`: the clip recorded or played last. `error`: why it ended early, or why the microphone didn't come back, `""` otherwise. While recording also `ms`, `kb`, `peak` (dBFS) and `clipped` (samples); while playing `ms` and `total_ms` |
+| `mic.status()` | `{state, silent, lost, name, error}`. `state`: `"off"`, `"starting"`, `"listening"`, `"paused"`, `"recording"` or `"playing"`. `silent`: every sample is the same, so nothing comes from the codec. `lost`: blocks of 512 samples dropped because the app or the SD card was too slow. `name`: the clip recorded or played last. `error`: why it ended early, or why the microphone didn't come back, `""` otherwise. While recording also `ms`, `kb`, `peak` (dBFS) and `clipped` (samples); while playing `ms` and `total_ms` |
 | `mic.level()` | What came in since the last call: `{rms, weighted, peak, offset, lo, hi, clipped}`, or `nil` if nothing did. `rms` (without the offset; a full sine is 0), `weighted` (A-weighted, like the ear) and `peak` in dBFS; `offset`, `lo` and `hi` in samples (-32768 to 32767) |
 | `mic.wave(count, [every], [still])` | The newest samples, oldest first, as a string of 2 bytes each (`string.unpack("<i2", w, 2 * k - 1)`), or `nil`. `every`: takes one in so many. `count` x `every` is at most 1024. `still` starts it where the wave rises through its middle, so that a drawing stands still |
 | `mic.spectrum(bands)` | The loudest frequency in each of 1 to 512 equal parts of 0 to rate / 2, from the newest 1024 samples, as a string of a byte each: dBFS = byte / 2 - 127.5. `nil` before that many came in |

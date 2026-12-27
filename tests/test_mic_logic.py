@@ -22,6 +22,7 @@ CXX = shutil.which("c++") or shutil.which("g++") or shutil.which("clang++")
 #   set <key> <value>...  -       the registers after these settings, or "no"
 #   desc <key> <value>... -       the event log's text
 #   level <n> <samples>           rms, peak, offset, lo, hi, clipped
+#   varies <n> <samples>          1, or 0 if they are all the same
 #   fft <1024 samples>            the 512 powers
 #   tone <rate> <1024 samples>    strongest frequency and its level, or "none"
 #   bands <n> <1024 samples>      the bytes
@@ -57,6 +58,9 @@ int main() {
             int n; scanf("%d", &n); samples(n);
             Meter m; m.add(x, n / 2); m.add(x + n / 2, n - n / 2);
             printf("%.2f %.2f %.2f %d %d %u\n", m.rmsDb(), m.peakDb(), m.offset(), m.lo, m.hi, m.clipped);
+        } else if (!strcmp(cmd, "varies")) {
+            int n; scanf("%d", &n); samples(n);
+            printf("%d\n", varies(x, n));
         } else if (!strcmp(cmd, "fft")) {
             samples(kFft); powerSpectrum(x, buf);
             for (int i = 0; i < kBins; i++) printf("%.9g ", buf[i]);
@@ -177,6 +181,11 @@ class MicLogic(unittest.TestCase):
         self.assertEqual(clipped, 0)
         self.assertEqual(self.ask("level 4 0 0 0 0"), ["-127.50 -127.50 0.00 0 0 0"])
         self.assertEqual(self.ask("level 4 32767 -32768 32700 100")[0].split()[-1], "3")
+
+    def test_a_stuck_data_line_is_no_sound(self):
+        # All ones is what the ADV sent while something held the pin high.
+        self.assertEqual(self.ask("varies 6 -1 -1 -1 -1 -1 -1", "varies 6 0 0 0 0 0 0", "varies 6 0 0 0 0 0 1"),
+                         ["0", "0", "1"])
 
     def test_spectrum_matches_a_plain_dft(self):
         rnd = random.Random(5)

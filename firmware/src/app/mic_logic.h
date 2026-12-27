@@ -106,6 +106,13 @@ inline void describe(char *d, size_t n, const Settings &s) {
 constexpr int kClipAt     = 32700;    // a sample this far out is counted as clipped
 constexpr float kSilentDb = -127.5f;  // what a level of nothing reads
 
+// False if every sample is the same: a data line that is stuck, high or low.
+inline bool varies(const int16_t *x, int n) {
+    for (int i = 1; i < n; i++)
+        if (x[i] != x[0]) return true;
+    return false;
+}
+
 inline float db(float power) { return power > 1.8e-13f ? 10.0f * log10f(power) : kSilentDb; }
 
 // Levels over all samples since the last take(). 0 dBFS is a full-scale sine.

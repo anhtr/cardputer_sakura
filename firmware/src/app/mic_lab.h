@@ -44,7 +44,7 @@ const mic_logic::Settings &settings();
 enum State { kOff, kStarting, kListening, kPaused, kRecording, kPlaying };
 struct Status {
     State state;
-    bool silent;        // the codec sends nothing but zeros
+    bool silent;        // every sample is the same: nothing comes from the codec
     uint32_t lost;      // blocks dropped since start(): the app or the SD card was too slow
     uint32_t ms;        // of the recording, or played so far
     uint32_t totalMs;   // of the clip that plays

@@ -2,6 +2,7 @@
 
 #include <M5Unified.h>
 #include <SD.h>
+#include <driver/gpio.h>
 #include <driver/i2s_std.h>
 #include <esp_heap_caps.h>
 
@@ -357,15 +358,15 @@ void takeBlock() {
     uint32_t now = millis();
     if (s_state == kStarting) {
         if (!s_heard) {
-            for (int i = 0; i < kBlock && !s_heard; i++) s_heard = s_block[i] != 0;
+            s_heard = mic_logic::varies(s_block, kBlock);
             if (s_heard) s_since = now;
             else if (now - s_since < kSilentMs) return;
         }
-        s_silent = !s_heard;
+        s_silent = !s_heard && (s_set.gate < 0 || s_block[0] != 0);  // the noise gate sends zeros too
         if (s_heard && now - s_since < kSettleMs) return;
         s_state = kListening;
     } else if (s_silent) {
-        for (int i = 0; i < kBlock && s_silent; i++) s_silent = s_block[i] == 0;
+        s_silent = !mic_logic::varies(s_block, kBlock);
     }
     s_meter.add(s_block, kBlock);
     memmove(s_last, s_last + kBlock, (kFft - kBlock) * sizeof(int16_t));
@@ -474,6 +475,10 @@ bool start(const char *&err) {
         err = "i2c error";
         return false;
     }
+    // M5Unified 0.2.29 drives this pin high at boot, before it knows the board,
+    // and doesn't let go of it on the Cardputer ADV (fixed in its 0.3.1, issue
+    // #456). The I2S driver leaves the output on, and every sample reads -1.
+    gpio_set_direction(kDataIn, GPIO_MODE_INPUT);
     if (!takeBuffers()) {
         err = "not enough memory";
         return false;
