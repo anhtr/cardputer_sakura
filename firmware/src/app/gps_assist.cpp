@@ -31,9 +31,10 @@ constexpr const char *kFile  = "/sakura_cache/gps_orbits.bin";
 constexpr const char *kNew   = "/sakura_cache/gps_orbits.new";
 
 constexpr uint32_t kConnectMs  = 8000;
-// For the time, once connected. SNTP waits up to 5 s before it asks, and the
-// answer took over 4 s after two starts in five.
-constexpr uint32_t kClockMs    = 12000;
+// For the time, once connected. An answer often takes up to 7 s, or the request
+// is lost, and SNTP itself asks again only after about 15 s (ADR 0041).
+constexpr uint32_t kClockMs    = 20000;
+constexpr uint32_t kClockAskMs = 7000;
 constexpr uint32_t kDownloadMs = 20000;  // the whole download
 constexpr uint32_t kStallMs    = 4000;
 constexpr uint32_t kAgainMs    = 10 * 60 * 1000;  // after no Wi-Fi, so no wait at every start outdoors
@@ -292,10 +293,15 @@ void beforeApp(const String &folder) {
     }
     if (!err && !clock_sync::known()) {
         ui::line(0, "Setting the clock...    ");
-        clock_sync::resync();  // a first try before Wi-Fi was up is only repeated after 15 s
-        for (uint32_t w0 = millis(); !err && !clock_sync::known();) {
+        uint32_t w0 = millis(), asked = w0;
+        clock_sync::resync();
+        while (!err && !clock_sync::known()) {
             if (cancel()) err = "skipped";
             else if (millis() - w0 > kClockMs) err = "no clock";
+            else if (millis() - asked > kClockAskMs) {
+                asked = millis();
+                clock_sync::resync();
+            }
             delay(20);
         }
     }
