@@ -1,5 +1,5 @@
 -- GPS Lab
--- version: 0.1
+-- version: 0.2
 -- category: hardware
 -- Try the GPS receiver on M5Stack's Cap LoRa-1262 (AT6668) by hand: its
 -- settings on keys, the position and how good it is, every satellite's signal, how
@@ -18,6 +18,7 @@
 --   v      satellite list (GSV) rate n      accuracy estimate (GST) on/off
 --   o      other sentences on RAW    p      positions in the log
 --   u      km/h or mph               k      key beeps
+--   a      orbit data over Wi-Fi (ADR 0040), from the next time the app opens
 --   h      hot start    c  cold start (both: watch the time to the first fix)
 --   z      new center for DRIFT      Space  stop and go on RAW
 --   Del    reset everything          Enter  write a log row
@@ -27,7 +28,8 @@
 --
 -- Log rows (Enter, the first fix after a start, and every 60 s) go to
 -- log_b<boot>.csv in the app's data folder, which file sync uploads. They
--- have no position in them unless LOG POS is on. No setting is saved.
+-- have no position in them unless LOG POS is on. No setting is saved but ORBIT
+-- DATA, which the firmware keeps.
 
 local C = {
   white = screen.WHITE, black = screen.BLACK, navy = screen.NAVY,
@@ -56,6 +58,7 @@ local logPos, mph, beeps = false, false, true
 local st, fix, sats = {}, nil, {}
 local nSeen, nUsed, meanCn0 = 0, 0, nil
 local info = {}
+local orb = nil           -- gps.assist(): the orbit data option, nil before firmware 0.23
 local raw, rawAt, paused = {}, 0, false
 local logName = "log_b" .. tostring(sys.boot or 0) .. ".csv"
 local rows, logAt, readAt, drawAt, changedAt, firstSeen = 0, 0, 0, 0, 0, nil
@@ -65,6 +68,9 @@ local px, py, pn, pAt = {}, {}, 0, 0
 local lat0, lon0, lonScale = nil, nil, 1
 local drift = nil         -- { cx, cy, r50, r95, max } in meters, over the points kept
 local seenFix = nil       -- the last fix counted
+-- No fix now, only a position the receiver carries on from an earlier one.
+local old = false
+local realAt = nil        -- when the last real fix came
 
 -- sound and messages --------------------------------------------------------------
 
@@ -163,7 +169,8 @@ end
 
 local HEAD = "boot,uptime_ms,utc,why,since_s,gps,galileo,waas,rate_hz,motion,fix_mode,min_cn0,min_elev,min_sats,"
   .. "state,valid,held,quality,mode,dims,used,seen,cn0_mean,pdop,hdop,vdop,rms_m,err_lat_m,err_lon_m,err_alt_m,"
-  .. "first_fix_ms,damaged,blocked,drift_n,drift_cep50_m,drift_r95_m,drift_max_m,lat_e7,lon_e7,alt_m,speed_mps\n"
+  .. "first_fix_ms,damaged,blocked,drift_n,drift_cep50_m,drift_r95_m,drift_max_m,lat_e7,lon_e7,alt_m,speed_mps,"
+  .. "orbits_sent,orbits_taken\n"
 
 -- True once the row is on the card.
 local function writeRow(why_)
@@ -190,6 +197,8 @@ local function writeRow(why_)
   fields[#fields + 1] = where and x.lon_e7 or ""
   fields[#fields + 1] = where and f("%.1f", x.alt) or ""
   fields[#fields + 1] = where and f("%.2f", x.speed) or ""
+  fields[#fields + 1] = orb and orb.sent or 0
+  fields[#fields + 1] = orb and orb.accepted or 0
   for k, v in ipairs(fields) do fields[k] = tostring(v) end
   if not storage.append(logName, table.concat(fields, ",") .. "\n") then
     say("log: SD card error", C.red)
@@ -235,13 +244,20 @@ local function read(now)
   fix = gps.fix()
   if fix and fix.seq ~= seenFix then
     seenFix = fix.seq
-    if fix.valid then addPoint(fix) end
+    old = fix.valid and (fix.mode == "E" or fix.quality == 6)
+    if fix.valid and not old then
+      realAt = now
+      addPoint(fix)
+    end
+  elseif not fix then
+    old = false
   end
   local first = st.first_fix_ms and not firstSeen
   if now < heavyAt and not first then return end
   heavyAt = now + 500
   s = gps.settings() or s
   info = gps.info() or info
+  orb = gps.assist and gps.assist()
   sats = gps.sats()
   nSeen, nUsed, meanCn0 = 0, 0, nil
   local sum = 0
@@ -291,8 +307,9 @@ end
 local function fixWord()
   if st.state ~= "running" then return st.state or "off", C.orange end
   if st.held then return "HELD BACK", C.red end
+  if old then return "OLD POSITION", C.orange end
   if fix and fix.valid then
-    return (fix.dims == 3 and "3D" or "2D") .. (fix.mode == "D" and " corrected" or fix.mode == "E" and " estimated" or " fix"), C.green
+    return (fix.dims == 3 and "3D" or "2D") .. (fix.mode == "D" and " corrected" or " fix"), C.green
   end
   return "no fix yet", C.orange
 end
@@ -332,6 +349,16 @@ end
 local function onOff(v) return v and v ~= 0 and "on" or "off" end
 
 -- The rows of the SET page: { keys, label, value, changed, note }.
+-- What the orbit data does now, in 15 characters.
+local function orbitNote()
+  if not orb then return "needs fw 0.23" end
+  if not orb.on then return "over Wi-Fi" end
+  if orb.sent > 0 then return orb.sent .. " sent, " .. orb.accepted .. " ok" end
+  if orb.why ~= "" then return orb.why:sub(1, 15) end
+  if orb.satellites == 0 then return "from next start" end
+  return orb.satellites .. " sat " .. (orb.age_min or 0) .. " min"
+end
+
 local function rowsNow()
   local function own(v, fmt) return v and string.format(fmt, v) or "?" end
   return {
@@ -349,6 +376,7 @@ local function rowsNow()
     { "o", "MORE RAW", onOff(s.vtg), s.vtg ~= D.vtg, "VTG GLL ZDA" },
     { "h", "HOT START", "go", false, "keeps orbits" },
     { "c", "COLD START", "go", false, "forgets the sky" },
+    { "a", "ORBIT DATA", onOff(orb and orb.on), orb and orb.on, orbitNote() },
     { "p", "LOG POS", onOff(logPos), logPos, logPos and "GETS SYNCED" or "position in log" },
     { "u", "SPEED", mph and "mph" or "km/h", mph, nil },
     { "k", "SOUND", onOff(beeps), not beeps, "key beeps" },
@@ -392,11 +420,25 @@ end
 
 local DIRS = { "N", "NE", "E", "SE", "S", "SW", "W", "NW" }
 
+-- How long ago the last real fix was, if this app saw it.
+local function oldAge()
+  if not realAt then return "age unknown" end
+  local sec = (sys.millis() - realAt) // 1000
+  if sec < 100 then return sec .. " s old" end
+  return sec < 6000 and sec // 60 .. " min old" or sec // 3600 .. " h old"
+end
+
 local function drawFix()
   local f = fix or {}
   if f.valid then
-    screen.text(2, 14, degrees(f.lat_e7, "N", "S"), C.cyan, 2)
-    screen.text(2, 32, degrees(f.lon_e7, "E", "W"), C.cyan, 2)
+    local color = old and C.orange or C.cyan
+    screen.text(2, 14, degrees(f.lat_e7, "N", "S"), color, 2)
+    screen.text(2, 32, degrees(f.lon_e7, "E", "W"), color, 2)
+    if old then
+      tag(166, 16, "OLD", C.orange)
+      text(166, 26, oldAge(), C.white)
+      text(166, 36, "no fix now", C.lgrey)
+    end
   else
     screen.text(2, 14, st.held and "held back" or "no position", C.orange, 2)
     if st.held then
@@ -417,9 +459,11 @@ local function drawFix()
   x = pair(2, 89, "DOP", string.format("P%s H%s V%s", f.pdop or "-", f.hdop or "-", f.vdop or "-"))
   local word = f.hdop and (f.hdop < 1 and "ideal" or f.hdop < 2 and "good" or f.hdop < 5 and "fair" or "poor") or ""
   text(x, 89, word, C.lgrey)
-  local e = f.err_lat and f.err_lon and math.sqrt(f.err_lat ^ 2 + f.err_lon ^ 2)
-  x = pair(2, 99, "ERROR", e and string.format("%.1f m across", e) or "-")
-  if e and f.err_alt then text(x, 99, string.format("%.1f m up", f.err_alt), C.white) end
+  -- 999 m is what the receiver says when it doesn't know.
+  local lat, lon, up = f.err_lat, f.err_lon, f.err_alt
+  local across = lat and lon and (math.max(lat, lon) < 999 and string.format("%.1f m across", math.sqrt(lat ^ 2 + lon ^ 2)) or "unknown")
+  x = pair(2, 99, "ERROR", across or "-")
+  if up and up < 999 then text(x, 99, string.format("%.1f m up", up), C.white) end
   x = pair(2, 109, "FIRST FIX", firstSeen and string.format("%.1f s", firstSeen / 1000)
     or string.format("%d s..", (st.since_ms or 0) // 1000), firstSeen and C.white or C.orange)
   pair(x, 109, "ANTENNA", info.antenna ~= "" and info.antenna or "?")
@@ -480,7 +524,7 @@ local function drawDrift()
   if not drift then
     text(116, 20, "Lay it still.", C.white)
     text(116, 34, pn > 0 and pn .. " of 5 points" or "Waiting for a", C.lgrey)
-    text(116, 44, pn > 0 and "" or "position.", C.lgrey)
+    text(116, 44, pn > 0 and "" or "new fix.", C.lgrey)
     return
   end
   local scale = SCALES[#SCALES]
@@ -539,6 +583,7 @@ local HELP = {
   "p log positions: they get SYNCED",
   "u mph  k beeps  Enter log  Del reset",
   "Fn+Esc leaves; the settings go back.",
+  "a GPS orbits from NOAA over Wi-Fi",
 }
 
 local function drawHelp()
@@ -593,6 +638,15 @@ local ITEMS = {
   function() restart("hot") end,
   function() restart("cold") end,
   function()
+    if not orb then buzz(); return end
+    local want = not orb.on
+    local ok, err = gps.assist(want)
+    if not ok then say(tostring(err), C.red); buzz(); return end
+    orb = gps.assist()
+    say(want and "orbits come when you next open this app" or "off: orbits and rough place erased")
+    toggled(want)
+  end,
+  function()
     logPos = not logPos
     if logPos then say("positions will be synced", C.red) else say("no positions in the log") end
     toggled(logPos)
@@ -604,7 +658,7 @@ local ITEMS = {
 -- shortcut -> its row, negative for down
 local SHORTCUTS = {
   g = 1, e = 2, w = 3, ["1"] = 4, q = -4, m = 5, ["3"] = 6, d = -6, ["4"] = 7, r = -7, ["5"] = 8, t = -8,
-  ["6"] = 9, y = -9, v = 10, n = 11, o = 12, h = 13, c = 14, p = 15, u = 16, k = 17,
+  ["6"] = 9, y = -9, v = 10, n = 11, o = 12, h = 13, c = 14, a = 15, p = 16, u = 17, k = 18,
 }
 
 -- Arrow keys arrive as k.up.. with Fn, or as the plain ; . , / characters.

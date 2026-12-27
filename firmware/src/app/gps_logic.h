@@ -370,7 +370,7 @@ public:
     uint32_t verdicts = 0; // goes up when the Position sentences so far were judged,
     bool released = false; // and whether they may be shown
     bool held = false;     // a fix came from satellites that are not allowed
-    bool position = false; // the receiver has one, whether or not it counts yet
+    bool position = false; // the receiver has one, whether or not it counts yet; not one it only carries on
     uint32_t blocked = 0;  // sentences about such satellites, once the limit had time to work
     char antenna[8] = "";  // "OK", "OPEN", "SHORT"
     char software[40] = "", hardware[40] = "", chip[48] = "", systems[16] = "", signals[40] = "";
@@ -549,12 +549,12 @@ private:
         int32_t lat = 0, lon = 0;
         gotRmc_      = true;
         next_.valid  = f[2][0] == 'A' && parseCoord(f[3], f[4][0], lat) && parseCoord(f[5], f[6][0], lon);
-        position |= next_.valid;
         next_.lat    = next_.valid ? lat : 0;
         next_.lon    = next_.valid ? lon : 0;
         next_.speed  = next_.valid ? num(f[7]) * 0.514444f : NAN;
         next_.course = next_.valid ? num(f[8]) : NAN;
         next_.mode   = f[12][0] ? f[12][0] : 'N';
+        position |= next_.valid && next_.mode != 'E';  // E: worked out from an earlier fix
         if (digits(f[9], 6)) {
             next_.day = two(f[9]), next_.month = two(f[9] + 2), next_.year = 2000 + two(f[9] + 4);
         }

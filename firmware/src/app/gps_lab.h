@@ -13,6 +13,8 @@
 // command of its own, and a position made with any other satellite is held back.
 //
 // Never written to the receiver's own memory: a power-off undoes everything.
+// With the option in gps_assist.h on, it also gets orbit data (ADR 0040), which
+// goes stale by itself.
 // restore() puts back what it can, but leaves the other systems off.
 #pragma once
 
@@ -64,8 +66,12 @@ struct Status {
     int baud;
     uint32_t bytes, lines, badLines, blocked, refused, unanswered;
     uint32_t fixAgeMs;      // since the last fix report; UINT32_MAX = none yet
-    uint32_t firstFixMs;    // from start() or restart() until it had a position; 0 = not yet
+    uint32_t firstFixMs;    // from start() or restart() until it had a fix; 0 = not yet
     uint32_t sinceStartMs;  // since start() or restart()
+    // Orbit data given to it since then (gps_assist.h), how much of it the
+    // receiver confirmed, and why none ("" if some, or if the option is off).
+    int orbitsSent, orbitsTaken;
+    const char *assistWhy;
 };
 Status status();
 // What the receiver says about itself; empty strings until it has.

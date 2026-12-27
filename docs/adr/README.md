@@ -45,6 +45,7 @@ add a new record and mark the old one "Superseded by ADR-NNNN".
 | [0037](0037-apps-leave-memory-free.md) | Lua may not take the last 16 KB of free heap: its allocator checks the real free heap as well as the app's limit, so garbage is collected instead of firmware code running out and resetting the device | Accepted |
 | [0038](0038-license-free-lora-sending.md) | The firmware sends LoRa only as the US allows without a license: two bandwidths inside 902-928 MHz, and at most -7 dBm below 500 kHz; LoRa Lab's limit break gives the widest legal ranges (changes ADR 0036) | Accepted |
 | [0039](0039-gps-receiver-for-apps.md) | Apps may use the GPS receiver on M5Stack's LoRa cap (`gps.*`): position, satellites, raw messages and its settings; the firmware switches on only GPS, Galileo and WAAS, the ones the US allows without a license, at every startup and in every app, and holds back a position made with others; positions stay out of the logs unless asked for | Accepted |
+| [0040](0040-gps-orbit-data-over-wifi.md) | An option, off by default: the home screen downloads the GPS satellites' orbits (NOAA, hourly) before a GPS app opens, and the firmware gives them to the receiver with the time and a rough place, for weaker signals and a faster fix; the place stays in the device's flash, and switching it off erases it; nothing is saved for good in the receiver | Accepted |
 
 ## Writing a new one
 

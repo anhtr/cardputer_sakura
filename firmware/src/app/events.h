@@ -7,7 +7,8 @@
 // (`wifi_radio`, ADR 0034), the LoRa radio's settings and each packet it
 // starts to send (`lora`, `lora_tx`, ADR 0036), and the GPS receiver's settings
 // (`gps`) and startup check (`gps_limit`, ADR 0039; never a position, because
-// these files are synced).
+// these files are synced), and its orbit data option and downloads
+// (`gps_orbits`, ADR 0040).
 // Only events the firmware sees happen, never states or guesses: charging is
 // not logged, because the Cardputer can only guess it from the voltage
 // (battery_detect.h). ADR 0021.

@@ -412,6 +412,7 @@ local GPS_FLAGS = { gps = true, galileo = true, waas = true }
 local GPS_OWN = { fix_mode = 3, min_sats = 3, max_sats = 32, min_cn0 = 10, min_elev = 5 }
 local gr = { state = "off" }
 local function gps_age() return (now_ms - gr.t0) end
+local function gps_age_or(d) return gr.t0 and now_ms - gr.t0 or d end
 local function gps_running() return gr.state ~= "off" and not gr.dead and gps_age() > 500 end
 function gps.start()
   gr = { state = "off" }
@@ -470,6 +471,7 @@ function gps.fix()
   if f.valid and math.random() < 0.02 then f.valid, f.held = false, true end
   if f.valid then
     f.quality, f.mode, f.dims, f.used = 1, "A", 3, 9
+    if math.random() < 0.1 then f.quality, f.mode = 6, "E" end -- an old one carried on
     f.lat_e7, f.lon_e7 = math.random(-300, 300), -300000000 + math.random(-300, 300)
     f.alt, f.geoid, f.speed = 12.5, -8.1, math.random() * 2
     if math.random() < 0.7 then f.course = math.random() * 360 end
@@ -509,6 +511,20 @@ function gps.status()
   return { state = run and "running" or (gps_age() > 11000 and "silent" or "searching"), busy = gps_age() < 1500, held = false,
     baud = 115200, bytes = gps_age() // 2, lines = gps_age() // 100, damaged = 0, blocked = gr.blocked, refused = 0,
     unanswered = 0, first_fix_ms = run and gps_age() > gr.fix_at and gr.fix_at or nil, since_ms = gps_age() }
+end
+-- The orbit data option (ADR 0040).
+local assist_on = false
+function gps.assist(v)
+  if v ~= nil then
+    if type(v) ~= "boolean" then fail(2, "bad argument #1 to 'assist' (boolean expected)") end
+    if math.random() < 0.02 then return nil, "could not save" end
+    assist_on = v
+    return true
+  end
+  local have = assist_on and gps_running() and gps_age() > 2000 and math.random() < 0.9
+  return { on = assist_on, place = assist_on and math.random() < 0.5, satellites = have and 31 or 0,
+    age_min = have and 12 or nil, sent = have and 31 or 0, accepted = have and 30 or 0,
+    why = assist_on and gps_age_or(0) > 2000 and not have and "orbits too old" or "" }
 end
 function gps.info()
   if gr.state == "off" then return nil, "not started" end
