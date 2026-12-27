@@ -170,6 +170,7 @@ The LED gets its power through the same pin as the screen backlight. So:
 | Function | |
 |---|---|
 | `led.set(r, g, b)` | Color, 0 to 255 each; `led.set(0, 0, 0)` is off. Shows at once |
+| `led.timing([zero_high, zero_low, one_high, one_low])` | The four times a bit to the LED is made of, in ns: 50 to 5000, rounded to steps of 25. Used from the next `led.set()` on; undone when the app exits. Returns the four in use, or `nil, error` (`"out of range"`, `"LED bus error"`). Without arguments it only returns them (300, 900, 900, 300 unless changed). For testing the LED itself (`apps/led`, ADR 0043): wrong times give wrong colors, up to full white. `nil` on firmware older than 0.25: check `if led.timing then` |
 | `led.brightness(0..255)` | Scales the color. Starts at 64 for every app. The curve is squared (output = color x ((level + 1) / 256)^2), so 64 is about 1/16 of full, 128 about 1/4; low levels lose color detail |
 
 `led.brightness()` is not a hardware setting: the LED only takes a 0..255 value
@@ -180,6 +181,12 @@ with the `led.set()` values themselves, as `apps/led` does.
 
 Each call updates the LED right away and is cheap enough for every `on_frame`,
 so patterns (blink, breathe, rainbow) are done in Lua. See `apps/led`.
+
+**Never flash more than 3 times a second.** Faster flashes can trigger seizures in people
+with photosensitive epilepsy ([W3C, WCAG 2.3.1](https://www.w3.org/WAI/WCAG22/Understanding/three-flashes-or-below-threshold.html)).
+This includes a color that is sent again and again while the backlight is below full,
+since the LED lights up at each `led.set()` and goes dark at the next power gap: send it at
+most twice a second then.
 
 ## Backlight and panel, low level
 

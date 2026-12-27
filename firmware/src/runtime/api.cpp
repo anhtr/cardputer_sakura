@@ -19,6 +19,7 @@
 #include "../app/gps_logic.h"
 #include "../app/imu_lab.h"
 #include "../app/imu_logic.h"
+#include "../app/led_lab.h"
 #include "../app/lora_lab.h"
 #include "../app/lora_logic.h"
 #include "../app/mic_lab.h"
@@ -295,6 +296,10 @@ int l_stop(lua_State *L) {
 // backlight to 255 (ADR 0023). An app may lower it again with
 // screen.brightness() and see what that does to the LED (ADR 0024). With the
 // screen off (G0) the LED has no power at all.
+//
+// What goes to the LED takes the same path as before (M5Unified's code), but over
+// a bus of ours, so that led.timing() can change the length of its bits
+// (led_lab.cpp, ADR 0043).
 
 constexpr uint8_t kLedBrightness = 64;  // each app starts here (M5Unified's default is 63)
 
@@ -321,6 +326,7 @@ void ledTouch() {
     s_ledLog   = LedLog();
     screen_off::setBrightness(255);  // while off, kept for when it comes back on
     delay(5);                        // the new duty starts with the next PWM period
+    led_lab::begin();
     M5.Led.setBrightness(kLedBrightness);
 }
 
@@ -346,16 +352,30 @@ int l_ledBrightness(lua_State *L) {
     return 0;
 }
 
-// ------------------------------------------------- backlight (low level) ---
-// The LEDC PWM on GPIO38 itself, for apps/screenlab (issue #37, ADR 0032).
-// backlight_lab.cpp owns the pin from the first call until the app exits
-// (cleanup()) or calls screen.brightness() or backlight.default().
-
 int pushErr(lua_State *L, const char *err) {
     lua_pushnil(L);
     lua_pushstring(L, err);
     return 2;
 }
+
+// led.timing([zero_high, zero_low, one_high, one_low]) -> the four in use, ns | nil, err
+// Sends nothing itself: the next led.set() uses them.
+int l_ledTiming(lua_State *L) {
+    ledTouch();
+    if (lua_gettop(L) > 0) {
+        long ns[4];
+        for (int i = 0; i < 4; i++) ns[i] = (long)luaL_checkinteger(L, i + 1);
+        const char *err = "";
+        if (!led_lab::setTiming(ns, err)) return pushErr(L, err);
+    }
+    for (uint16_t ns : led_lab::timing().ns) lua_pushinteger(L, ns);
+    return 4;
+}
+
+// ------------------------------------------------- backlight (low level) ---
+// The LEDC PWM on GPIO38 itself, for apps/screenlab (issue #37, ADR 0032).
+// backlight_lab.cpp owns the pin from the first call until the app exits
+// (cleanup()) or calls screen.brightness() or backlight.default().
 
 // `err` by reference: callers pass the call that sets it as `ok`, and C++ may
 // read a plain argument before that call has run.
@@ -1781,7 +1801,7 @@ void registerAll(lua_State *L) {
 
     s_ledUsed = false;
     static const luaL_Reg led[] = {
-        {"set", l_ledSet}, {"brightness", l_ledBrightness}, {nullptr, nullptr}};
+        {"set", l_ledSet}, {"brightness", l_ledBrightness}, {"timing", l_ledTiming}, {nullptr, nullptr}};
     newLib(L, "led", led);
 
     static const luaL_Reg backlight[] = {
@@ -1916,6 +1936,7 @@ void cleanup() {
     }
     M5Cardputer.Speaker.stop();
     if (s_ledUsed) {  // off, and back to the default for the next app
+        led_lab::restore();  // the usual bit times first, or it may not understand "off"
         M5.Led.setAllColor(0, 0, 0);
         M5.Led.setBrightness(kLedBrightness);
         if (s_ledLog.flush()) events::log("led_off");  // turned off as the app exits

@@ -1,0 +1,18 @@
+=THE PROBLEM||Your eye is no ruler
+In the dark you notice tiny changes, in bright light only big ones. So half the light looks much brighter than half.
+=THE DRAWING||Asked and sent
+Along the bottom: the number you pick. Up the side: the number the LED gets. The dot is where you are now.
+=STRAIGHT|g|As it is
+What you ask is what is sent. A fade seems to jump up at the start, then hardly changes.
+=EYE|g|Bent to fit you
+Sends less for small numbers. That is what screens do too, with the same 2.2 bend.
+>Press g, then Space, and compare the two fades.
+=LIGHT||What really comes out
+How much of the most light, as a meter would count it.
+=LOOKS||What you see
+About how bright that feels. With eye it is the same as what you asked.
+=STEPS||How fine a fade is
+The LED only takes whole numbers. With eye, several small ones end up the same, so a slow fade gets steps.
+>Fade once more with l off.
+=FADE|SPC|A slow fade
+Four seconds up and four down. The bars show how bright each step looks. A straight line is a smooth fade.

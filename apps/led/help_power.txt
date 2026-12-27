@@ -1,0 +1,17 @@
+=THE NUMBER||Current
+How much electricity flows, in milliamps (mA). A chip takes 12 at 255, says its maker. It is worked out, not measured.
+=THE BAR||Which chip takes it
+Red, green and blue side by side. Full is 36 mA, white at 255.
+=IN CONTEXT||Is that a lot?
+The whole Cardputer takes about 120 mA, says its maker. At the usual limit the LED adds 9 at most.
+=BATTERY||Its voltage
+About 4.1 when full and 3.4 when nearly empty. It jumps a little all the time, so this is an average.
+=DRAIN||On SET
+How fast the voltage falls, a minute. Shows after a minute without changes.
+=THE TEST|SPC|Does it feel it?
+More current pulls the battery's voltage down a little. The LED goes on and off for 43 seconds while the voltage is read.
+>Try it with white at 255.
+=DROP||The answer
+How much lower the voltage is with the LED on. The number after it says how sure that is.
+=TOO SMALL||No clear answer
+The battery's own jumps hide it. Use a brighter color, press nothing, and take USB out.

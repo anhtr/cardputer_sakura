@@ -1,420 +1,628 @@
--- LED
--- version: 0.2
+-- LED Lab
+-- version: 0.3
 -- category: hardware
--- Control the RGB LED by hand: color and a pattern.
--- The LED has three chips (red, green, blue), each driven 0..255. The RGB
--- picker sets those values exactly; the HSV picker (M) works them out from
--- hue, saturation and V, the value of the brightest chip. Each chip stops at
--- 64 (about 1/4 of full output) until L turns on the limit breaker, which
--- allows the whole 0..255 range.
--- S adds a screen brightness slider: the backlight and the LED share their
--- power pin, so a dimmer screen starves the LED. Turning it off puts the
--- screen back at full.
--- Up/down (; .) pick a row, left/right (, /) change it (hold to repeat,
--- Shift for steps of 1). Enter cycles the pattern, Space turns the LED off/on.
--- H shows the help screen. Everything but the help screen is saved to the SD
--- card and comes back the next time the app opens.
+-- Try the RGB LED by hand: its color, patterns, dimming curve and current, and the
+-- bits that are sent to it (ADR 0043).
+--
+-- Tab switches pages: SET, COLOR, PATTERN, CURVE, POWER, RAW, HELP. On SET,
+-- up/down pick a row and left/right change it (Fn or the plain ; . , / keys). A key
+-- changes a number by one, held down it goes faster. The letter keys are shortcuts
+-- that work on every page and move the cursor to their row:
+--   1 / q  red      2 / w  green    3 / e  blue      0 to 64, or 255 without LIMIT
+--   4 / r  hue      5 / t  saturation   6 / y  brightness
+--   7 / u  white from warm to cool      b      balance: evens out the three chips
+--   g      dimming curve                a      pattern
+--   8 / i  how long a round takes       9 / o  how far a pattern dims
+--   m      type a Morse message         0 / p  screen backlight
+--   d      how often the color is sent
+--   z / x, c / v, f / h, n / j  the four times a bit is made of (firmware 0.25)
+--   l      limit break                  k      key beeps
+--   Space  LED off and on (CURVE: a slow fade; POWER: the battery test)
+--   Del    reset everything             Enter  write a log row
+--   ?      help for this page           (on HELP, arrows pick the page and the item)
+--
+-- The LED (WS2812B-2020) has a red, a green and a blue chip, each dimmed by a value
+-- of 0 to 255. Current and light are worked out from its datasheet, not measured.
+--
+-- Flashing: no pattern goes over MAX_FLASHES a second, whatever is set, because
+-- faster ones can trigger seizures. The backlight pin also powers the LED: below 255
+-- the LED loses its color many times a second and lights up only when it is sent
+-- again, so then it is sent at most twice a second.
+--
+-- The color and pattern are kept in state.txt. The limit break, the backlight and
+-- the bit times start as usual each time. Log rows (Enter, the battery test, and
+-- every 60 s) go to log_b<boot>.csv in the app's data folder.
+--
+-- Memory: only the page on screen is loaded (page_*.lua, and store.lua, log.lua, help_*
+-- when needed) and dropped again. What the files share is global here, and only here.
+-- A page is a table: title, foot (its keys), draw(now), and if it needs them every
+-- (ms between frames), key(k, c, arrow) (true: used), tick(now) each frame,
+-- enter() and leave().
 
-local PATTERNS = { "solid", "blink", "breathe", "rainbow" }
-local SAFE_MAX = 64 -- per chip while the limit breaker is off
-local BAR_X, BAR_W = 50, 106 -- inside of each bar
-local STATE_FILE = "state.txt"
-local SAVE_DELAY_MS = 500 -- while a held arrow repeats, save this long after it stops
+C = {
+  white = screen.WHITE, black = screen.BLACK, navy = screen.NAVY,
+  yellow = screen.rgb(255, 255, 0), red = screen.rgb(255, 64, 64), orange = screen.rgb(255, 165, 0),
+  grey = screen.rgb(128, 128, 128), lgrey = screen.rgb(170, 170, 170), green = screen.rgb(64, 224, 96),
+  darkred = screen.rgb(72, 16, 16), dim = screen.rgb(73, 73, 85), cyan = screen.rgb(0, 255, 255),
+  pink = screen.rgb(255, 130, 200), blue = screen.rgb(110, 170, 255),
+}
+CHIP = { C.red, C.green, C.blue }
 
-local rgb = { 32, 32, 32 }    -- exactly what is sent to the LED
-local hsv = { 0, 0, 32 }      -- the HSV picker's values: hue 0..359, saturation
-                              -- 0..100, V 0..255; kept as set so they do not drift
-local mode = "rgb"
-local row, pattern, on = 1, 1, true
-local unlimited = false              -- limit breaker: chips may go to 255
-local scrOn, scr = false, 255        -- screen brightness slider shown, and its level
-local help = false                   -- help screen showing (never saved)
-local t = 0                          -- ms since the pattern started
-local held, holdMs = 0, 0            -- arrow held: -1/0/1, and for how long
-local saveIn = nil                   -- ms until the next save, nil when saved
+-- From the WS2812B-2020 datasheet (V1.3), for a chip at 255.
+MA = 12                            -- current, mA
+MCD = { 200, 600, 160 }            -- light, typical
+BITS = { t0h = { 220, 380 }, t0l = { 580, 1000 }, t1h = { 580, 1000 }, t1l = { 580, 1000 } } -- ns
 
-local function cap() return unlimited and 255 or SAFE_MAX end
+-- What makes equal values a neutral white (6500 K), worked out from MCD and the
+-- chips' colors.
+BALANCE = { 1, 0.68, 0.345 }
+local SAFE = 64                    -- a chip's highest value without the limit break
+local GAMMA = 2.2                  -- the eye curve
+local MAX_FLASHES = 3              -- a second (W3C, WCAG 2.3.1)
+local DIM_GAP = 500                -- ms between sends while the backlight starves the LED
+local LOG_EVERY_MS = 60000
 
--- color math -------------------------------------------------------------------
+SHAPES = { "steady", "blink", "breathe", "heartbeat", "candle", "rainbow", "morse" }
+MORSE = 7
+local FLASHES = { 0, 1, 1, 3, 5, 4, 0 } -- in one round, counted so that no second has more than MAX_FLASHES
+local RESENDS = { 1, 2, 10, 30 }
 
--- h 0..359, s 0..100, v 0..255 -> r, g, b 0..255
-local function hsvToRgb(h, s, v)
-  local c = v * s / 100                    -- chroma
-  local x = c * (1 - math.abs((h / 60) % 2 - 1))
-  local m = v - c
+D = { r = 64, g = 30, b = 5, kelvin = 0, bal = false, curve = false, pat = 1, round = 3.0, low = 0, msg = "SOS",
+  dot = 200, scr = 255, resend = 30, limit = false, t0h = 300, t0l = 900, t1h = 900, t1l = 300 }
+s, hsv = {}, { 25, 92, 64 }        -- settings; hue, saturation and brightness as set
+on, beeps = true, true
+cursor, picked = 1, 1              -- the row on SET, and on COLOR
+phase = 0                          -- where in the round the pattern is, 0..1
+force = nil                        -- a page drives the LED: 0..1 of the color, without the pattern
+busy = false                       -- the battery test runs: nothing may change
+result = nil                       -- its last result
+sends = 0
+helpAt, helpItem = 1, 1            -- HELP: what it shows
+
+local ORDER = { "set", "color", "pattern", "curve", "power", "raw", "help" }
+local page, P = 1, nil             -- its number in ORDER, and its table
+local backTo                       -- the page that ? was pressed on
+local typing                       -- the Morse message while it is typed
+local bits = ""                    -- the message as a 1 or 0 for each dot's time
+local msg, msgColor, msgUntil = "", C.white, 0
+local sendAt, drawAt, logAt, saveAt = 0, 0, 0, nil
+local held, heldAt = nil, 0        -- the key that repeats: { key name, what it does }
+local rows = 0
+local mv, mvAt = {}, 1             -- the last 32 good battery readings
+local mvHist, histAt = {}, 0       -- one average every 10 s, the last 10 minutes
+
+-- sound and messages --------------------------------------------------------------
+
+function beep(freq, ms) if beeps then sound.tone(freq, ms or 30) end end
+function buzz() beep(160, 120) end
+
+-- Shows a message in the header for 4 s.
+function say(str, color) msg, msgColor, msgUntil = str, color or C.white, sys.millis() + 4000 end
+
+-- color ---------------------------------------------------------------------------
+
+function top() return s.limit and 255 or SAFE end
+
+-- h 0..360, sat 0..100, v 0..255 -> r, g, b 0..255
+function hsvToRgb(h, sat, v)
+  local c = v * sat / 100
+  local x, m = c * (1 - math.abs((h / 60) % 2 - 1)), v - c
   local r, g, b
-  if h < 60 then r, g, b = c, x, 0
-  elseif h < 120 then r, g, b = x, c, 0
-  elseif h < 180 then r, g, b = 0, c, x
-  elseif h < 240 then r, g, b = 0, x, c
-  elseif h < 300 then r, g, b = x, 0, c
-  else r, g, b = c, 0, x end
+  if h < 60 then r, g, b = c, x, 0 elseif h < 120 then r, g, b = x, c, 0
+  elseif h < 180 then r, g, b = 0, c, x elseif h < 240 then r, g, b = 0, x, c
+  elseif h < 300 then r, g, b = x, 0, c else r, g, b = c, 0, x end
   local function byte(n) return math.max(0, math.min(255, math.floor(n + m + 0.5))) end
   return byte(r), byte(g), byte(b)
 end
 
--- r, g, b 0..255 -> h 0..359, s 0..100, v 0..255
-local function rgbToHsv(r, g, b)
+function rgbToHsv(r, g, b)
   local mx, mn = math.max(r, g, b), math.min(r, g, b)
-  local d = mx - mn
-  local h = 0
+  local d, h = mx - mn, 0
   if d > 0 then
     if mx == r then h = 60 * (((g - b) / d) % 6)
     elseif mx == g then h = 60 * ((b - r) / d + 2)
     else h = 60 * ((r - g) / d + 4) end
   end
-  local s = mx > 0 and d / mx or 0
-  return math.floor(h + 0.5) % 360, math.floor(s * 100 + 0.5), mx
+  return math.floor(h + 0.5) % 360, mx > 0 and math.floor(d / mx * 100 + 0.5) or 0, mx
 end
 
--- The same hue at full value, for the screen: the LED at 64 is plainly lit,
--- but 64,0,0 on the screen is near black.
-local function vivid(r, g, b)
-  local mx = math.max(r, g, b)
-  if mx == 0 then return 0, 0, 0 end
-  return r * 255 // mx, g * 255 // mx, b * 255 // mx
+-- What is sent to a chip when `v` is asked: through the curve, then the balance.
+function curved(v) return s.curve and top() * (v / top()) ^ GAMMA or v end
+function toSend(v, chip)
+  return math.floor(curved(v) * (s.bal and BALANCE[chip] or 1) + 0.5)
 end
 
--- Limit back on: bring the color under the cap without changing its hue. In
--- HSV the HSV values lead (V is clamped, RGB follows), so the next HSV edit
--- does not jump; in RGB all chips are scaled down together.
-local function applyCap()
-  if mode == "hsv" then
-    if hsv[3] > SAFE_MAX then
-      hsv[3] = SAFE_MAX
-      rgb[1], rgb[2], rgb[3] = hsvToRgb(hsv[1], hsv[2], hsv[3])
+-- The three values for a white of s.kelvin, so that the curve and the balance make
+-- it come out right: the color of that temperature (Kang et al. 2002), split over the
+-- chips' own colors.
+local function applyWhite()
+  local t = s.kelvin / 1000
+  local x, y
+  if t <= 4 then x = -0.2661239 / t ^ 3 - 0.2343589 / t ^ 2 + 0.8776956 / t + 0.17991
+  else x = -3.0258469 / t ^ 3 + 2.1070379 / t ^ 2 + 0.2226347 / t + 0.24039 end
+  if t <= 2.222 then y = -1.1063814 * x ^ 3 - 1.3481102 * x ^ 2 + 2.18555832 * x - 0.20219683
+  elseif t <= 4 then y = -0.9549476 * x ^ 3 - 1.37418593 * x ^ 2 + 2.09137015 * x - 0.16748867
+  else y = 3.081758 * x ^ 3 - 5.8733867 * x ^ 2 + 3.75112997 * x - 0.37001483 end
+  local X, Z = x / y, (1 - x - y) / y
+  local part = { 0.470909 * X - 0.078133 - 0.068387 * Z, -0.477877 * X + 1.094087 - 0.013699 * Z,
+    0.006969 * X - 0.015954 + 0.082086 * Z }
+  local most = 0
+  for k = 1, 3 do
+    part[k] = math.max(0, part[k]) / MCD[k] / (s.bal and BALANCE[k] or 1)
+    most = math.max(most, part[k])
+  end
+  for k = 1, 3 do part[k] = math.floor(hsv[3] * (part[k] / most) ^ (s.curve and 1 / GAMMA or 1) + 0.5) end
+  s.r, s.g, s.b = part[1], part[2], part[3]
+  hsv[1], hsv[2] = rgbToHsv(s.r, s.g, s.b)
+end
+
+-- The hue at full strength for the screen, where 30,14,2 would look black.
+function vivid(r, g, b)
+  local most = math.max(r, g, b)
+  if most < 0.5 then return C.black end
+  return screen.rgb(math.floor(r * 255 / most), math.floor(g * 255 / most), math.floor(b * 255 / most))
+end
+
+function milliamps(r, g, b) return (r + g + b) * MA / 255 end
+
+-- patterns ------------------------------------------------------------------------
+
+local CODE = "A.-B-...C-.-.D-..E.F..-.G--.H....I..J.---K-.-L.-..M--N-.O---P.--.Q--.-R.-.S...T-U..-V...-W.--X-..-Y-.--Z--.."
+  .. "0-----1.----2..---3...--4....-5.....6-....7--...8---..9----."
+
+local function encode()
+  bits = ""
+  for c in s.msg:gmatch(".") do
+    if c == " " then bits = bits .. "0000" end -- with the letter's own end, a word's pause of 7
+    for e in (CODE:match(c .. "([.-]+)") or ""):gmatch(".") do bits = bits .. (e == "." and "10" or "1110") end
+    if c ~= " " then bits = bits .. "00" end
+  end
+  bits = bits .. "0000"
+end
+
+-- A round's length in ms, and the most flashes a second it can give.
+function roundMs() return s.pat == MORSE and #bits * s.dot or math.floor(s.round * 1000) end
+function flashes() return s.pat == MORSE and 500 / s.dot or FLASHES[s.pat] / s.round end
+local function shortest() return math.max(0.4, math.ceil(FLASHES[s.pat] * 10 / MAX_FLASHES) / 10) end
+
+-- The pattern at `p` (0..1 of a round): how bright, 0..1, and a hue if it has its own.
+function shapeAt(p)
+  local name, l = SHAPES[s.pat], 1
+  if name == "blink" then l = p < 0.5 and 1 or 0
+  elseif name == "breathe" then l = (1 - math.cos(p * 2 * math.pi)) / 2
+  elseif name == "heartbeat" then
+    l = math.min(1, math.exp(-((p - 0.15) / 0.05) ^ 2) + 0.7 * math.exp(-((p - 0.36) / 0.05) ^ 2))
+  elseif name == "candle" then
+    l = 0.72 + 0.16 * math.sin(p * 4 * math.pi) + 0.08 * math.sin(p * 6 * math.pi + 1) + 0.04 * math.sin(p * 10 * math.pi + 2)
+  elseif name == "rainbow" then return 1, p * 360 % 360
+  elseif name == "morse" then l = bits:byte(math.min(#bits, math.floor(p * #bits) + 1)) - 48 end
+  return s.low / 100 + (1 - s.low / 100) * l
+end
+
+-- The three values asked for at `p`, before the curve and the balance.
+function askedAt(p)
+  local l, hue = shapeAt(p)
+  if hue then return hsvToRgb(hue, 100, math.max(s.r, s.g, s.b)) end
+  return s.r * l, s.g * l, s.b * l
+end
+
+local function asked()
+  if force then return s.r * force, s.g * force, s.b * force end
+  if not on then return 0, 0, 0 end
+  return askedAt(phase)
+end
+
+-- What the LED is sent now.
+function output()
+  local r, g, b = asked()
+  return toSend(r, 1), toSend(g, 2), toSend(b, 3)
+end
+
+-- How long between two sends, ms.
+function sendGap() return math.max(s.resend == 30 and 0 or 1000 // s.resend, s.scr < 255 and DIM_GAP or 0) end
+
+-- settings ------------------------------------------------------------------------
+
+local function changed(sound_)
+  saveAt = sys.millis() + 1000
+  mvHist, histAt = {}, sys.millis() + 5000 -- the drain starts over
+  drawAt = 0
+  beep(sound_ or 700, 15)
+end
+
+local function setTiming()
+  if not led.timing then return true end
+  local ok, err = led.timing(s.t0h, s.t0l, s.t1h, s.t1l)
+  if not ok then say("timing: " .. tostring(err), C.red) end
+  return ok
+end
+
+-- The limit is back on: the color under it with the same hue, and usual bit times.
+local function applyLimit()
+  local most = math.max(s.r, s.g, s.b)
+  if most > SAFE then
+    for _, k in ipairs { "r", "g", "b" } do s[k] = (s[k] * SAFE + most // 2) // most end
+  end
+  hsv[3] = math.min(hsv[3], SAFE)
+  for k in pairs(BITS) do s[k] = D[k] end
+  setTiming()
+end
+
+-- A bit time's lowest and highest value. With the limit, what the datasheet asks for,
+-- and the firmware's own.
+local function timeRange(name)
+  if s.limit then return 100, 2000 end
+  return math.min(math.ceil(BITS[name][1] / 25) * 25, D[name]), BITS[name][2] // 25 * 25
+end
+
+local TOGGLE = { bal = true, curve = true, limit = true }
+
+-- Changes a setting down (-1) or up (1); `fast` while the key is held.
+function change(name, d, fast)
+  if busy then say("the test is running", C.orange); return end
+  local function move(v, by, lo, hi)
+    local n = math.max(lo, math.min(hi, v + d * by))
+    if n == v then buzz(); return v end
+    changed(400 + math.floor(800 * (n - lo) / (hi - lo)))
+    return n
+  end
+  local by = fast and 5 or 1
+  if name == "msg" then
+    typing = ""
+  elseif name == "beeps" then
+    beeps = not beeps
+    changed(900)
+  elseif TOGGLE[name] then
+    s[name] = not s[name]
+    if name == "limit" then
+      if s.limit then say("up to 255: bright", C.red) else applyLimit() end
     end
-    return
-  end
-  local mx = math.max(rgb[1], rgb[2], rgb[3])
-  if mx > SAFE_MAX then
-    for i = 1, 3 do rgb[i] = (rgb[i] * SAFE_MAX + mx // 2) // mx end
+    if s.kelvin > 0 then applyWhite() end
+    changed(s[name] and 900 or 600)
+  elseif name == "r" or name == "g" or name == "b" then
+    s[name] = move(s[name], by, 0, top())
+    s.kelvin = 0
+    hsv[1], hsv[2], hsv[3] = rgbToHsv(s.r, s.g, s.b)
+  elseif name == "hue" or name == "sat" or name == "val" then
+    if name == "hue" then hsv[1] = (hsv[1] + d * by) % 360; changed()
+    elseif name == "sat" then hsv[2] = move(hsv[2], by, 0, 100)
+    else hsv[3] = move(hsv[3], by, 0, top()) end
+    if name == "val" and s.kelvin > 0 then applyWhite(); return end
+    s.kelvin = 0
+    s.r, s.g, s.b = hsvToRgb(hsv[1], hsv[2], hsv[3])
+  elseif name == "kelvin" then
+    local n = s.kelvin == 0 and (d > 0 and 2000 or 0) or s.kelvin + d * 500
+    if n > 10000 or n == s.kelvin then buzz(); return end
+    s.kelvin = n < 2000 and 0 or n
+    if s.kelvin > 0 then applyWhite() end
+    changed()
+  elseif name == "pat" then
+    s.pat = (s.pat - 1 + d) % #SHAPES + 1
+    s.round = math.max(s.round, shortest())
+    phase = 0
+    changed()
+  elseif name == "round" then
+    if s.pat == MORSE then s.dot = move(s.dot, by * 10, math.ceil(500 / MAX_FLASHES / 10) * 10, 500)
+    else s.round = move(math.floor(s.round * 10 + 0.5), by, math.floor(shortest() * 10 + 0.5), 200) / 10 end
+  elseif name == "low" then s.low = move(s.low, by, 0, 100)
+  elseif name == "scr" then
+    s.scr = move(s.scr, by, 1, 255)
+    screen.brightness(s.scr)
+    if s.scr < 255 then say("the LED loses power", C.orange) end
+  elseif name == "resend" then
+    for k, v in ipairs(RESENDS) do
+      if v == s.resend then
+        if RESENDS[k + d] then s.resend = RESENDS[k + d]; changed() else buzz() end
+        return
+      end
+    end
+  elseif BITS[name] then
+    if not led.timing then say("needs firmware 0.25", C.orange); return end
+    local was, lo, hi = s[name], timeRange(name)
+    s[name] = move(was, 25, lo, hi)
+    if s[name] == was then
+      if not s.limit then say("more without LIMIT (l)", C.orange) end
+    elseif not setTiming() then
+      s[name] = was
+      setTiming()
+    end
   end
 end
 
--- saved state ----------------------------------------------------------------------
+local function defaults()
+  for k, v in pairs(D) do s[k] = v end
+  hsv[1], hsv[2], hsv[3] = rgbToHsv(s.r, s.g, s.b)
+  encode()
+end
+
+local function resetAll()
+  if P.leave then P.leave() end
+  defaults()
+  on, phase, result, sends = true, 0, nil, 0
+  screen.brightness(255)
+  setTiming()
+  changed(1200)
+  say("reset")
+end
+
+-- battery -------------------------------------------------------------------------
+
+function batteryMv()
+  local v = sys.battery_mv and sys.battery_mv() or 0
+  return v > 0 and v <= 5000 and v or nil -- else a bad read
+end
+
+function batteryAvg()
+  if #mv == 0 then return nil end
+  local sum = 0
+  for _, v in ipairs(mv) do sum = sum + v end
+  return sum / #mv
+end
+
+function drain() -- mV a minute since the last change, nil for its first minute
+  if #mvHist < 7 then return nil end
+  return (mvHist[#mvHist] - mvHist[1]) / ((#mvHist - 1) * 10 / 60)
+end
+
+local function readBattery(now)
+  local v = batteryMv()
+  if v then mv[mvAt] = v; mvAt = mvAt % 32 + 1 end
+  if now >= histAt and #mv == 32 then
+    histAt = now + 10000
+    mvHist[#mvHist + 1] = batteryAvg()
+    if #mvHist > 61 then table.remove(mvHist, 1) end
+  end
+end
+
+-- files ---------------------------------------------------------------------------
+
+-- Runs a file of the app and drops it again.
+local function run(name, ...)
+  local f = require(name)
+  package.loaded[name] = nil
+  return f(...)
+end
+
+-- True once the row is on the card.
+function log(why)
+  logAt = sys.millis() + LOG_EVERY_MS
+  local ok = run("log", why)
+  if ok then rows = rows + 1 else say("log: SD card error", C.red) end
+  return ok
+end
 
 local function save()
-  saveIn = nil
-  storage.write(STATE_FILE, table.concat({
-    "version=1",
-    "mode=" .. mode,
-    ("rgb=%d,%d,%d"):format(rgb[1], rgb[2], rgb[3]),
-    ("hsv=%d,%d,%d"):format(hsv[1], hsv[2], hsv[3]),
-    "row=" .. row,
-    "pattern=" .. pattern,
-    "on=" .. (on and 1 or 0),
-    "unlimited=" .. (unlimited and 1 or 0),
-    "scron=" .. (scrOn and 1 or 0),
-    "scr=" .. scr,
-  }, "\n") .. "\n")
+  saveAt = nil
+  if not run("store", true) then say("not saved: SD card error", C.red) end
 end
 
--- Saved at once, so a crash right after a change loses nothing (the runtime
--- skips on_exit when the app errors). Only hold-repeat waits, to avoid an SD
--- write every 60 ms; it is saved as soon as the key is let go.
-local function changed(repeating)
-  if repeating then saveIn = SAVE_DELAY_MS else save() end
+-- drawing (Font0 is 6 x 8; 40 characters a line) -------------------------------------
+
+function text(x, y, str, color)
+  screen.text(x, y, str, color, 1)
+  return x + #str * 6
 end
 
--- Anything missing or out of range keeps its default.
-local function load()
-  local data = storage.read(STATE_FILE)
-  if not data then return end
-  local f = {}
-  for k, v in data:gmatch("(%w+)=([^\n]*)") do f[k] = v end
-  local function int(s, lo, hi)
-    local n = math.tointeger(tonumber(s))
-    if n and n >= lo and n <= hi then return n end
-  end
-  local function triple(s, his)
-    local a, b, c = (s or ""):match("^(%d+),(%d+),(%d+)$")
-    a, b, c = int(a, 0, his[1]), int(b, 0, his[2]), int(c, 0, his[3])
-    if a and b and c then return a, b, c end
-  end
-  unlimited = f.unlimited == "1"
-  if f.mode == "rgb" or f.mode == "hsv" then mode = f.mode end
-  -- The color as one unit. RGB is what the LED shows, so it wins; HSV is
-  -- kept as saved only when both are there (they were saved together), else
-  -- worked out from the one that is.
-  local r, g, b = triple(f.rgb, { 255, 255, 255 })
-  local h, s, v = triple(f.hsv, { 359, 100, 255 })
-  if r and h then
-    rgb[1], rgb[2], rgb[3], hsv[1], hsv[2], hsv[3] = r, g, b, h, s, v
-  elseif r then
-    rgb[1], rgb[2], rgb[3] = r, g, b
-    hsv[1], hsv[2], hsv[3] = rgbToHsv(r, g, b)
-  elseif h then
-    hsv[1], hsv[2], hsv[3] = h, s, v
-    rgb[1], rgb[2], rgb[3] = hsvToRgb(h, s, v)
-  end
-  if not unlimited then applyCap() end -- never come back above the cap
-  pattern = int(f.pattern, 1, #PATTERNS) or pattern
-  on = f.on ~= "0"
-  scrOn = f.scron == "1"
-  scr = int(f.scr, 1, 255) or scr
-  row = int(f.row, 1, scrOn and 4 or 3) or row
+function tag(x, y, str, bg)
+  screen.rect(x, y - 1, #str * 6 + 1, 9, bg, true)
+  text(x + 1, y, str, C.black)
+  return x + #str * 6 + 1
 end
 
--- rows ------------------------------------------------------------------------------
-
--- Rows on screen: { label, min, max, step } (Shift: steps of 1). The screen
--- row covers the backlight's whole range in its finest step: each level
--- 1..255 is a different PWM duty (0 is off, so the screen would be black).
-local function rows()
-  local list
-  if mode == "hsv" then
-    list = { { "H", 0, 359, 5 }, { "S", 0, 100, 2 }, { "V", 0, cap(), 5 } }
-  else
-    list = { { "R", 0, cap(), 5 }, { "G", 0, cap(), 5 }, { "B", 0, cap(), 5 } }
-  end
-  if scrOn then list[4] = { "Screen", 1, 255, 5 } end
-  return list
+function pair(x, y, label, value, color)
+  x = text(x, y, label, C.lgrey)
+  return text(x + 6, y, value, color or C.white) + 8
 end
 
-local function get(i)
-  if i == 4 then return scr end
-  return (mode == "hsv" and hsv or rgb)[i]
+function rule(y) screen.rect(0, y, 240, 1, C.dim, true) end
+function onOff(v) return v and "on" or "off" end
+
+local function header(now)
+  screen.rect(0, 0, 240, 10, C.navy, true)
+  text(text(2, 1, "LED", C.white) + 6, 1, P.title, C.yellow)
+  local r, g, b = output()
+  local right, color = string.format("#%02X%02X%02X %s", r, g, b, busy and "test" or on and SHAPES[s.pat] or "OFF"), C.green
+  local limit, limitColor = s.limit and " LIMIT" or " max 64", s.limit and C.red or C.lgrey
+  if s.scr < 255 then limit, limitColor = " DIM", C.orange end
+  if now < msgUntil then right, color, limit = msg:sub(1, 30), msgColor, "" end
+  local x = 238 - 6 * (#right + #limit)
+  screen.rect(x - 13, 0, 253 - x, 10, C.navy, true) -- a long message goes over the title
+  text(text(x, 1, right, color), 1, limit, limitColor)
+  screen.circle(x - 7, 4, 3, vivid(asked()), true)
+  screen.circle(x - 7, 4, 4, C.grey)
 end
 
-local function step(dir, fine, repeating)
-  local r = rows()[row]
-  local v = get(row) + dir * (fine and 1 or r[4])
-  if mode == "hsv" and row == 1 then v = v % 360 -- hue wraps around
-  else v = math.max(r[2], math.min(r[3], v)) end
-  if row == 4 then
-    scr = v
-    screen.brightness(scr)
-  elseif mode == "hsv" then
-    hsv[row] = v
-    rgb[1], rgb[2], rgb[3] = hsvToRgb(hsv[1], hsv[2], hsv[3])
-  else
-    rgb[row] = v
-  end
-  changed(repeating)
-end
-
-local function toggleMode()
-  if mode == "rgb" then
-    mode = "hsv"
-    hsv[1], hsv[2], hsv[3] = rgbToHsv(rgb[1], rgb[2], rgb[3]) -- the LED stays as it is
-  else
-    mode = "rgb"
-  end
-end
-
-local function toggleScreenSlider()
-  scrOn = not scrOn
-  if scrOn then
-    screen.brightness(scr)
-    row = 4
-  else
-    screen.brightness(255) -- back to full: the LED gets its power all the time
-    if row == 4 then row = 3 end
-  end
-end
-
--- LED -----------------------------------------------------------------------------
-
--- What the LED shows right now.
-local function output()
-  local r, g, b = rgb[1], rgb[2], rgb[3]
-  if not on then return 0, 0, 0 end
-  local p = PATTERNS[pattern]
-  if p == "blink" then
-    if (t // 500) % 2 == 1 then return 0, 0, 0 end
-  elseif p == "breathe" then
-    -- 3 s cycle, smooth from off up to the chosen color and back
-    local phase = (1 - math.cos((t % 3000) / 3000 * 2 * math.pi)) / 2
-    r, g, b = math.floor(r * phase + 0.5), math.floor(g * phase + 0.5), math.floor(b * phase + 0.5)
-  elseif p == "rainbow" then
-    -- full saturation, as bright as the chosen color's brightest chip
-    r, g, b = hsvToRgb((t // 10) % 360, 100, math.max(r, g, b)) -- one turn every 3.6 s
-  end
-  return r, g, b
-end
-
--- The color is sent every frame, not only when it changes: the LED loses it
--- whenever its power is cut (screen off with G0, or a dim backlight).
-local function send(r, g, b)
-  if led then led.set(r, g, b) end
-end
-
--- drawing ------------------------------------------------------------------------
-
-local HELP = {
-  { "up / down", "pick a row  (; .)" },
-  { "left / right", "change it (hold, Shift: 1)" },
-  { "M", "RGB / HSV picker" },
-  { "S", "screen brightness slider" },
-  { "Enter", "next pattern" },
-  { "Space", "LED off / on" },
-  { "L", "limit breaker: 0..255" },
-  { "H", "this help" },
-  { "Fn+Esc", "back (settings are kept)" },
-}
-
-local function drawHelp()
-  screen.clear(screen.BLACK)
-  screen.text(4, 3, "LED help", screen.WHITE, 2)
-  for i, line in ipairs(HELP) do
-    local y = 24 + (i - 1) * 11
-    screen.text(4, y, line[1], screen.YELLOW, 1)
-    screen.text(82, y, line[2], screen.WHITE, 1)
-  end
-  screen.text(4, 126, "any key to go back", screen.DARKGREY, 1)
-  screen.show()
-end
-
-local BAR_COLORS = { screen.RED, screen.GREEN, screen.BLUE }
-
--- Bars always span 0..255 (0..359 for hue, 0..100 for saturation), so the cap
--- line sits at the same place in both pickers.
-local function drawBar(i, y, sel, v)
-  local gradient = mode == "hsv" and i <= 2
-  local max = gradient and (i == 1 and 359 or 100) or 255
-  screen.rect(BAR_X - 2, y, BAR_W + 4, 14, sel and screen.WHITE or screen.DARKGREY)
-  local fill = v * BAR_W // max
-  if gradient then
-    -- what this row can reach with the other values as they are (shown vivid)
-    for x = 0, BAR_W - 1, 2 do
-      local f = x / (BAR_W - 1)
-      local h, s = hsv[1], hsv[2]
-      if i == 1 then h = math.floor(f * 359) else s = math.floor(f * 100) end
-      screen.rect(BAR_X + x, y + 2, 2, 10, screen.rgb(hsvToRgb(h, s, 255)), true)
-    end
-    local mx = BAR_X + math.min(fill, BAR_W - 1) -- marker at the value
-    screen.rect(mx - 1, y, 3, 14, screen.BLACK, true)
-    screen.line(mx, y + 1, mx, y + 12, screen.WHITE)
-  elseif i == 4 then
-    screen.rect(BAR_X, y + 2, fill, 10, screen.YELLOW, true)
-  else
-    screen.rect(BAR_X, y + 2, fill, 10, mode == "hsv" and screen.WHITE or BAR_COLORS[i], true)
-    if not unlimited then -- where the cap is
-      local x = BAR_X + SAFE_MAX * BAR_W // 255
-      screen.line(x, y - 2, x, y + 15, screen.ORANGE)
-    end
-  end
-end
-
-local function draw(r, g, b)
-  if help then return drawHelp() end
-  screen.clear(screen.BLACK)
-  screen.text(4, 3, "LED", screen.WHITE, 2)
-  screen.text(44, 7, mode:upper(), screen.CYAN, 1)
-  screen.text(100, 7, "Pattern: " .. PATTERNS[pattern], screen.YELLOW, 1)
-  if not led then
-    screen.text(4, 30, "This firmware has no LED API.", screen.RED, 1)
-    screen.text(4, 42, "Check for updates, then try again.", screen.GREY, 1)
-    screen.show()
+-- What the keys do on this page: key and word, a "!" before a red key.
+local function footer()
+  screen.rect(0, 125, 240, 10, C.darkred, true)
+  local x = 2
+  if typing then
+    x = text(x, 126, "MORSE ", C.white)
+    x = text(x, 126, typing .. "_", C.yellow) + 6
+    x = tag(math.max(x, 130), 126, "ENT", C.yellow)
+    text(x + 3, 126, typing == "" and "keep old" or "send", C.white)
     return
   end
-
-  for i, rw in ipairs(rows()) do
-    local y = 26 + (i - 1) * 20
-    local sel = i == row
-    local v = get(i)
-    screen.text(4, y + 3, (sel and ">" or " ") .. rw[1], sel and screen.WHITE or screen.GREY, 1)
-    drawBar(i, y, sel, v)
-    screen.text(164, y + 3, v .. ((mode == "hsv" and i == 2) and "%" or ""),
-      sel and screen.WHITE or screen.GREY, 1)
+  for red, key, word in ("!DEL reset|" .. P.foot .. "|TAB page"):gmatch("(!?)([^| !]+) ([^|]+)") do
+    x = tag(x, 126, key, red == "" and C.yellow or C.red)
+    x = text(x + 3, 126, word, C.white) + 4
   end
-  if mode == "hsv" and not scrOn then -- the chip values HSV works out to
-    screen.text(4, 89, ("= RGB %d,%d,%d"):format(rgb[1], rgb[2], rgb[3]), screen.GREY, 1)
-  end
-  if unlimited then
-    screen.text(4, 107, "LIMIT BREAKER ON: up to 255", screen.RED, 1)
-  else
-    screen.text(4, 107, "Max " .. SAFE_MAX .. " per chip  (L: limit breaker)", screen.ORANGE, 1)
-  end
-
-  -- Preview: the hue the LED shows now, drawn at full value (the screen cannot
-  -- show how bright the LED is), and the exact values sent, in hex.
-  screen.rect(190, 26, 46, 64, screen.GREY)
-  screen.rect(192, 28, 42, 60, screen.rgb(vivid(r, g, b)), true)
-  screen.text(192, 94, on and ("#%02X%02X%02X"):format(r, g, b) or "off", screen.GREY, 1)
-
-  screen.text(4, 124, "H help  M " .. (mode == "rgb" and "HSV" or "RGB") .. "  S screen  Enter pattern",
-    screen.DARKGREY, 1)
-  screen.show()
 end
 
--- callbacks ----------------------------------------------------------------------
+local function drawScreen(now)
+  screen.clear(C.black)
+  P.draw(now)
+  if not P.title then return end -- HELP fills the screen
+  header(now)
+  footer()
+end
+
+-- The rows of the SET page, one a line (text takes less memory than tables):
+-- shortcut keys|label|setting|note
+ITEMS = [[
+1q|RED|r|hold for fast
+2w|GREEN|g|chip value
+3e|BLUE|b|chip value
+4r|HUE|hue|on the wheel
+5t|SATURATION|sat|0 is white
+6y|BRIGHT|val|brightest chip
+7u|WHITE|kelvin|warm to cool
+b|BALANCE|bal|evens the chips
+g|CURVE|curve|how it dims
+a|PATTERN|pat|7 of them
+8i|ROUND|round|one time around
+9o|LOWEST|low|how far it dims
+m|MESSAGE|msg|in Morse code
+0p|SCREEN|scr|LED needs 255
+d|RESEND|resend|repeats color
+zx|0 HIGH|t0h|chip: 220-380
+cv|0 LOW|t0l|chip: 580-1000
+fh|1 HIGH|t1h|chip: 580-1000
+nj|1 LOW|t1l|chip: 580-1000
+l|LIMIT|limit|max 64 a chip
+k|SOUND|beeps|key beeps
+]]
+ITEM = "([^|\n]+)|([^|]+)|([^|]+)|([^\n]*)\n"
+N_ITEMS = 21
+FIRST_TIME = 16 -- the row of 0 HIGH, the first bit time
+
+function itemName(n)
+  for _, _, name in ITEMS:gmatch(ITEM) do
+    n = n - 1
+    if n == 0 then return name end
+  end
+end
+
+-- keys ----------------------------------------------------------------------------
+
+-- Arrow keys arrive as k.up.. with Fn, or as the plain ; . , / characters.
+local ARROWS = { [";"] = "up", ["."] = "down", [","] = "left", ["/"] = "right" }
+
+-- Changes `name` now, and on while the key is held.
+function press(key, name, d)
+  change(name, d)
+  held, heldAt = { key, name, d }, sys.millis() + 400
+end
+
+local function openPage(n)
+  if P and P.leave then P.leave() end
+  local name = "page_" .. ORDER[n]
+  page, P, held = n, nil, nil
+  collectgarbage() -- the old page goes before the new one comes
+  P = require(name)
+  package.loaded[name] = nil -- kept only by P
+  if P.enter then P.enter() end
+  drawAt = 0
+end
+
+local function typeKey(k, c)
+  if k.enter then
+    local word = typing:match("^ *(.-) *$")
+    if word ~= "" then
+      s.msg, s.pat, phase, on = word, MORSE, 0, true
+      encode()
+      changed(880)
+    end
+    typing = nil
+  elseif k.tab then typing = nil
+  elseif k.backspace or k.delete then typing = typing:sub(1, -2)
+  elseif c and c:find("^[%w ]$") and #typing < 12 then typing = typing .. c:upper()
+  else buzz() end
+end
+
+-- lifecycle -----------------------------------------------------------------------
 
 function on_start()
   screen.buffered(true)
-  load()
-  if led then led.brightness(255) end -- no scaling: led.set values go out as they are
-  if scrOn then screen.brightness(scr) end -- after the LED raised it to full
+  if not led then
+    screen.clear(C.black)
+    text(4, 60, "LED Lab needs firmware 0.12 or newer", C.white)
+    screen.show()
+    return
+  end
+  collectgarbage("setpause", 120) -- clean up early: the firmware needs memory too
+  defaults()
+  run("store")
+  encode()
+  led.brightness(255) -- no scaling by the firmware: led.set() values go out as they are
+  openPage(1)
+  local now = sys.millis()
+  logAt, histAt = now + LOG_EVERY_MS, now + 5000
 end
 
 function on_key(k)
-  local c = k.char
-  if help then help = false return end -- any key closes the help
-  local n = #rows()
-  if k.up or c == ";" then
-    row = (row - 2) % n + 1
-  elseif k.down or c == "." then
-    row = row % n + 1
-  elseif k.left or c == "," or c == "<" then
-    step(-1, k.shift, false)
-    return
-  elseif k.right or c == "/" or c == "?" then
-    step(1, k.shift, false)
-    return
-  elseif k.enter then
-    pattern = pattern % #PATTERNS + 1
-    t = 0
-  elseif k.space or c == " " then
-    on = not on
-  elseif c == "m" or c == "M" then
-    toggleMode()
-  elseif c == "s" or c == "S" then
-    toggleScreenSlider()
-  elseif c == "l" or c == "L" then
-    unlimited = not unlimited
-    if not unlimited then applyCap() end
-  elseif c == "h" or c == "H" then
-    help = true
-    return
-  else
+  if not led then return end
+  drawAt, held = 0, nil -- show the change at once
+  local c = k.char and k.char:lower()
+  if typing then typeKey(k, c); return end
+  local arrow = k.up and "up" or k.down and "down" or k.left and "left" or k.right and "right" or (c and ARROWS[c])
+  if P.key and P.key(k, c, arrow) then return end
+  if k.backspace or k.delete then resetAll(); return end
+  if k.tab then
+    helpAt, helpItem = 1, 1 -- HELP opens on its cheat sheet
+    openPage(backTo or page % #ORDER + 1)
+    backTo = nil
+    beep(700, 15)
     return
   end
-  changed()
+  if c == "?" and P.title then
+    backTo, helpAt, helpItem = page, page + 2, 1 -- the help pages are the cheat sheet, START HERE and then these
+    openPage(#ORDER)
+    return
+  end
+  if c == " " then
+    on = not on
+    beep(on and 900 or 600)
+  elseif k.enter then
+    if log("mark") then
+      say("log row " .. rows .. " written")
+      beep(880, 200)
+    end
+  elseif P.title and c and c:find("^%w$") then -- not on HELP, which shows no settings
+    local n = 0
+    for keys, _, name in ITEMS:gmatch(ITEM) do
+      n = n + 1
+      local at = keys:find(c, 1, true)
+      if at then
+        cursor = n
+        press(c, name, at == 1 and 1 or -1)
+        return
+      end
+    end
+  end
 end
 
 function on_frame(dt)
-  t = t + dt
-
-  -- holding left/right repeats after 400 ms, every 60 ms
-  local dir = 0
-  if not help then
-    if keys.down("left") then dir = -1 elseif keys.down("right") then dir = 1 end
-  end
-  if dir ~= held then
-    if saveIn then save() end -- the repeat stopped
-    held, holdMs = dir, 0
-  elseif dir ~= 0 then
-    holdMs = holdMs + dt
-    if holdMs >= 460 then
-      step(dir, keys.down("shift"), true)
-      holdMs = 400
+  if not led then return end
+  local now = sys.millis()
+  readBattery(now)
+  phase = (phase + dt / roundMs()) % 1
+  if P.tick then P.tick(now) end
+  if held and now >= heldAt then
+    if typing or not keys.down(held[1]) then held = nil
+    else
+      local name = held[2]
+      if name ~= "pat" and name ~= "beeps" and not TOGGLE[name] then change(name, held[3], true) end
+      heldAt = now + 70
     end
   end
-
-  if saveIn then
-    saveIn = saveIn - dt
-    if saveIn <= 0 then save() end
+  -- Sent again and again, not only when it changes: the LED forgets its color
+  -- whenever its power is cut (screen off with G0, or a dim backlight).
+  if now >= sendAt then
+    led.set(output())
+    sends, sendAt = sends + 1, now + sendGap()
   end
-
-  local r, g, b = output()
-  send(r, g, b)
-  draw(r, g, b)
+  if saveAt and now >= saveAt then save() end
+  if now >= logAt and not busy then log("auto") end
+  if now >= drawAt then
+    drawScreen(now)
+    screen.show()
+    drawAt = now + (P.every or 100)
+  end
 end
 
 function on_exit()
-  if saveIn then save() end
-  -- The firmware turns the LED off and restores the backlight on exit as
-  -- well; this is just tidy.
-  if led then led.set(0, 0, 0) end
+  if not led then return end
+  if P and P.leave then P.leave() end
+  if saveAt then save() end
 end

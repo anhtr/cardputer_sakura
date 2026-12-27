@@ -1,0 +1,46 @@
+=RED|1q|The red chip
+How much red, from 0 to 64, or 255 without LIMIT. 1 is up, q is down. Hold the key to go faster.
+>Hold q until red is gone.
+=GREEN|2w|The green chip
+The same for green. Your eye sees green best, so it looks brighter than the others.
+=BLUE|3e|The blue chip
+The same for blue. It looks dimmest of the three.
+>Turn all three up to 64.
+=HUE|4r|Which color
+A place on the color wheel, in degrees. Easier than mixing the three chips by hand.
+=SATURATION|5t|Strong or pale
+100 is the pure color, 0 is white.
+=BRIGHT|6y|The brightest chip
+Makes all three brighter or dimmer together, so the color stays the same.
+=WHITE|7u|Warm to cool white
+Sets the three chips to a white. 2700 is like a cozy lamp, 6500 like daylight. Changing a color switches it off.
+=BALANCE|b|Evens the chips
+The chips aren't equally strong, so equal numbers look bluish. This sends less green and blue. It is worked out from the maker's data.
+=CURVE|g|How it dims
+Straight sends the number as it is. Eye bends it, so half the number also looks half as bright. See the CURVE page.
+=PATTERN|a|What it does
+Steady, or one of six ways to change over time. The PATTERN page draws them.
+=ROUND|8i|How long it takes
+The time until a pattern starts over. For Morse it is the length of one dot. It stops where flashes would come too fast.
+=LOWEST|9o|How far it dims
+How much light is left at a pattern's darkest moment. At 0 it goes dark.
+>Try 20 with breathe.
+=MESSAGE|m|Your words in Morse
+Press m, type up to 12 letters or digits, then Enter. The LED blinks them again and again.
+=SCREEN|0p|The screen's light
+It shares one power switch with the LED. Below 255 the switch goes off and on, and the LED forgets its color each time.
+>Set 200 and watch the LED.
+=RESEND|d|Sent again
+How often the color goes to the LED, each second. It remembers the last one, so once would do, unless its power is cut.
+=0 HIGH|zx|A zero, first part
+How long the wire is high for a 0, in ns, a billionth of a second. See the RAW page.
+=0 LOW|cv|A zero, second part
+How long the wire then stays low, before the next bit starts.
+=1 HIGH|fh|A one, first part
+Longer than for a 0. That is how the LED tells them apart.
+=1 LOW|nj|A one, second part
+The usual 300 is shorter than the maker asks for, and the LED still understands it.
+=LIMIT|l|Keeps it gentle
+Stops each chip at 64 of 255, and the bit times at what suits the LED. Off, it gets very bright.
+=SOUND|k|Beeps
+A short beep for each key, higher for higher values.

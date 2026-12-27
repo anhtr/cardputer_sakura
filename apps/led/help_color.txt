@@ -1,0 +1,22 @@
+=THE BOX||The color you picked
+Drawn as bright as the screen can, because the screen can't show how bright the LED is.
+=HUE|4r|Which color
+Think of all colors on a wheel. 0 is red, 120 green, 240 blue, and at 360 you are back at red.
+>Hold right and watch the LED go around.
+=SATURATION|5t|Strong or pale
+100 is the pure color. Less mixes in white, so red turns pink. At 0 only white is left.
+=BRIGHT|6y|The brightest chip
+The number of the chip that works hardest. The others follow it, so the color stays the same.
+=ASKED||What the color needs
+The three numbers that make your color, before BALANCE and CURVE change them.
+=SENT||What the LED gets
+The numbers that go down the wire. Orange when they differ from what you asked.
+=LIGHT||How much comes out
+In millicandela (mcd), worked out from the maker's data. Green gives three times as much as red for the same number.
+=WAVE||The color of the chip
+Light is a wave. Its length, in millionths of a millimeter (nm), decides the color. Red is long, blue is short.
+=WHITE|7u|Warm or cool white
+In kelvin (K). 2700 is a cozy lamp, 6500 is daylight. Sets all three chips for you.
+>Go from 2700 to 6500 and hold white paper to it.
+=BALANCE|b|Evens the chips
+Equal numbers give a bluish white, as the chips aren't equally strong. BALANCE turns green and blue down to fix it.
