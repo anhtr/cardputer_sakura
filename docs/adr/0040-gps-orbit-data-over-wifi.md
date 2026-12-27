@@ -72,7 +72,8 @@ themselves, which takes about half a minute of good signal for each.
 - **Not checked on hardware:** that the receiver takes the data (`accepted` counts its
   confirmations), what it gains, and that the home screen has the memory. In the device
   log, 121 to 180 KB were free with Wi-Fi on and the longest piece was 39 KB; the
-  download needs one of 32 KB. If there is none it says so and the app opens as before.
+  download needs one of 32 KB, and 60 KB left after it has all of its own. If not, it says
+  so and the app opens as before.
 - The first four bytes of `MSG-GPSEPH` are "reserved" in the specification. They are
   filled with the sum of the rest, which that same test found in the maker's own files.
 

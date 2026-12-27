@@ -5,6 +5,7 @@
 #include <NetworkClientSecure.h>
 #include <Preferences.h>
 #include <SD.h>
+#include <esp_heap_caps.h>
 #include <miniz.h>  // the inflate code in the chip's ROM
 #include <sys/time.h>
 
@@ -35,6 +36,9 @@ constexpr uint32_t kDownloadMs = 20000;  // the whole download
 constexpr uint32_t kStallMs    = 4000;
 constexpr uint32_t kAgainMs    = 10 * 60 * 1000;  // after a failure, so no wait at every start outdoors
 constexpr uint32_t kMaxPlain   = 2 * 1024 * 1024;
+// Still free once the download has its own memory: the TLS connection takes up
+// to about 50 KB, and what then runs short could reset the device.
+constexpr size_t kTlsFree = 60 * 1024;
 
 bool s_on = false;
 String s_app;
@@ -188,7 +192,7 @@ const char *download(const char *url, Work &w, uint32_t &bytes) {
 
 const char *fetch(uint32_t &bytes, int &count) {
     Work w;  // first, while there is a piece of memory that long
-    if (!w.ready()) return "not enough memory";
+    if (!w.ready() || heap_caps_get_free_size(MALLOC_CAP_INTERNAL) < kTlsFree) return "not enough memory";
     char u[96];
     time_t utc = time(nullptr);
     url(u, sizeof(u), utc, 0);
