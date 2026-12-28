@@ -1,0 +1,24 @@
+=THIS HELP||How to use this help
+Left and right change the page. Up and down change the item. Each page of Screen Lab has a help page with the same name.
+>Press down to read the next item.
+=THE SCREEN||32,400 dots
+240 across and 135 down. Look very closely, or through a drop of water, and you can see them.
+=A DOT||Red, green and blue
+Each dot is three tiny windows with a color filter. How far each one opens decides the color your eye sees.
+~dot
+=THE LIGHT||Behind the dots
+The dots make no light. A white light behind them, the backlight, shines through. Black is the light held back.
+=HOW IT DIMS||Fast on and off
+The light is always fully on or off, 256 times a second: too fast to see. More time on looks brighter. That is PWM.
+~pwm
+=THE PANEL||It has its own chip
+The chip keeps the whole picture in its memory and draws it again 60 times a second. The Cardputer only sends what changes.
+=THE LED||Shares the switch
+One switch feeds the backlight and the color LED. When the light dims, the LED loses power too, and forgets its color.
+=DARK SCREEN|DEL|Nothing is broken
+Some settings make the screen dark or garbled. Every key still works and beeps. Del puts it all back.
+>Or leave the app with Fn+Esc.
+=LIMIT|l|Stays in the spec
+Keeps the SPI clock at what the panel's maker allows, and the LED at 64 of 255.
+=FLASHING||Never over 3 a second
+Fast flashes can cause a seizure in some people. So the light never goes under 100 Hz, and the big changes wait for each other.
