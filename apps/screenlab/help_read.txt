@@ -1,0 +1,26 @@
+=BATTERY||Its voltage
+In thousandths of a volt (mV). About 4100 when full and 3400 when nearly empty. It jumps a little, so this is an average.
+=DRAIN||How fast it empties
+How much the voltage changes in a minute, over the last ten. Below 0 it is emptying, above 0 charging.
+=CHIP||The computer's heat
+Measured inside the ESP32, the chip that runs everything. It is always warmer than the room.
+=FREQ||What the light runs at
+Read back from the chip. It can't make every frequency, so it may differ a little from what you asked.
+=DUTY||The light right now
+The part of the time it is on. Watch it move during a fade.
+>Set FADE TIME to 5 s and press Space.
+=FADE||Up, running or down
+What the last fade did.
+=PANEL||What the panel says
+Awake or asleep, on or off. Green "as set" means it did what it was told. "differs" means it did not.
+=FORMAT||How it reads dots
+Bits for each dot, the gamma curve after the g, and "inv." when the colors are inverted.
+=REFRESH||Measured, not assumed
+The app watches which line the panel is drawing and times it, every 3 seconds.
+>Change PORCH and look again.
+=DRAWING||Sending one picture
+How long a full picture takes on its way to the panel. A faster SPI clock makes it shorter.
+=LOG||Rows on the SD card
+A row holds every setting and reading. One a minute, and one when you press Enter.
+=FILE||Where the rows go
+A new file each time the Cardputer starts. The number counts the starts.

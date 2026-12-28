@@ -1,0 +1,19 @@
+=THE TOP ROW||The picked setting
+The same row as on SET. Up and down pick another one, left and right change it, so you can watch what it does.
+=COLOR BARS||Pure colors
+White, yellow, cyan, green, magenta, red, blue and black: every way to turn three colors on or off.
+>Press h, then h again.
+=GREY STEPS||16 greys
+Each should be a little brighter than the last. If the first ones all look black, the light or the gamma hides them.
+>Press z a few times.
+=RAMPS||From dark to full
+Red, green and blue, brighter to the right. The bands are the steps of 16 bits. Green has twice as many.
+=BALL AND BAR||Things that move
+Do they leave a trail or tear? Then the panel is too slow, or the picture comes in the middle of a refresh.
+>Try REFRESH at 39 and 119.
+=CHECKERBOARD||Every other dot
+The hardest picture for a panel. It shows flicker and shadows that a plain color hides.
+=FPS||Frames a second
+How often the app moves the ball. The panel's own refresh is on READINGS.
+=FULL COLOR||Drawn differently
+This page goes straight to the screen in 65,536 colors. The others are put together first, in 256, so that they don't blink.

@@ -186,7 +186,8 @@ so patterns (blink, breathe, rainbow) are done in Lua. See `apps/led`.
 with photosensitive epilepsy ([W3C, WCAG 2.3.1](https://www.w3.org/WAI/WCAG22/Understanding/three-flashes-or-below-threshold.html)).
 This includes a color that is sent again and again while the backlight is below full,
 since the LED lights up at each `led.set()` and goes dark at the next power gap: send it at
-most twice a second then.
+most twice a second then. It includes the screen too: keep `backlight.pwm()` at 100 Hz or more,
+and don't let a held or hammered key switch the whole screen back and forth (`apps/screenlab`).
 
 ## Backlight and panel, low level
 

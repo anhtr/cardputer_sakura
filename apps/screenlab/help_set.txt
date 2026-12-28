@@ -1,0 +1,55 @@
+=FREQUENCY|1q|On and off, how often
+How many times a second the backlight switches. Usually 256. Under 100 you would see it flash, so it stops there.
+>With DUTY at half, wave your hand before it, at 100 and 1000.
+=BITS|2w|Steps in the duty
+How finely the time on can be set. 9 bits are 512 steps, 1 bit is only half or full. More bits need a lower frequency.
+=DUTY|3e|How long it is on
+The part of each round that the light is on. 512 of 512 is always on, 256 is half of the time.
+>Go down slowly. Half doesn't look half as bright.
+=FLOOR|4r|The dimmest light
+Below this the light goes off instead, and a fade stops here. It counts to 255.
+>Try 22, then Space. You can just about read it.
+=PHASE|5t|When it goes on
+Moves the time on within each round. You see no difference, as each round is as long as before.
+~phase
+=FADE TIME|6y|How slow a fade is
+From 0 to 10 seconds, for the fade with s or Space.
+=BACKLIGHT|a|Switched or steady
+PWM switches on and off all the time. Steady on is full light with no switching. Steady off is dark: press a again.
+=FADE|s|Down and up
+Goes down to FLOOR, and back up the next time. The light does it by itself, the app only starts it. Space does the same.
+=SPI CLOCK|7u|How fast dots travel
+The wires to the panel. At 40 MHz a picture takes 13 thousandths of a second. 80 is over what the panel's maker allows, and may garble it.
+>See DRAWING on READINGS.
+=REFRESH|8i|Pictures a second
+How often the panel draws its picture again. Slower may flicker faintly.
+>Go to 39 and look at the TEST page.
+=PORCH|9o|A pause per picture
+Empty lines before and after each picture. More of them make the refresh slower than REFRESH says.
+=SLEEP|d|The panel stops
+It shows nothing and saves power, but keeps the picture in its memory. The light stays on.
+=DISPLAY|f|Blank, still awake
+The panel goes on working, but shows nothing until you press f again.
+=IDLE|g|Only 8 colors
+Each of the three colors is just on or off. Takes less power.
+>Look at the ramps on TEST.
+=INVERT|h|Like a negative
+White turns black, red turns to cyan.
+=COLORS|j|Bits for each dot
+16 bits give 65,536 colors. 18 give more, but take longer to send. This app draws in 16, so it looks the same.
+=GAMMA|z|The middle tones
+Four curves built into the panel. They change how bright the tones between black and white are.
+>Look at the grey steps on TEST.
+=PARTIAL|x|The middle only
+Only a band in the middle is drawn. The rest stays blank.
+=LED|0p|How bright the LED is
+From 0 to 64, or 255 without LIMIT. It needs the backlight at full, or it loses its color.
+>Set DUTY one lower and watch the LED.
+=LED COLOR|-[|White, R, G or B
+Sent once, when it changes. So you can see how long the LED keeps it.
+=LED ON|m|Off and on again
+Press it twice to send the color once more, after the LED has lost it.
+=LIMIT|l|Keeps to the spec
+On: the SPI clock stops at 40 MHz and the LED at 64. Off: 80 MHz and 255. Don't look into the LED then.
+=SOUND|k|Beeps
+Higher for more or on, lower for less or off. A low buzz means that nothing changed. Good when the screen is dark.

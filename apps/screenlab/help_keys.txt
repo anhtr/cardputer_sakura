@@ -1,0 +1,22 @@
+=ARROWS|;.,/|Move and change
+They work with or without Fn. Up and down pick, left and right change.
+=TAB|TAB|Next page
+SET, READINGS, TEST, HELP, and around again.
+=?|?|Help for a page
+Opens the help of the page you are on. Tab goes back to it.
+=LETTERS||Shortcuts
+Each row on SET shows its keys. They work on every page but HELP. Of two keys, the first goes up.
+=HOLD||Goes faster
+One press is the smallest step. Hold the key for big ones.
+=SHIFT|1q6y|Finer steps
+FREQUENCY and FADE TIME go along a list. With Shift they move by 1 percent and by 10 ms.
+=SPACE|SPC|Fade
+The light fades down, and up the next time.
+=ENTER|ENT|Write a log row
+Saves the settings and readings on the SD card. A row is also written every minute.
+=DELETE|DEL|Reset
+Everything back to the start, and the panel starts over. Also the way out of a dark screen.
+=G0|G0|Screen off
+The button on the side. Any key turns it on again, and does nothing else. Then press m twice for the LED.
+=LEAVE|Fn+Esc|Back to the apps
+Everything goes back to how it was. No setting is kept.
