@@ -1,4 +1,4 @@
-# 0046. Wi-Fi Lab: no screen buffer, only real power steps, the Labs' controls
+# 0046. Wi-Fi Lab: no screen buffer, only real power steps, the Labs' controls, and tests
 
 - **Status:** Accepted
 - **Date:** 2026-12-28
@@ -21,7 +21,8 @@ Two more things came up:
 - Espressif's documentation of `esp_wifi_set_max_tx_power` (ESP-IDF 5.5, for the ESP32-S3) lists the powers the radio has: 2, 5,
   7, 8.5, 11, 13, 14, 15, 16.5, 18 and 20 dBm. What lies between is rounded down. So the app's 18.5 and 19.5 dBm were
   18, its 17 was 16.5, and 21 dBm, the one behind the limit break, was 20.
-- The owner asked for the other Labs' controls, and for a help like LED Lab's and Mic Lab's.
+- The owner asked for the other Labs' controls, for a help like LED Lab's and Mic Lab's, and for five more pages. Two of them answer what issue
+  #52 left open: the lowest transmit power that still works, and what each setting costs the battery.
 
 ## Decision
 
@@ -37,6 +38,16 @@ Two more things came up:
 - **The Labs' controls**: Tab for the next page, HELP as the last page, `?` for the help of the page on screen, a tap for one step and holding
   to go on (transmit power, listen interval), `k` for the key beeps. Space, which does a page's one action elsewhere, pings.
 - **The app joins the network again once**, 0.7 s after the last change, not at every step.
+- **SWEEP** goes down through the power steps, with 20 pings and a 64 KB download at each, and ends at the first step where the download
+  fails or half of the pings are lost. "Works" means at most one lost ping and a whole download, at this step and at all above it.
+- **POWER** is the battery test of LED Lab and Screen Lab: two ways of running the radio by turns, 17 halves of 2.5 s, each costly half held
+  against the cheap ones before and after it. For the transmit power the radio sends pings in both, because the power counts only
+  while it sends. Turning the radio off and on has 9 halves, and each starts to count once the network is joined.
+- **Tests borrow the settings and put them back**, also when they are stopped, when the page is left, or when the link is lost. The load and the
+  log row of every minute wait for them. A step of SWEEP and a result of POWER are log rows; POWER's use three new columns at
+  the end (`test`, `drop_mv`, `drop_err_mv`).
+- **NETWORKS, WALK and RAW** show other people's network names, and the device's own address, on the screen only. The log still has only counts
+  and signal strengths. "Best channel" is worked out from how loud the other networks are, not from how busy they are.
 - **One file for each page**, loaded when it opens, and help texts read from the SD card.
 
 ## Consequences
@@ -45,7 +56,8 @@ Two more things came up:
 - Other apps that ignore `screen.buffered()`'s answer would flash the same way if they got no buffer. They run with Wi-Fi off, where
   the largest piece is usually bigger. Not changed here.
 - Old log rows can hold 17, 18.5, 19.5 or 21 in `tx_set_dbm`; the radio sent with the step below.
-- **Not checked on hardware**: how the new drawing looks on the panel, how long a page change takes, and the free memory.
+- **Not checked on hardware**: how the new drawing looks on the panel, how long a page change takes, the free memory, and
+  whether the battery test can tell the settings apart.
 
 ## Alternatives considered
 

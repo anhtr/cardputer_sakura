@@ -96,8 +96,15 @@ function paint(draw, all)
     end
     for i = 1, old.n do if not kept[i] then changed[#changed + 1] = old[1][i] end end
   end
-  if all or #changed > 24 then
-    for y = 0, 130, 10 do repaint(0, y, 240, math.min(10, 135 - y)) end -- in strips: never all dark at once
+  if all or #changed > 48 then
+    for y = 0, 130, 10 do -- in strips, so never all dark at once, and only where something changed
+      local touched = all
+      for _, p in ipairs(changed) do
+        local _, top, _, h = place(p)
+        if top < y + 10 and top + h > y then touched = true break end
+      end
+      if touched then repaint(0, y, 240, math.min(10, 135 - y)) end
+    end
   else
     for _, p in ipairs(changed) do repaint(place(p)) end
   end

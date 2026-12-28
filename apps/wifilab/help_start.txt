@@ -1,5 +1,5 @@
 =THIS HELP||How to use this help
-Left and right change the page. Up and down change the item. SET and LINK each have a help page with the same name.
+Left and right change the page. Up and down change the item. Each page of Wi-Fi Lab has a help page with the same name.
 >Press down to read the next item.
 =WI-FI||Two radios that talk
 The Cardputer has a small radio. Your router has a bigger one. They take turns to talk, hundreds of times a second.
@@ -16,7 +16,7 @@ In 2.4 GHz a network takes about four channels in width. Only 1, 6 and 11 stay c
 =THE BATTERY||The radio is thirsty
 Just listening takes a lot of power. So the radio sleeps whenever it can. SAVE sets how much.
 =WHAT TO TRY||A first experiment
-Read PING. Set SAVE to none with 2 and w, and ping again. The first ping should get faster, and the battery pays for it.
->Then compare DRAIN after 5 minutes each.
+Press p. Set SAVE to none with w, and p again. The first ping should get faster, and the battery pays for it.
+>See how much on the POWER page.
 =NOTHING STAYS|DEL|You can't break it
 Del puts everything back. So does leaving the app with Fn+Esc: the radio starts again as usual.

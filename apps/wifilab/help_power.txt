@@ -1,0 +1,19 @@
+=WHAT IT DOES|SPC|Two ways, by turns
+It runs the radio one way and then the other, 2.5 seconds each, and reads the battery. More work pulls the voltage down.
+>Pick a line, take USB out, press Space.
+=THE NUMBER||Thousandths of a volt
+How much lower the battery is with the first way. Bigger is thirstier. Compare the lines with each other.
+=PLUS-MINUS||How sure it is
+The small number after it. The first can be off by about that much. If it is not clearly bigger than that, the bar is grey.
+=NONE, NOT MIN||Never sleeping
+What it costs to keep the radio awake all the time.
+=MIN, NOT MAX||Short or long naps
+What the longer sleep saves. It may be too little to see. LISTEN sets how long.
+=TX POWER||Loud or quiet
+20 against 2 dBm while it pings, as the power only counts while it sends. Far from the router, 2 may lose the link.
+=PINGS||Sending or waiting
+What it costs to send small messages without a break.
+=RADIO||On or off
+What Wi-Fi costs at all. It joins the network 4 times, so this one takes a bit longer.
+=HANDS OFF||Keep it quiet
+The screen, a key or a USB cable changes the voltage too. LOAD waits until the test is done.

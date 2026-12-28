@@ -9,8 +9,8 @@
 
 local P = {}
 
-local TOPICS = { "sheet", "start", "set", "link", "keys" }
-local NAMES = { "CHEAT SHEET", "START HERE", "SET", "LINK", "KEYS" }
+local TOPICS = { "sheet", "start", "set", "link", "sweep", "power", "nets", "walk", "raw", "keys" }
+local NAMES = { "CHEAT SHEET", "START HERE", "SET", "LINK", "SWEEP", "POWER", "NETWORKS", "WALK", "RAW", "KEYS" }
 local ARROW = { [";"] = "\24", ["."] = "\25", [","] = "\27", ["/"] = "\26" }
 local X, W, ROWS = 84, 26, 11 -- the text: left edge, characters a line; items in the list
 local words, count = "", 0

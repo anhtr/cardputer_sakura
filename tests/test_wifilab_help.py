@@ -44,8 +44,8 @@ class WifiLabHelp(unittest.TestCase):
     def test_the_keys_in_the_help_are_the_apps_keys(self):
         rows = dict(re.findall(r"^([\w\-\[]+)\|([^|\n]+)\|\w+\|", read("main.lua"), re.M))
         self.assertEqual({k: i for i, k in ((i[1], i[2]) for i in self.items if i[0] == "set") if k}, rows)
-        sheet = re.findall(r"([\w?\-\[]+):[\w ./]+:\w+ ", re.sub(r'"\s*\.\. "', "", read("help_sheet.lua")).split("KEYS =")[1])
-        self.assertEqual(sorted(sheet), sorted([*rows, "SPC", "DEL", "ENT", "?"]))
+        sheet = re.findall(r"([\w?\\]+):[\w ]+:\w+ ", re.sub(r'"\s*\.\. "', "", read("help_sheet.lua")).split("KEYS =")[1])
+        self.assertEqual(sorted(sheet), sorted([*rows, "SPC", "DEL", "ENT", "?", r"\24\25", r"\27\26"]))
 
     def test_every_item_fits(self):
         drawings = set(re.findall(r"^  (\w+) = function\(y\)", self.page, re.M))

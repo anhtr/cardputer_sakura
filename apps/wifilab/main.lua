@@ -5,7 +5,9 @@
 -- Change the Wi-Fi radio's settings by hand and see what each does to the signal, the
 -- speed and the battery (issue #52, ADR 0034).
 --
--- Tab switches pages: SET, LINK, HELP. On SET, up/down pick a row and left/right change
+-- Tab switches pages: SET, LINK, SWEEP (the lowest transmit power that works), POWER (what
+-- a setting costs the battery), NETWORKS, WALK (the signal from place to place), RAW, HELP.
+-- On SET, up/down pick a row and left/right change
 -- it, or run it if it is a test (Fn or the plain ; . , / keys). The letter keys are
 -- shortcuts that work on every page and move the cursor to their row:
 --   o      radio off and on          1 / q  transmit power
@@ -15,9 +17,10 @@
 --   s      scan for networks         p      ping the router 20 times, then time github.com
 --   g      speed: download 256 KB of the latest firmware.bin from this repo's releases
 --   l      limit break               k      key beeps
---   Space  ping, as p
+--   Space  ping, as p (SWEEP and POWER: start and stop the test; WALK: mark a place)
 --   Del    reset everything (the radio restarts)     Enter  write a log row
 --   ?      help for this page        (on HELP, arrows pick the page and the item)
+-- On NETWORKS and POWER, up/down pick a line. On WALK, z starts over.
 -- Held down, 1 / q and 3 / e go on. The listen interval, protocol and bandwidth are agreed
 -- with the router when joining, so the app joins again REJOIN_MS after the last change.
 --
@@ -26,15 +29,16 @@
 -- radio gives (ADR 0046).
 --
 -- The drain starts over when a setting changes, so it reads "since the change". Log rows
--- (Enter, and every 60 s) go to log_b<boot>.csv in the app's data folder. No setting is
+-- (Enter, the tests, and every 60 s) go to log_b<boot>.csv in the app's data folder. No setting is
 -- saved: leaving the app (Fn+Esc) restarts the radio with the firmware's own.
 --
 -- Memory: Wi-Fi takes a lot, and a download needs about 45 KB more. So there is no
 -- screen buffer (paint.lua draws only what changes), and only the page on screen is
 -- loaded (page_*.lua, and log.lua, help_* when needed) and dropped again. What the files
 -- share is global here, and only here. A page is a table: title, foot (its keys),
--- draw(), and if it needs them key(k, c, arrow) (true: used) and enter(). Pages draw
--- with text() and box() only.
+-- draw(), and if it needs them key(k, c, arrow) (true: used), tick(now) each frame, enter()
+-- and leave(). Pages draw with text() and box() only. A test that runs on a page sets
+-- `busy`: the load and the minute's log row wait, and leave() stops it.
 
 C = {
   white = screen.WHITE, black = screen.BLACK, navy = screen.NAVY,
@@ -55,7 +59,8 @@ PINGS = 20
 local LISTEN_SAFE = 5    -- 10 beacons: longer needs the limit break
 local REJOIN_MS = 700
 local SPEED_URL = "https://github.com/anhtr/cardputer_sakura/releases/latest/download/firmware.bin"
-local SPEED_BYTES, LOAD_BYTES = 256 * 1024, 64 * 1024
+local SPEED_BYTES = 256 * 1024
+LOAD_BYTES = 64 * 1024
 local LOG_EVERY_MS = 60000
 
 -- The firmware's settings, read from the radio each time it comes on.
@@ -73,8 +78,14 @@ loadN, loadBytes, loadMs = 0, 0, 0
 win = { on = 0, up = 0, sum = 0 }
 rows, keyCount = 0, 0
 helpAt, helpItem = 1, 1            -- HELP: what it shows
+busy = false                       -- a test runs on SWEEP or POWER
+putBack = nil                      -- settings for when the radio comes on (POWER turns it off and on)
+-- What pages leave behind for when they open again: SWEEP's steps, POWER's results,
+-- the picked network and the walk.
+sweep, results, netAt = nil, {}, 1
+walk = { n = 0, marks = {} }
 
-local ORDER = { "set", "link", "help" }
+local ORDER = { "set", "link", "sweep", "power", "nets", "walk", "raw", "help" }
 local page, P = 1, nil             -- its number in ORDER, and its table
 local backTo                       -- the page that ? was pressed on
 local msg, msgColor, msgUntil = "", C.white, 0
@@ -94,10 +105,11 @@ function beep(freq, ms) if beeps then sound.tone(freq, ms or 30) end end
 function buzz() beep(160, 120) end
 local function blip(n, last) beep(400 + 1200 * (n - 1) // math.max(1, last - 1), 25) end
 
+function redraw() drawAt = 0 end
 -- Shows a message in the header for 4 s.
 function say(str, color) msg, msgColor, msgUntil, drawAt = str, color or C.white, sys.millis() + 4000, 0 end
 
-local function failed(what, err)
+function failed(what, err)
   say(what .. ": " .. tostring(err), C.orange)
   buzz()
 end
@@ -115,7 +127,7 @@ local function nearest(list, v)
 end
 
 -- The drain and the load start over, with readings taken after the change only.
-local function settingChanged()
+function settingChanged()
   changedAt = sys.millis()
   mv, mvAt, mvHist, histAt = {}, 1, {}, changedAt + 5000
   loadN, loadBytes, loadMs = 0, 0, 0
@@ -131,16 +143,26 @@ local function radioStarted()
   for _, name in ipairs { "tx", "ps", "listen", "proto", "bw" } do s[name] = D[name] end
 end
 
+-- Radio settings to set, by name.
+function applyRadio(t)
+  for name, n in pairs(t) do if s[name] ~= n then setRadio(name, n) end end
+end
+
 local function readRadio()
   local was = info.on
   info = wifi.info()
-  if info.on and not was then radioStarted() end
+  if info.on and not was then
+    radioStarted()
+    local t = putBack or {}
+    putBack = nil
+    applyRadio(t)
+  end
   -- The firmware joining by itself (the link was lost) puts the listen interval back.
   if info.on and info.listen_interval then s.listen = nearest(LISTENS, info.listen_interval) end
 end
 
 local function forget() -- what was measured with the radio as it was
-  nets, scanning, ping, burst, dnsMs, tcpMs, speed, rejoinAt = nil, false, nil, nil, nil, nil, nil, nil
+  nets, scanning, ping, burst, dnsMs, tcpMs, speed, rejoinAt, putBack = nil, false, nil, nil, nil, nil, nil, nil, nil
 end
 
 -- What each radio setting is: its list, the call, and whether the router must hear of it.
@@ -149,7 +171,7 @@ local RADIO = {
   proto = { PROTOS, "protocol", true }, bw = { BWS, "bandwidth", true },
 }
 
-local function setRadio(name, n)
+function setRadio(name, n)
   local r = RADIO[name]
   local ok, err = wifi[r[2]](r[1][n])
   if not ok then failed(name == "ps" and "power save" or r[2]:gsub("_", " "), err); return false end
@@ -161,15 +183,22 @@ end
 
 local function toggled(on) beep(on and 900 or 600, 60) end
 
+-- The radio off or on. True if that worked.
+function switchRadio(on)
+  local ok, err = wifi.radio(on)
+  if not ok then failed("radio", err); return false end
+  info = { on = false, connected = false, drops = info.drops } -- readRadio() sees it come on
+  rejoinAt = nil
+  settingChanged()
+  return true
+end
+
 local function toggleRadio()
   local on = not info.on
-  local ok, err = wifi.radio(on)
-  if not ok then failed("radio", err); return end
+  if not switchRadio(on) then return end
   toggled(on)
   forget()
-  info = { on = false, connected = false, drops = info.drops } -- readRadio() sees it come on
   say(on and "radio on: joining" or "radio off")
-  settingChanged()
 end
 
 local function setLimit()
@@ -181,7 +210,7 @@ end
 
 -- tests ---------------------------------------------------------------------------
 
-local function scan()
+function scan()
   local ok, err = wifi.scan()
   if not ok then failed("scan", err); return end
   scanning = true
@@ -199,7 +228,7 @@ end
 
 -- The first ping apart (after a quiet spell, power save may have the radio asleep), then
 -- the rest: average, lowest, highest, and jitter, the average change from one to the next.
-local function sumUp(times)
+function sumUp(times)
   local r, n, sum, jumps, jn, last = { lost = 0, first = times[1] or nil }, 0, 0, 0, 0, nil
   for k, t in ipairs(times) do
     if not t then r.lost, last = r.lost + 1, nil
@@ -284,9 +313,9 @@ end
 -- files ---------------------------------------------------------------------------
 
 -- True once the row is on the card.
-local function log(why)
+function log(why, ...)
   logAt = sys.millis() + LOG_EVERY_MS
-  local ok = require("log")(why)
+  local ok = require("log")(why, ...)
   package.loaded.log = nil
   if not ok then say("log: SD card error", C.red); return false end
   rows, win = rows + 1, { on = 0, up = 0, sum = 0 } -- the next row's window starts
@@ -368,14 +397,21 @@ function itemName(n)
   end
 end
 
+-- Downloads `bytes` of the release into `speed`, or returns nil and what went wrong.
+function download(bytes)
+  local r, err = wifi.download(SPEED_URL, bytes)
+  if r and r.status ~= 200 then r, err = nil, "http " .. r.status end
+  if not r then return nil, err end
+  speed = { kbps = kbps(r.bytes, r.body_ms), head_ms = r.head_ms }
+  return r
+end
+
 local function speedTest()
   if not info.connected then failed("speed", "not connected"); return end
   say("downloading, please wait", C.yellow)
   show() -- it blocks, so say so first
-  local r, err = wifi.download(SPEED_URL, SPEED_BYTES)
+  local r, err = download(SPEED_BYTES)
   if not r then failed("speed", err); return end
-  if r.status ~= 200 then failed("speed", "http " .. r.status); return end
-  speed = { kbps = kbps(r.bytes, r.body_ms), head_ms = r.head_ms }
   say(string.format("%d KB in %.1f s", r.bytes // 1024, r.body_ms / 1000))
   beep(1200, 40)
 end
@@ -408,6 +444,7 @@ function change(name, d)
 end
 
 local function resetAll()
+  if busy then P.leave() end
   wifi.default()
   if not wifi.info().on then wifi.radio(true) end
   forget()
@@ -443,7 +480,16 @@ function pick(arrow)
   return arrow
 end
 
+-- What the keys do while a test runs: true, and a buzz, but for Tab and Del, which end it.
+function waits(k)
+  if k.tab or k.backspace or k.delete then return false end
+  say("the test is running", C.orange)
+  buzz()
+  return true
+end
+
 local function openPage(n)
+  if P and P.leave then P.leave() end
   local name = "page_" .. ORDER[n]
   page, P, held = n, nil, nil
   collectgarbage() -- the old page goes before the new one comes
@@ -524,16 +570,21 @@ function on_frame()
     local ok, err = wifi.reconnect()
     if ok then say("joining again") else failed("join", err) end
   end
+  if P.tick then P.tick(now) end
   if burst then pingStep()
-  elseif s.load and now >= loadAt and info.connected then
+  elseif s.load and not busy and now >= loadAt and info.connected then
     local r = wifi.download(SPEED_URL, LOAD_BYTES)
     if r and r.status == 200 then loadN, loadBytes, loadMs = loadN + 1, loadBytes + r.bytes, loadMs + r.body_ms end
     loadAt, drawAt = sys.millis() + 2000, 0
   end
-  if now >= logAt then log("auto") end
+  if now >= logAt and not busy then log("auto") end
   if msg ~= "" and now >= msgUntil then msg, drawAt = "", 0 end
   if now >= drawAt then
     drawAt = now + 1000
     show()
   end
+end
+
+function on_exit()
+  if P and P.leave then P.leave() end
 end

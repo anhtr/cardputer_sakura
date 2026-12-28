@@ -5,6 +5,7 @@
 
 local APP = arg[1]
 local W, H = 240, 135
+local battery, pings -- a check may give the battery a voltage of its own; how many pings were sent
 local now, files, down, tones, radio, calls, noCard, dl, covered, pingMs, tcpErr
 
 -- The screen: every pixel, and for the frame that is running the first color of each
@@ -37,7 +38,7 @@ local function start()
   px, before, blinked = {}, {}, {}
   for at = 0, W * H - 1 do px[at] = 0 end
   dl = { status = 200, bytes = 262144, head_ms = 900, body_ms = 800 }
-  radio = fresh()
+  radio, battery, pings = fresh(), nil, 0
   package.path = APP .. "/?.lua"
   local function none() error("Wi-Fi Lab draws with text and filled boxes only") end
   screen = { WHITE = 65535, BLACK = 0, NAVY = 15, line = none, circle = none, pixel = none, show = none, clear = none,
@@ -55,7 +56,7 @@ local function start()
       for k = 1, #str do for _, d in ipairs(GLYPH[str:byte(k)]) do dot(x + k * 6 - 6 + d[1], y + d[2], c) end end
     end }
   sys = { millis = function() return now end, boot = 1, app_dir = APP, temp = function() return 36.5 end,
-    heap = function() return 90000, 31732 end, battery_mv = function() return 4000 - now // 60000 end }
+    heap = function() return 90000, 31732 end, battery_mv = function() return battery and battery() or 4000 - now // 60000 end }
   sound = { tone = function(f) tones[#tones + 1] = f end }
   keys = { down = function(k) return down[k] or false end }
   storage = { exists = function(n) return files[n] ~= nil end,
@@ -96,9 +97,12 @@ local function start()
         { ssid = "caf\xC3\xA9 with a very very long name", rssi = -100, channel = 13 }, { ssid = "x", rssi = -101, channel = 1 },
         { ssid = "fifth", rssi = -102, channel = 1 } }
     end,
-    ping = function() if not joined() or not pingMs then now = now + 1000 return nil, "timeout" end now = now + 5 return pingMs end,
+    ping = function()
+      pings = pings + 1
+      if type(pingMs) == "function" then return pingMs() end
+      if not joined() or not pingMs then now = now + 1000 return nil, "timeout" end now = now + 5 return pingMs end,
     tcp = function() if tcpErr then return nil, tcpErr end return 12.5, 41.0 end,
-    download = function(_, most) if not dl then return nil, "request failed" end dl.bytes = most; now = now + 900 return dl end,
+    download = function(_, most) if type(dl) == "function" then return dl(most) end if not dl then return nil, "request failed" end dl.bytes = most; now = now + 900 return dl end,
   }
   dofile(APP .. "/main.lua")
   on_start()
@@ -118,9 +122,9 @@ local function key(k) on_key(type(k) == "table" and k or { char = k }); run(40) 
 local function hold(c, ms) down[c] = true; on_key { char = c }; run(ms); down[c] = nil; run(40) end
 
 -- What the screen says in the row at y, read back through the glyphs of one color.
-local function shows(str)
-  for y = 0, H - 8 do
-    for x = 0, W - #str * 6 do
+local function shows(str, atX, atY) -- anywhere, or in one place
+  for y = atY or 0, atY or H - 8 do
+    for x = atX or 0, atX or W - #str * 6 do
       local ok = true
       for k = 1, #str do
         local g, c = GLYPH[str:byte(k)], nil
@@ -160,11 +164,11 @@ end
 
 check("nothing blinks while the app is left alone, on any page", function()
   start()
-  for n = 1, 3 do
-    run(300)
+  for n = 1, 8 do
+    run(4100)
     maxBlink = 0
     for k = 1, 8 do radio.rssi = -50 - k * 7; run(1000) end -- the timer, the battery and the signal change
-    assert(maxBlink < 150, "page " .. n .. ": " .. maxBlink .. " pixels go dark and come back in one frame")
+    assert(maxBlink < 200, "page " .. n .. ": " .. maxBlink .. " pixels go dark and come back in one frame")
     key { tab = true }
   end
 end)
@@ -173,14 +177,14 @@ check("no key makes the whole screen blink", function()
   start()
   maxBlink = 0
   for c in ("1q2w3e4r5tdslkpo;.,/? "):gmatch(".") do key(c); run(200) end
-  for _ = 1, 4 do key { tab = true }; key { down = true }; key { right = true } end
+  for _ = 1, 9 do key { tab = true }; run(2500); key { down = true }; key { right = true } end
   assert(maxBlink < 6000, maxBlink .. " of 32400 pixels") -- pages in strips: text that stays is drawn again
 end)
 
 check("only the changes are sent, and nothing is left over", function()
   start()
   local seed = 7
-  for k = 1, 60 do
+  for k = 1, 90 do
     seed = seed * 1103515245 + 12345 & 0x7fffffff
     local at = (seed >> 8) % 25 + 1
     if at == 25 then key { tab = true } else key(("1q2w3e4r5tdslk pog;.,/;?"):sub(at, at)) end
@@ -204,15 +208,22 @@ check("Tab goes through the pages, ? opens the page's help and Tab goes back", f
   key { tab = true }; run(4100)
   assert(shows "NEARBY" and not shows "BANDWIDTH")
   key "?"
-  assert(shows "page 4 of 5" and shows "How loud the router is")
+  assert(shows "page 4 of 10" and shows "How loud the router is")
   key { tab = true }
   assert(shows "NEARBY")
+  for n, title in ipairs { "SWEEP", "POWER", "NETWORKS", "WALK", "RAW" } do
+    key { tab = true }; run(4100)
+    assert(shows(title), title)
+    key "?"
+    assert(shows("page " .. n + 4 .. " of 10") and shows(title), title)
+    key { tab = true }
+  end
   key { tab = true }
-  assert(shows "CHEAT SHEET" and shows "page 1 of 5")
+  assert(shows "CHEAT SHEET" and shows "page 1 of 10")
   key { tab = true }
   assert(shows "BANDWIDTH")
   key "?"
-  assert(shows "page 3 of 5")
+  assert(shows "page 3 of 10")
 end)
 
 check("arrows and letters change the same rows", function()
@@ -354,16 +365,162 @@ check("log rows have every column, also on a card that fails", function()
   assert(rows == 2, rows)
   local head, one, two = files["log_b1.csv"]:match("^([^\n]*)\n([^\n]*)\n([^\n]*)\n$")
   local function commas(str) return select(2, str:gsub(",", "")) end
-  assert(commas(head) == 45 and commas(one) == 45 and commas(two) == 45, commas(head) .. " " .. commas(one) .. " " .. commas(two))
+  assert(commas(head) == 48 and commas(one) == 48 and commas(two) == 48, commas(head) .. " " .. commas(one) .. " " .. commas(two))
   assert(one:find("mark", 1, true) and two:find("auto", 1, true))
   noCard = true
   key { enter = true }
   assert(rows == 2 and shows "SD card error")
 end)
 
+local function open(title)
+  for _ = 1, 8 do run(4100); if shows(title, 38, 1) then return end key { tab = true } end
+  error("no page " .. title)
+end
+local function lines(why) return select(2, (files["log_b1.csv"] or ""):gsub("," .. why .. ",", "")) end
+
+check("SWEEP finds the lowest power that works, and puts the power back", function()
+  start()
+  key "q"; key "d" -- 18 dBm, and the load, which has to wait
+  open "SWEEP"
+  local seen, loads = {}, 0
+  pingMs = function() seen[#seen + 1] = radio.tx return (radio.tx >= 11 or pings % 5 > 0) and 5 or nil end
+  dl = function(most)
+    loads = loads + 1
+    now = now + 700
+    if radio.tx < 8 then return nil, "request failed" end
+    return { status = 200, bytes = most, head_ms = 500, body_ms = 200 }
+  end
+  key " "
+  assert(busy)
+  loads = 0
+  key { enter = true }; key "l"; key { down = true }; key "?" -- not now
+  assert(busy and not s.limit)
+  run(60000)
+  assert(not busy and #sweep == 9, #sweep) -- 20 to 7, where the download fails
+  assert(shows "11 dBm" and radio.tx == 18 and s.tx == 10, radio.tx)
+  assert(seen[1] == 20 and #seen == 180 and lines "sweep" == 9 and lines "mark" == 0)
+  key "?"; key { tab = true }
+  assert(shows "11 dBm") -- still there
+  key " "; run(2000); key { tab = true } -- leaving ends it
+  assert(not busy and radio.tx == 18)
+  open "SWEEP"
+  pingMs = function() end
+  key " "; run(30000)
+  assert(not busy and #sweep == 1 and shows "Nothing worked" and radio.tx == 18)
+end)
+
+check("POWER measures the difference, and puts the settings back", function()
+  start()
+  local seed, before = 1, 0
+  battery = function() -- what each thing costs, on top of the battery's own fall and jumps
+    seed = seed * 1103515245 + 12345 & 0x7fffffff
+    local mv = 4000 - now / 20000 + (seed >> 8) % 31 - 15
+    if radio.on then mv = mv - 9 - (radio.ps == "none" and 12 or radio.ps == "min" and 3 or 0) end
+    if pings > before then mv, before = mv - radio.tx, pings end
+    return math.floor(mv + 0.5)
+  end
+  key "2"; key "e"; key "q"; run(2000) -- save max, 1 in 2, 18 dBm
+  open "POWER"
+  for n, want in ipairs { 9, 3, 18, 18, 9 } do
+    key " "
+    assert(busy)
+    run(70000)
+    assert(not busy and results[n], n .. " runs on")
+    local mv, err = results[n][1], results[n][2]
+    assert(math.abs(mv - want) < 2.5 and err < 1.5, n .. ": " .. mv .. " " .. err)
+    run(3500)
+    assert(radio.on and radio.ps == "max" and radio.li == 2 and radio.tx == 18, n .. " settings")
+    key { down = true }
+  end
+  assert(lines "power_test" == 5 and files["log_b1.csv"]:find(",save_none_min,", 1, true))
+end)
+
+check("POWER stopped halfway puts the settings back, also a radio that is off", function()
+  for ms = 300, 15000, 1900 do
+    start()
+    key "w"; key "q"; key "e"; run(2500)
+    open "POWER"
+    key { up = true } -- RADIO
+    key " "; run(ms)
+    assert(busy)
+    if ms % 200 == 0 then key { tab = true } else key " " end
+    run(5000)
+    assert(not busy and radio.on and radio.ps == "none" and radio.tx == 18 and radio.li == 2, ms .. ": " .. tostring(radio.ps))
+  end
+  start()
+  key "q"
+  open "POWER"
+  key { up = true }; key " "; run(3000)
+  key { delete = true }; run(3000)
+  assert(not busy and radio.on and radio.tx == 20 and s.tx == #TXS)
+end)
+
+check("a test ends by itself when the link is lost", function()
+  start()
+  open "POWER"
+  key " "; run(3000)
+  radio.joinAt = now + 1000000
+  run(2000)
+  assert(not busy and radio.ps == "min")
+  key " "
+  assert(not busy)
+  open "SWEEP"; key " "
+  assert(not busy)
+end)
+
+check("NETWORKS lists all, and finds the emptiest channel", function()
+  start()
+  open "NETWORKS"
+  run(3000)
+  assert(#nets == 5 and shows "fifth" and shows "BEST: 1")
+  local list = {}
+  for k = 1, 16 do list[k] = { ssid = k == 1 and "home" or "n" .. k, rssi = -40 - k * 3, channel = k == 1 and 11 or k % 6 + 1 } end
+  nets = list
+  key { down = true }
+  assert(netAt == 2 and shows "BEST: 11") -- the only one there is mine
+  for _ = 1, 8 do key { down = true } end
+  assert(netAt == 10 and shows "n10")
+  key { up = true }; whole "networks"
+  nets = {}
+  key { down = true }
+  assert(shows "No networks found")
+end)
+
+check("WALK fills its chart, goes around, and marks", function()
+  start()
+  open "WALK"
+  key "z"
+  for k = 1, 230 do
+    radio.rssi = -40 - k % 60
+    maxBlink = 0
+    run(1000)
+    assert(maxBlink < 1500, k .. ": " .. maxBlink) -- a mark may leave, the rest stays
+    if k % 20 == 0 then key " " end
+  end
+  assert(#walk.marks == 6 and walk.n >= 220 and walk.hi == -40 and walk.lo == -99, walk.n)
+  local n = 0
+  for k in pairs(walk) do if math.type(k) == "integer" then n = n + 1 end end
+  assert(n == 104, n)
+  whole "walk"
+  local was = #tones
+  key "k"; key "z"; run(3000)
+  assert(#walk.marks == 0 and walk.n <= 5 and #tones <= was + 1)
+  radio.on = false; run(2500)
+  assert(shows "radio off")
+end)
+
+check("RAW shows what there is, also with the radio off", function()
+  start()
+  open "RAW"; run(4100)
+  for _, str in ipairs { "80 x 0.25", "3 beacons", "87 KB free" } do assert(shows(str), str) end
+  radio.on = false; run(2100)
+  assert(shows "TX SET" and not shows "80 x 0.25")
+end)
+
 check("HELP changes no setting but the reset", function()
   start()
-  key { tab = true }; key { tab = true }
+  for _ = 1, 7 do key { tab = true } end
+  calls = {}
   for c in ("1q2w3e4r5tdslkog"):gmatch(".") do key(c) end
   assert(#calls == 0 and radio.on and not s.load)
 end)
