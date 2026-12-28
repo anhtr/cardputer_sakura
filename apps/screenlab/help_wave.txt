@@ -1,0 +1,21 @@
+=THE LIGHT||Three rounds of it
+Time runs from left to right. Yellow is light on, the grey marks are where a round starts.
+>Hold left, then right.
+=ON AND OFF||How long each is
+Of one round, in thousandths (ms) or millionths (us) of a second. A higher FREQUENCY makes both shorter.
+=LOOKS||What your eye makes of it
+How bright it feels. A quarter of the light still looks half as bright, because the eye notices small lights well.
+=LED||Its power
+The LED has power only while the light is on. This is how long it goes without in each round.
+>See the LED page for how long it can stand.
+=ONE PICTURE||From top to bottom
+How long the panel takes to draw it once, and how often that fits into a second. Worked out from the maker's data.
+=320 LINES||More than you see
+The panel's chip draws 320 lines, one after another. The Cardputer's screen shows 240 of them.
+=PORCH|9o|The grey ends
+Empty lines before and after each picture. The panel rests, and you wait.
+>Hold 9 and watch the grey grow.
+=MEASURED||What really happens
+The refresh, timed by the app every 3 seconds. It should be close to the number above.
+=SENT IN||The way to the panel
+How long the app needs to send a full picture. If that takes longer than one refresh, a moving thing can tear.

@@ -1,14 +1,14 @@
 -- Screen Lab
--- version: 0.3
+-- version: 0.4
 -- category: hardware
 -- Try the backlight and the screen's panel by hand and see what each setting does
 -- to the picture, the RGB LED and the battery (issue #37, ADR 0032). The LED's power
 -- is switched by the backlight pin, so this is also how to find out whether some
 -- backlight setting keeps the LED working below full light.
 --
--- Tab switches pages: SET, READINGS, TEST, HELP. On SET, up/down pick a row and
--- left/right change it (Fn or the plain ; . , / keys); on TEST they do the same to the
--- row on top. A key changes a value by its smallest step, held down it takes big ones.
+-- Tab switches pages: SET, READINGS, TEST, WAVE, LED, POWER, HELP. On SET, up/down pick
+-- a row and left/right change it (Fn or the plain ; . , / keys); on TEST they do the same
+-- to the row on top. A key changes a value by its smallest step, held down it takes big ones.
 -- The letter keys are shortcuts that work on every page and move the cursor to their
 -- row:
 --   1 / q  backlight frequency     2 / w  its bits           3 / e  its duty
@@ -19,7 +19,8 @@
 --   h      inverted colors         j      16 or 18 bit       z      gamma curve
 --   x      partial                 0 / p  LED brightness     - / [  LED color
 --   m      LED on and off          l      limit break        k      key beeps
---   Space  fade, as s
+--   Space  fade, as s (LED and POWER: the test)
+--   b      on TEST: the next picture
 --   Del    reset everything, with a hardware reset of the panel
 --   Enter  write a log row
 --   ?      help for this page      (on HELP, arrows pick the page and the item)
@@ -46,8 +47,9 @@
 -- Memory: only the page on screen is loaded (page_*.lua, and rows.lua, log.lua, help_*
 -- when needed) and dropped again. What the files share is global here, and only here.
 -- A page is a table: title, foot (its keys), draw(now), and if it needs them every
--- (ms between frames), key(k, c, arrow) (true: used), enter(), leave(), and
--- frame(now, dt) to draw by itself, each frame, instead of draw().
+-- (ms between frames), key(k, c, arrow) (true: used), tick(now) each frame (true: draw
+-- now), enter(), leave(), and frame(now, dt) to draw by itself, each frame, instead of
+-- draw(). A page that runs a test sets busy, and puts the settings back with unstash().
 
 C = {
   white = screen.WHITE, black = screen.BLACK, navy = screen.NAVY,
@@ -85,16 +87,21 @@ info, status, refresh, temp = nil, nil, nil, nil -- what the backlight, the pane
 drawMs = nil                       -- how long a full picture takes to send
 rows, logAt = 0, 0
 helpAt, helpItem = 1, 1            -- HELP: what it shows
+picture = 1                        -- TEST: which one
+busy = false                       -- a test runs: nothing may change
+kept = {}                          -- LED: what was answered, by cell
+results = {}                       -- POWER: the last result of each comparison
+ledDirty = false                   -- the LED is to be sent its color
 msg = ""                           -- the message in the header
 repaint = false                    -- a setting may have spoiled the picture that TEST draws only once
 
-local ORDER = { "set", "read", "test", "help" }
+local ORDER = { "set", "read", "test", "wave", "led", "power", "help" }
 local page, P = 1, nil             -- its number in ORDER, and its table
 local backTo                       -- the page that ? was pressed on
 local msgColor, msgUntil = C.white, 0
 local held, heldAt = nil, 0        -- the key that repeats: { key name, setting, direction, small steps }
-local flipAt, fadeEnd, ledAt, ledDirty = 0, 0, 0, false
-local drawAt, readAt, statusAt = 0, 0, 0
+local flipAt, fadeEnd, ledAt = 0, 0, 0
+local drawAt, readAt, statusAt, refreshAt = 0, 0, 0, 0
 local mv, mvAt = {}, 1             -- the last 32 good battery readings
 local mvHist, histAt = {}, 0       -- one average every 10 s, the last 10 minutes
 
@@ -128,7 +135,7 @@ local function applyLight()
 end
 
 -- Changes the backlight with `new` (setting = value), or puts it back if the chip refuses.
-local function light(new)
+function light(new)
   local was = {}
   for k, v in pairs(new) do was[k], s[k] = s[k], v end
   if s.mode ~= "pwm" and not new.mode then return true end -- kept for when PWM is back (a)
@@ -141,6 +148,24 @@ end
 
 -- Sends the LED its color soon: see on_frame().
 local function sendLed() ledDirty = true end
+
+-- For a test: takes the settings aside, with the LED off, and gives them back.
+function stash()
+  local aside = { own = own }
+  for k, v in pairs(s) do aside[k] = v end
+  busy, s.ledOn = true, false
+  sendLed()
+  return aside
+end
+
+function unstash(aside)
+  local mine = aside.own
+  aside.own = nil
+  s, busy = aside, false
+  if mine then applyLight() else backlight.default() end
+  own, faded = mine, false
+  sendLed()
+end
 
 -- settings ------------------------------------------------------------------------
 
@@ -179,7 +204,7 @@ local function fade()
 end
 
 -- True, and starts the wait, when enough time has passed since the last such change.
-local function mayFlip()
+function mayFlip()
   if sys.millis() < flipAt then say("3 flashes a second at most", C.orange); buzz(); return false end
   flipAt = sys.millis() + FLIP_MS
   return true
@@ -187,6 +212,7 @@ end
 
 -- Changes a setting down (-1) or up (1): `fast` while the key is held, `small` with Shift.
 function change(name, d, fast, small)
+  if busy then say("a test is running", C.orange); buzz(); return end
   drawAt, readAt, statusAt = 0, 0, 0 -- show it, and what the hardware says of it
   if FLIPS[name] then
     if not mayFlip() then return end
@@ -277,11 +303,13 @@ local function defaults() for k, v in pairs(D) do s[k] = v end end
 
 local function resetAll()
   if not mayFlip() then return end
+  if P.leave then P.leave() end
   backlight.default()
   lcd.reset() -- the screen goes dark and comes back, a flash of its own of about 0.2 s
   flipAt = sys.millis() + FLIP_MS
   defaults()
   own, faded, beeps = false, false, true
+  kept, results, picture = {}, {}, 1
   sendLed()
   beep(1200, 200)
   say("reset")
@@ -321,6 +349,13 @@ local function read(now)
   end
 end
 
+-- Takes 0.1 s, so only now and then.
+function readRefresh(now)
+  if now < refreshAt then return end
+  refreshAt = now + 3000
+  refresh = lcd.refresh_hz()
+end
+
 function bit(v, n) return (v >> n) & 1 == 1 end
 
 -- What the panel says against what was set: true when all of it fits, nil when it
@@ -342,9 +377,9 @@ function run(name, ...)
 end
 
 -- True once the row is on the card.
-local function log(why)
+function log(why, ...)
   logAt = sys.millis() + LOG_EVERY_MS
-  local ok = run("log", why)
+  local ok = run("log", why, ...)
   if ok then rows = rows + 1 else say("log: SD card error", C.red) end
   return ok
 end
@@ -458,7 +493,7 @@ local SHIFTED = { ["!"] = "1", ["@"] = "2", ["#"] = "3", ["$"] = "4", ["%"] = "5
   ["("] = "9", [")"] = "0", ["_"] = "-", ["{"] = "[" }
 
 -- Changes `name` now, and on while the key is held.
-local function press(key, name, d, small)
+function press(key, name, d, small)
   change(name, d, false, small)
   if not FLIPS[name] and name ~= "limit" and name ~= "beeps" then
     held, heldAt = { key, name, d, small }, sys.millis() + 400
@@ -566,7 +601,8 @@ function on_frame(dt)
     if s.ledOn then led.set(c[2], c[3], c[4]) else led.set(0, 0, 0) end
     ledDirty, ledAt = false, now + (starved() and LED_GAP_MS or 0)
   end
-  if now >= logAt then log("auto") end
+  if P.tick and P.tick(now) then drawAt = 0 end
+  if now >= logAt and not busy then log("auto") end
   if msg ~= "" and now >= msgUntil then msg = "" end
   if P.frame then P.frame(now, dt)
   elseif now >= drawAt then
