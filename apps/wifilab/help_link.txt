@@ -1,0 +1,22 @@
+=SIGNAL||How loud the router is
+In dBm, closer to 0 is louder. Then the channel, and what both agreed on: b, g or n, and how wide.
+>Walk to another room and watch.
+=RANGE||Lowest and highest
+The signal jumps all the time, as people and doors move. This is since the last log row, a minute at most.
+=UP||Time with a link
+100 % means that it was connected every second since the last log row.
+=DROPS||Lost connections
+Since the app started. "reason" is a code for why. "joined" is how long it took to join the last time.
+=REASONS||Some of the codes
+200: no calls from the router any more, often too far. 201: network not found. 15: often a wrong password. 4: silent too long.
+=PING||The average answer
+There and back to the router, without the first one. Jitter is how much it changes from one to the next.
+=FIRST||The wake-up call
+If the radio was asleep, the first answer comes late. That is the price of SAVE.
+>Wait 10 seconds, then press Space.
+=LOST||No answer came
+A few can happen. Many mean a weak link: raise TX POWER or move closer.
+=GITHUB||Out to the internet
+How long github.com takes to pick up. "name" is the time to look up its address first.
+=NEARBY|s|Networks around you
+The four loudest from the last scan, with signal and channel. Yours is green. Many on one channel slow each other down.
