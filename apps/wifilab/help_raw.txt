@@ -1,0 +1,20 @@
+=NETWORK||Its name
+The name your router sends out, also called the SSID.
+=MY ADDRESS||Where to find you
+The router gave the Cardputer this number, so that answers come back to it. It only counts at home, not on the internet.
+=ROUTER||The way out
+The router's own number. PING asks this one.
+=AGREED ON||What both can do
+The Wi-Fi version and the width that this link uses, and its channel.
+=ASKED FOR||What you set
+PROTOCOL and BANDWIDTH. The router has the last word, so the line above can say less.
+=TX SET||As the chip counts
+The radio counts its power in quarters of a dBm. 80 of them are 20 dBm.
+=SLEEP||SAVE, as the chip says it
+"modem" is the part that sleeps: the radio, not the rest of the Cardputer.
+=LISTEN||How long it may nap
+A beacon comes about every tenth of a second. This counts only with SAVE on max.
+=LAST CODE||Why it lost the link
+The last reason, since the app started. See DROPS on LINK.
+=MEMORY||What is left
+Free memory, and the biggest free piece. A download needs about 45 KB.

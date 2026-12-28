@@ -1,0 +1,18 @@
+=ARROWS|;.,/|Move and change
+They work with or without Fn. Up and down pick, left and right change a setting or run a test.
+=TAB|TAB|Next page
+SET, LINK, SWEEP, POWER, NETWORKS, WALK, RAW, HELP, and around again.
+=?|?|Help for a page
+Opens the help of the page you are on. Tab goes back to it.
+=LETTERS||Shortcuts
+Each row on SET shows its keys. They work on every page but HELP. Of two keys, the first goes up.
+=HOLD|1q3e|Goes on
+One press is one step. Hold the key and it goes on. The app joins the network again when you stop.
+=SPACE|SPC|Go
+Pings the router. On SWEEP and POWER it starts and stops the test, on WALK it marks a place.
+=ENTER|ENT|Write a log row
+Saves the settings and readings on the SD card. A row is also written every minute.
+=DELETE|DEL|Reset
+Everything back to the start. The radio starts again and joins.
+=LEAVE|Fn+Esc|Back to the apps
+The radio goes back to how it was. No setting is kept.

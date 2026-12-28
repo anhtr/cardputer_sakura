@@ -1,0 +1,18 @@
+=WHAT IT DOES||Find the dead spots
+Shows how loud the router is, once a second. Carry it around and watch the bars.
+~bars
+=THE BEEP|k|Listen and walk
+One a second, higher when the router is louder. So you need not look. k turns all beeps off.
+=GOOD, FAIR||Is it enough?
+Good from -67 dBm up, fair down to -80, weak below. Weak still works, but slower.
+=MARK|SPC|Remember a place
+Puts a numbered line in the chart and notes the signal. Up to 6.
+>Mark each room.
+=BEST, WORST||Since you started
+The loudest and the quietest second.
+=THE CHART||104 seconds
+When it is full it goes on from the left, over the oldest bars. A gap means no link.
+=CLEAR|z|Start over
+Empties the chart, the marks, and best and worst.
+=YOUR HAND||It gets in the way
+You are mostly water, and water stops these waves. Turn around and see.

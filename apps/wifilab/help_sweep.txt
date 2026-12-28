@@ -1,0 +1,19 @@
+=WHAT IT DOES|SPC|Less power each time
+Starts at 20 dBm and goes down. At each step it sends 20 pings and loads 64 KB. It stops when a step fails.
+>Put it where you use it, then press Space.
+=WHY||Quieter can be enough
+Close to the router, a low power works just as well. It takes less from the battery and disturbs others less.
+=DBM||The power of the step
+The 11 powers that this radio has. The grey bar marks the lowest one that works.
+=LOST||Pings with no answer
+Up to one of 20 is fine. More turns the line orange.
+=PING||There and back
+The average time in thousandths of a second. When it climbs, messages are being sent twice.
+=JITTER||How much it changes
+From one ping to the next. It often grows before pings get lost.
+=KB/S||The download
+How fast 64 KB came. "failed" means that it broke off, and that ends the test.
+=THE ANSWER||The lowest that works
+This step and all above it lost at most one ping and loaded. Walls and people move, so take a step or two more.
+=AFTERWARDS||Your power comes back
+The test puts TX POWER back to what it was. Each step is also a row in the log.

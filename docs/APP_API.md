@@ -125,7 +125,7 @@ CYAN MAGENTA ORANGE GREY DARKGREY NAVY`, or `screen.rgb(r, g, b)` (0 to 255 each
 | `screen.line(x1, y1, x2, y2, [color])` | Line |
 | `screen.pixel(x, y, [color])` | One pixel |
 | `screen.width()`, `screen.height()` | 240, 135 |
-| `screen.buffered(on)` | `true`: draw off-screen, then `screen.show()` puts the frame up at once (no flicker, good for games; uses 32 KB, colors slightly reduced). Returns false if there was no memory |
+| `screen.buffered(on)` | `true`: draw off-screen, then `screen.show()` puts the frame up at once (no flicker, good for games; uses 32 KB, colors slightly reduced). Returns false if there was no memory, which is common with Wi-Fi on: 32 KB in one piece are often not free then. Without a buffer, clearing and redrawing is a visible flash; `apps/wifilab/paint.lua` shows how to send only what changed (ADR 0046) |
 | `screen.show()` | Push the off-screen frame (only when buffered) |
 | `screen.direct(on)` | `true`: draw straight to the screen in full color even when buffered; the buffer is kept, and `screen.show()` does nothing until `screen.direct(false)`. For a page that needs the full 16-bit colors or draws only what moves. Use this rather than `screen.buffered(false)` to switch back and forth: memory freed that way may not be had back. `nil` on firmware older than this function |
 | `screen.overdrawn()` | `true` once after the system drew over the screen (the low-battery warning) and could not put the app's frame back: the app draws straight to the screen (not buffered, or `screen.direct(true)`). Redraw everything. Buffered apps get their frame back by themselves. `nil` on older firmware |
@@ -490,11 +490,11 @@ starts it again with the firmware's own settings. The setters return
 | Function | |
 |---|---|
 | `wifi.radio(on)` | Radio off, or on (starts joining a saved network in the background; `wifi.info().connected` says when it is in). Returns `true` or `nil, error`: `"network not declared"`, `"no saved network"`, `"cpu below 80 MHz"` (ADR 0033). A restarted radio has the firmware's settings |
-| `wifi.tx_power(dbm)` | Highest transmit power, 2 to 21 dBm in steps of 0.25. Returns the value set, or `nil, error` (`"out of range"`). Above 20 dBm is over the EU limit for 2.4 GHz |
+| `wifi.tx_power(dbm)` | Highest transmit power, 2 to 21 dBm in steps of 0.25. Returns the value set, or `nil, error` (`"out of range"`). The radio has only 2, 5, 7, 8.5, 11, 13, 14, 15, 16.5, 18 and 20 dBm and rounds down to one of them, so 21 is 20 |
 | `wifi.power_save(mode)` | `"none"` (receiver always on), `"min"` (modem sleep, wakes for every DTIM beacon: the firmware's setting) or `"max"` (sleeps for the listen interval). Returns `true` or `nil, error` |
 | `wifi.listen_interval(beacons)` | 1 to 100 beacons (a beacon is about 102 ms). Used by `"max"` power save. Sent to the router when joining: call `wifi.reconnect()`. A join by the firmware (another saved network, a lost link) puts back the default, 3 |
 | `wifi.protocol(p)` | `"b"`, `"bg"` or `"bgn"` (the default). Takes effect after `wifi.reconnect()` |
-| `wifi.bandwidth(mhz)` | 20 (the default) or 40. Takes effect after `wifi.reconnect()`; 40 needs a router that allows it |
+| `wifi.bandwidth(mhz)` | 20 or 40 (the default). Takes effect after `wifi.reconnect()`; 40 needs a router that allows it |
 | `wifi.reconnect()` | Leaves the network and joins it again with the settings above. Returns `true` or `nil, error` |
 | `wifi.info()` | `{on, connected, ...}`. With the radio on also `tx_dbm`, `power_save`, `protocol` (`"other"` if none of the three), `bandwidth`, `listen_interval`; when connected also `ssid`, `rssi` (dBm), `channel`, `link_bw` (20 or 40, what the link uses), `phy` (what the link negotiated: `"b"`, `"g"`, `"n"`, or `"ax"`), `ip`, `gateway`. Always, counted since the app started: `drops` (disconnects, not counting `wifi.reconnect()` or the radio going off), `joins` (connections that got an address), `last_reason` (the last disconnect's 802.11 reason code, 0 if none), `rejoin_ms` (the last time from losing the link, or the radio starting, to having an address again; 0 if none yet) |
 | `wifi.scan()` | Starts a scan of every channel without leaving the network. Returns `true` or `nil, error` (`"not connected"`, `"scan running"`). Takes 2 to 3 s |

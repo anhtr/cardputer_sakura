@@ -1,0 +1,16 @@
+=THE LIST|s|Every network it heard
+Up to 16, the loudest first. Yours is green. Some routers hide their name.
+>Press s to look again.
+=PICK|;.|One of them
+The white line under the channels shows how wide the picked network is.
+=DBM||How loud it is here
+Closer to 0 is louder. The bar shows the same.
+=HOW FULL||Who shares your air
+Networks on the same channel take turns, so each gets less. The bars add up the others, not yours. Loud ones count more.
+=BEST||1, 6 or 11
+The emptiest of the three that don't overlap. You would set it in your router, not here.
+~lanes
+=NOT ALL||Only what it heard
+A scan can miss a weak or quiet network, and it doesn't see how busy one is. Look two or three times.
+=5 GHZ||Not on this radio
+The Cardputer hears only 2.4 GHz. Your router may have a 5 GHz network too. It is not in the list.

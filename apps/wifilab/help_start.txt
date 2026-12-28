@@ -1,0 +1,22 @@
+=THIS HELP||How to use this help
+Left and right change the page. Up and down change the item. Each page of Wi-Fi Lab has a help page with the same name.
+>Press down to read the next item.
+=WI-FI||Two radios that talk
+The Cardputer has a small radio. Your router has a bigger one. They take turns to talk, hundreds of times a second.
+=THE ROUTER||Your way out
+The box that gives you Wi-Fi. All you load goes over the air to it, and from there by wire to the internet.
+=SIGNAL||Counted in dBm
+How loud the router is here. The numbers are below 0, and closer to 0 is louder. From about -67 up is good, below -80 is poor.
+~bars
+=10 DBM||Ten times the power
+The scale jumps: 10 more is ten times the power, 3 more is double. So 20 dBm is a hundred times 0 dBm.
+=CHANNELS||Lanes that overlap
+In 2.4 GHz a network takes about four channels in width. Only 1, 6 and 11 stay clear of each other.
+~lanes
+=THE BATTERY||The radio is thirsty
+Just listening takes a lot of power. So the radio sleeps whenever it can. SAVE sets how much.
+=WHAT TO TRY||A first experiment
+Press p. Set SAVE to none with w, and p again. The first ping should get faster, and the battery pays for it.
+>See how much on the POWER page.
+=NOTHING STAYS|DEL|You can't break it
+Del puts everything back. So does leaving the app with Fn+Esc: the radio starts again as usual.

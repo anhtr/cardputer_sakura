@@ -1,0 +1,34 @@
+=RADIO|o|All of Wi-Fi, on or off
+Off uses no power at all, and there is no network. On again, it takes a few seconds to join.
+>Compare DRAIN with it off and on.
+=TX POWER|1q|How loud it talks
+From 2 to 20 dBm. 20 is a tenth of a watt, the most this radio has. It does not change SIGNAL: that is how loud the router is.
+>Go down, and ping at each step.
+=SAVE|2w|Sleep between messages
+none is always awake. min wakes for the router's calls. max skips some calls and sleeps longer.
+~naps
+=LISTEN|3e|Calls to sleep through
+The router calls about 10 times a second. With SAVE on max, the radio wakes for only 1 in 3, 1 in 10... Changing it joins again.
+>Set SAVE to max first.
+=PROTOCOL|4r|Which Wi-Fi it speaks
+b is from 1999 and slow, up to 11 megabits a second. g reaches 54, n goes to 72, or 150 at 40 MHz. Joins again.
+>Compare SPEED on b and on bgn.
+=BANDWIDTH|5t|Width of the channel
+40 MHz can carry twice as much, but only if the router agrees. RADIO shows what you got: n20 or n40. Joins again.
+=LOAD|d|Work for the radio
+Loads 64 KB, waits 2 seconds, and again. So you can see what a busy radio takes from the battery. Keys wait while it loads.
+=SCAN|s|Who else is on the air
+Listens on every channel for 2 or 3 seconds. You stay connected. LINK shows the four loudest networks.
+=PING|p|There and back
+Sends 20 small messages to the router and times the answers. A few ms is good. Orange means that some got lost.
+>Space does the same.
+=SPEED|g|A real download
+Gets 256 KB from this project's page on GitHub. The note is the wait before the first byte. The app stands still until it is done.
+=LIMIT|l|Keeps you connected
+On: LISTEN stops at 10 calls. Off: it goes to 100, ten seconds of sleep, and the router may think you left and drop you.
+=SOUND|k|Beeps
+Higher for more or on, lower for less or off. A low buzz means that nothing changed.
+=DRAIN||How fast it empties
+The battery's voltage change in a minute, since the last change of a setting. Below 0 it is emptying. It needs 5 minutes to be good.
+=DROPS||Lost connections
+How often the link broke by itself since the app started. A weak signal or too little TX POWER does that.
