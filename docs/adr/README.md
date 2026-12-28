@@ -50,6 +50,7 @@ add a new record and mark the old one "Superseded by ADR-NNNN".
 | [0042](0042-microphone-for-apps.md) | Apps can use the built-in microphone: the audio codec's own settings, levels, wave, spectrum and registers; off unless an app asks; only `mic.record()` saves sound, up to 10 s a clip, in `/mic_clips` on the SD card, which is never synced; the speaker and the microphone take turns; the 3.5 mm port is output only | Accepted |
 | [0043](0043-led-timing-and-flash-limit.md) | LED Lab: apps may set the RGB LED's bit timing (`led.timing`), through a bus of ours under M5Unified's LED code; undone on exit; no pattern flashes more than 3 times in any second, and with a dim backlight the color is sent at most twice a second; current and light calculated from the datasheet | Accepted |
 | [0044](0044-screen-lab-controls-and-flash-limit.md) | Screen Lab gets the other Labs' controls and help; its backlight PWM stays at 100 Hz or more, changes of the whole screen or the LED wait 170 ms for each other, and with a dim backlight the LED is sent at most twice a second, so nothing in it flashes more than 3 times a second | Accepted |
+| [0045](0045-screen-lab-tests.md) | Screen Lab: a guided test of when the LED keeps its color under a dimmed backlight (the user answers, the app keeps the table), and LED Lab's battery test for the backlight and the panel; tests borrow the settings and put them back; three more log columns at the end | Accepted |
 
 ## Writing a new one
 

@@ -9,8 +9,8 @@
 
 local P = { every = 60000 } -- a key draws it at once, and nothing else changes
 
-local TOPICS = { "sheet", "start", "set", "read", "test", "keys" }
-local NAMES = { "CHEAT SHEET", "START HERE", "SET", "READINGS", "TEST", "KEYS" }
+local TOPICS = { "sheet", "start", "set", "read", "test", "wave", "led", "power", "keys" }
+local NAMES = { "CHEAT SHEET", "START HERE", "SET", "READINGS", "TEST", "WAVE", "LED", "POWER", "KEYS" }
 local ARROW = { [";"] = "\24", ["."] = "\25", [","] = "\27", ["/"] = "\26" }
 local X, W, ROWS = 84, 26, 11 -- the text: left edge, characters a line; items in the list
 local words, count = "", 0
