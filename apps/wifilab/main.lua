@@ -15,7 +15,7 @@
 --   4 / r  protocol: b, bg, bgn      5 / t  bandwidth: 20 or 40 MHz
 --   d      load: a 64 KB download over and over
 --   s      scan for networks         p      ping the router 20 times, then time github.com
---   g      speed: download 256 KB of the latest firmware.bin from this repo's releases
+--   g      speed: download 256 KB of a firmware.bin from this repo's releases
 --   l      limit break               k      key beeps
 --   Space  ping, as p (SWEEP and POWER: start and stop the test; WALK: mark a place)
 --   Del    reset everything (the radio restarts)     Enter  write a log row
@@ -58,7 +58,9 @@ BWS = { 20, 40 }
 PINGS = 20
 local LISTEN_SAFE = 5    -- 10 beacons: longer needs the limit break
 local REJOIN_MS = 700
-local SPEED_URL = "https://github.com/anhtr/cardputer_sakura/releases/latest/download/firmware.bin"
+-- One fixed release: GitHub sends "latest" on twice, and wifi.download() follows only once.
+-- It also keeps the file the same, so speeds can be compared.
+local SPEED_URL = "https://github.com/anhtr/cardputer_sakura/releases/download/build-167/firmware.bin"
 local SPEED_BYTES = 256 * 1024
 LOAD_BYTES = 64 * 1024
 local LOG_EVERY_MS = 60000
@@ -573,8 +575,9 @@ function on_frame()
   if P.tick then P.tick(now) end
   if burst then pingStep()
   elseif s.load and not busy and now >= loadAt and info.connected then
-    local r = wifi.download(SPEED_URL, LOAD_BYTES)
-    if r and r.status == 200 then loadN, loadBytes, loadMs = loadN + 1, loadBytes + r.bytes, loadMs + r.body_ms end
+    local r, err = wifi.download(SPEED_URL, LOAD_BYTES)
+    if r and r.status == 200 then loadN, loadBytes, loadMs = loadN + 1, loadBytes + r.bytes, loadMs + r.body_ms
+    else say("load: " .. (err or "http " .. r.status), C.orange) end
     loadAt, drawAt = sys.millis() + 2000, 0
   end
   if now >= logAt and not busy then log("auto") end

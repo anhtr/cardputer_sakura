@@ -12,7 +12,7 @@ The average time in thousandths of a second. When it climbs, messages are being 
 =JITTER||How much it changes
 From one ping to the next. It often grows before pings get lost.
 =KB/S||The download
-How fast 64 KB came. "failed" means that it broke off, and that ends the test.
+How fast 64 KB came. "failed" ends the test. A "-" means that not even the first one came, so the pings decide alone.
 =THE ANSWER||The lowest that works
 This step and all above it lost at most one ping and loaded. Walls and people move, so take a step or two more.
 =AFTERWARDS||Your power comes back
