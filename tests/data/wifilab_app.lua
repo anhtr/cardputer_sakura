@@ -103,8 +103,9 @@ local function start()
       if not joined() or not pingMs then now = now + 1000 return nil, "timeout" end now = now + 5 return pingMs end,
     tcp = function() if tcpErr then return nil, tcpErr end return 12.5, 41.0 end,
     download = function(url, most)
-      -- wifi_lab.cpp follows one redirect, and GitHub sends "latest" on twice.
-      if not url:find("/releases/download/build%-%d+/") then return { status = 302, bytes = 0, head_ms = 500, body_ms = 0 } end
+      -- As on the device: https needs more memory than this app leaves free (ADR 0047), and
+      -- GitHub's plain http only sends you on to https.
+      if url:find("^https:") or url:find("^http://github%.com/") then return nil, "request failed" end
       if type(dl) == "function" then return dl(most) end if not dl then return nil, "request failed" end dl.bytes = most; now = now + 900 return dl end,
   }
   dofile(APP .. "/main.lua")
@@ -420,7 +421,7 @@ check("SWEEP goes by the pings alone when there is no download at all", function
   key " "; run(3000)
   assert(busy and shows "Pings only: request failed")
   run(60000)
-  assert(not busy and #sweep == 11 and shows "LOWEST BY PING ALONE 7 dBm", #sweep)
+  assert(not busy and #sweep == 11 and shows "BY PING ALONE 7 dBm (request failed)", #sweep)
   dl = nil
   key " "; run(1000); key " "
   pingMs = function() end
