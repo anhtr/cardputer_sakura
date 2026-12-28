@@ -9,7 +9,7 @@ Each row on SET shows its keys. They work on every page but HELP. Of two keys, t
 =HOLD|1q3e|Goes on
 One press is one step. Hold the key and it goes on. The app joins the network again when you stop.
 =SPACE|SPC|Go
-Pings the router. On SWEEP and POWER it starts and stops the test, on WALK it marks a place.
+Pings the router. On SWEEP and POWER it starts the test, on WALK it marks a place.
 =ENTER|ENT|Write a log row
 Saves the settings and readings on the SD card. A row is also written every minute.
 =DELETE|DEL|Reset

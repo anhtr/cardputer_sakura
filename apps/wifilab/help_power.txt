@@ -1,19 +1,24 @@
-=WHAT IT DOES|SPC|Two ways, by turns
-It runs the radio one way and then the other, 2.5 seconds each, and reads the battery. More work pulls the voltage down.
->Pick a line, take USB out, press Space.
+=WHAT IT DOES|SPC|All tests in one go
+Each test runs the radio two ways by turns, 3 seconds each, and reads the battery. More work pulls the voltage down.
+>Take USB out, press Space.
+=IN THE DARK||All else is off
+Screen, motion sensor and LoRa radio go off, and the processor slows down. It beeps when done.
+>Any key stops it.
+=TRIES|,/|How many of each
+3, 5 or 10 tries of every test. More take longer, and the average gets surer. 5 take about 24 minutes.
 =THE NUMBER||Thousandths of a volt
-How much lower the battery is with the first way. Bigger is thirstier. Compare the lines with each other.
+How much lower the battery is with the first way, on average. Bigger is thirstier. Pick a line to see each try.
 =PLUS-MINUS||How sure it is
-The small number after it. The first can be off by about that much. If it is not clearly bigger than that, the bar is grey.
+The small number after it. The average is most likely off by less than that. If it could be nothing, the bar is grey.
 =NONE, NOT MIN||Never sleeping
 What it costs to keep the radio awake all the time.
 =MIN, NOT MAX||Short or long naps
 What the longer sleep saves. It may be too little to see. LISTEN sets how long.
 =TX POWER||Loud or quiet
-20 against 2 dBm while it pings, as the power only counts while it sends. Far from the router, 2 may lose the link.
+20 against 2 dBm while it pings, as the power only counts while it sends. Far away, 2 may lose the link: that test is left out then.
 =PINGS||Sending or waiting
 What it costs to send small messages without a break.
 =RADIO||On or off
-What Wi-Fi costs at all. It joins the network 4 times, so this one takes a bit longer.
-=HANDS OFF||Keep it quiet
-The screen, a key or a USB cable changes the voltage too. LOAD waits until the test is done.
+What Wi-Fi costs at all. It joins the network 4 times each try, so this one takes a bit longer.
+=THE CAP||GPS stays on
+The GPS on a LoRa cap can't be switched off. For the best numbers, turn the device off and take the cap off first.
