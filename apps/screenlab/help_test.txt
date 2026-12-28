@@ -1,5 +1,7 @@
 =THE TOP ROW||The picked setting
 The same row as on SET. Up and down pick another one, left and right change it, so you can watch what it does.
+=PICTURES|b|Three of them
+Press b for the next one: colors that move, text, and edges. The settings work on all three.
 =COLOR BARS||Pure colors
 White, yellow, cyan, green, magenta, red, blue and black: every way to turn three colors on or off.
 >Press h, then h again.
@@ -15,5 +17,12 @@ Do they leave a trail or tear? Then the panel is too slow, or the picture comes 
 The hardest picture for a panel. It shows flicker and shadows that a plain color hides.
 =FPS||Frames a second
 How often the app moves the ball. The panel's own refresh is on READINGS.
+=TEXT|b|Can you read it?
+The second picture. Four strengths of grey and three sizes, to find out how dim the screen may get.
+>Go down with e until the third line is gone.
+=EDGES|b|Straight and round
+The third picture. The white frame should show on all four sides, and the circles should be round.
+=FINE LINES|b|One dot, two dots
+Above 1, every other dot is lit, above 2, every other pair. Both should be sharp, with no color at the sides.
 =FULL COLOR||Drawn differently
 This page goes straight to the screen in 65,536 colors. The others are put together first, in 256, so that they don't blink.

@@ -3,13 +3,9 @@
 local P = { title = "READINGS", foot = "SPC fade|ENT log", every = 250 }
 
 local BACK, PANEL, POWER = C.blue, C.green, C.pink -- the stripes on the left
-local refreshAt = 0
 
 function P.draw(now)
-  if now >= refreshAt then
-    refreshAt = now + 3000
-    refresh = lcd.refresh_hz() -- takes 0.1 s, so only now and then
-  end
+  readRefresh(now)
   local y = 12
   local function row(stripe, label, value, note, color)
     screen.rect(0, y - 1, 2, 9, stripe, true)

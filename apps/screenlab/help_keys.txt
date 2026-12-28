@@ -1,7 +1,7 @@
 =ARROWS|;.,/|Move and change
 They work with or without Fn. Up and down pick, left and right change.
 =TAB|TAB|Next page
-SET, READINGS, TEST, HELP, and around again.
+SET, READINGS, TEST, WAVE, LED, POWER, HELP, and around again.
 =?|?|Help for a page
 Opens the help of the page you are on. Tab goes back to it.
 =LETTERS||Shortcuts
@@ -11,7 +11,7 @@ One press is the smallest step. Hold the key for big ones.
 =SHIFT|1q6y|Finer steps
 FREQUENCY and FADE TIME go along a list. With Shift they move by 1 percent and by 10 ms.
 =SPACE|SPC|Fade
-The light fades down, and up the next time.
+The light fades down, and up the next time. On LED and POWER it starts the test instead.
 =ENTER|ENT|Write a log row
 Saves the settings and readings on the SD card. A row is also written every minute.
 =DELETE|DEL|Reset

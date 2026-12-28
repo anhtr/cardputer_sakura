@@ -1,0 +1,20 @@
+=THE QUESTION||Light dim, LED on?
+The LED gets its power from the backlight's switch. Dim the light and the LED loses its color. But if the gaps are very short, it may last through them.
+=START|SPC|How to do it
+The light goes full, the LED turns red, then the light changes. Say whether the LED is still red. The app can't see it.
+=NO OR YES|,/|Your answer
+Left is no, the LED went dark or changed. Right is yes, it is still red. The next cell comes by itself.
+=AGAIN|SPC|Not sure?
+Space shows the same cell once more. Up and down go to another one.
+=THE TABLE||Frequency and duty
+Down: how often the light switches. Across: how much of the time it is on. Green is kept, red is lost.
+=FAINT X||Not asked
+After a no, the dimmer cells of that row are taken as lost too, because their gaps are longer. Go there with up and down to check.
+=NO POWER FOR||The gap
+How long the LED is without power in each round, in millionths of a second (us).
+=KEPT UP TO||The answer
+The longest gap the LED lived through, and below it the shortest one it did not. The limit is between the two.
+=NOTHING FAST||Never over 3 a second
+Each cell takes a moment before you can answer, so that the light and the LED never flash too fast.
+=THE LOG||Every answer is kept
+Each one is a row on the SD card. The table stays until you press Del or leave the app.

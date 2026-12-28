@@ -1,0 +1,21 @@
+=THE IDEA||Two ways, by turns
+The more current something takes, the lower the battery's voltage gets. So the app tries two ways, by turns, and compares.
+=START|SPC|43 seconds
+17 turns of 2.5 seconds. Take USB out, press nothing and leave the screen on. Space stops it.
+=LIGHT||The backlight
+Your DUTY against FLOOR, the dimmest. This should be the big one.
+>Try it with DUTY at full, then at half.
+=REFRESH||119 against 39
+Does it cost more to draw the picture more often?
+=IDLE||All colors or 8
+The panel's maker says that idle takes less power. Is it enough to notice?
+=SLEEP||Panel on or asleep
+The screen goes blank at every other turn. The light stays on, so this is the panel alone.
+=DATA||Sending or still
+Full pictures all the time, against none at all.
+=THE CHART||Each turn
+Yellow is the costly way, grey the cheap one. If yellow is always below grey, the battery feels it.
+=DROP||The answer
+How much lower the voltage is, in thousandths of a volt. The number after it says how sure that is.
+=TOO SMALL||No clear answer
+The battery's own jumps hide it. That is an answer too: it costs too little to notice this way.
