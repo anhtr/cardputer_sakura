@@ -94,7 +94,7 @@ function P.draw()
   end
   rule(111)
   if sweep and sweep.alone and (busy or best) then
-    text(2, 114, busy and "Pings only: " .. sweep.alone:sub(1, 28) or "LOWEST BY PING ALONE " .. string.format("%g dBm", TXS[best]), C.orange)
+    text(2, 114, busy and "Pings only: " .. sweep.alone:sub(1, 28) or string.format("BY PING ALONE %g dBm (%s)", TXS[best], sweep.alone:sub(1, 14)), C.orange)
   elseif busy then text(2, 114, "Goes down until it fails. SPC stops it.", C.orange)
   elseif best then text(text(2, 114, "LOWEST THAT WORKS HERE", C.lgrey) + 6, 114, string.format("%g dBm", TXS[best]), C.green)
   elseif sweep then text(2, 114, "Nothing worked. Move closer, and again.", C.orange)

@@ -23,7 +23,7 @@ Listens on every channel for 2 or 3 seconds. You stay connected. LINK shows the 
 Sends 20 small messages to the router and times the answers. A few ms is good. Orange means that some got lost.
 >Space does the same.
 =SPEED|g|A real download
-Gets 256 KB from this project's page on GitHub. The note is the wait before the first byte. The app stands still until it is done.
+Gets 256 KB from Ubuntu's public file server and throws it away. The note is the wait before the first byte. The app stands still until it is done.
 =LIMIT|l|Keeps you connected
 On: LISTEN stops at 10 calls. Off: it goes to 100, ten seconds of sleep, and the router may think you left and drop you.
 =SOUND|k|Beeps

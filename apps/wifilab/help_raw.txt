@@ -17,4 +17,4 @@ A beacon comes about every tenth of a second. This counts only with SAVE on max.
 =LAST CODE||Why it lost the link
 The last reason, since the app started. See DROPS on LINK.
 =MEMORY||What is left
-Free memory, and the biggest free piece. A download needs about 45 KB.
+Free memory, and the biggest free piece. A secure (https) download needs about 63 KB more, so this app does without.

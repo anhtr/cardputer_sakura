@@ -15,7 +15,7 @@
 --   4 / r  protocol: b, bg, bgn      5 / t  bandwidth: 20 or 40 MHz
 --   d      load: a 64 KB download over and over
 --   s      scan for networks         p      ping the router 20 times, then time github.com
---   g      speed: download 256 KB of a firmware.bin from this repo's releases
+--   g      speed: download 256 KB from Ubuntu's public file server
 --   l      limit break               k      key beeps
 --   Space  ping, as p (SWEEP and POWER: start and stop the test; WALK: mark a place)
 --   Del    reset everything (the radio restarts)     Enter  write a log row
@@ -32,7 +32,7 @@
 -- (Enter, the tests, and every 60 s) go to log_b<boot>.csv in the app's data folder. No setting is
 -- saved: leaving the app (Fn+Esc) restarts the radio with the firmware's own.
 --
--- Memory: Wi-Fi takes a lot, and a download needs about 45 KB more. So there is no
+-- Memory: Wi-Fi takes a lot, and 52 to 62 KB are free with the app open. So there is no
 -- screen buffer (paint.lua draws only what changes), and only the page on screen is
 -- loaded (page_*.lua, and log.lua, help_* when needed) and dropped again. What the files
 -- share is global here, and only here. A page is a table: title, foot (its keys),
@@ -58,9 +58,10 @@ BWS = { 20, 40 }
 PINGS = 20
 local LISTEN_SAFE = 5    -- 10 beacons: longer needs the limit break
 local REJOIN_MS = 700
--- One fixed release: GitHub sends "latest" on twice, and wifi.download() follows only once.
--- It also keeps the file the same, so speeds can be compared.
-local SPEED_URL = "https://github.com/anhtr/cardputer_sakura/releases/download/build-167/firmware.bin"
+-- Plain http, and so not from GitHub: https takes about 63 KB more while it runs, which this
+-- app does not leave free, so it always failed (ADR 0047). The file is 1.8 MB and does not
+-- change (Ubuntu 24.04's list of packages), so speeds can be compared. It is thrown away.
+local SPEED_URL = "http://archive.ubuntu.com/ubuntu/dists/noble/main/binary-amd64/Packages.gz"
 local SPEED_BYTES = 256 * 1024
 LOAD_BYTES = 64 * 1024
 local LOG_EVERY_MS = 60000
@@ -399,7 +400,7 @@ function itemName(n)
   end
 end
 
--- Downloads `bytes` of the release into `speed`, or returns nil and what went wrong.
+-- Downloads `bytes` of the test file into `speed`, or returns nil and what went wrong.
 function download(bytes)
   local r, err = wifi.download(SPEED_URL, bytes)
   if r and r.status ~= 200 then r, err = nil, "http " .. r.status end
