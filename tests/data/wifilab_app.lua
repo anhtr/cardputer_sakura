@@ -102,7 +102,10 @@ local function start()
       if type(pingMs) == "function" then return pingMs() end
       if not joined() or not pingMs then now = now + 1000 return nil, "timeout" end now = now + 5 return pingMs end,
     tcp = function() if tcpErr then return nil, tcpErr end return 12.5, 41.0 end,
-    download = function(_, most) if type(dl) == "function" then return dl(most) end if not dl then return nil, "request failed" end dl.bytes = most; now = now + 900 return dl end,
+    download = function(url, most)
+      -- wifi_lab.cpp follows one redirect, and GitHub sends "latest" on twice.
+      if not url:find("/releases/download/build%-%d+/") then return { status = 302, bytes = 0, head_ms = 500, body_ms = 0 } end
+      if type(dl) == "function" then return dl(most) end if not dl then return nil, "request failed" end dl.bytes = most; now = now + 900 return dl end,
   }
   dofile(APP .. "/main.lua")
   on_start()
@@ -407,6 +410,22 @@ check("SWEEP finds the lowest power that works, and puts the power back", functi
   pingMs = function() end
   key " "; run(30000)
   assert(not busy and #sweep == 1 and shows "Nothing worked" and radio.tx == 18)
+end)
+
+check("SWEEP goes by the pings alone when there is no download at all", function()
+  start()
+  dl = function() return nil, "request failed" end
+  pingMs = function() return (radio.tx > 5 or pings % 3 > 0) and 5 or nil end
+  open "SWEEP"
+  key " "; run(3000)
+  assert(busy and shows "Pings only: request failed")
+  run(60000)
+  assert(not busy and #sweep == 11 and shows "LOWEST BY PING ALONE 7 dBm", #sweep)
+  dl = nil
+  key " "; run(1000); key " "
+  pingMs = function() end
+  key " "; run(20000)
+  assert(#sweep == 1 and shows "Nothing worked")
 end)
 
 check("POWER measures the difference, and puts the settings back", function()

@@ -1,5 +1,6 @@
 -- SWEEP: the lowest transmit power that still works here. From 20 dBm down, 20 pings and a
--- small download at each step, until one fails.
+-- small download at each step, until one fails. If not even the first download works, the
+-- radio is not to blame, and the pings decide alone.
 
 local P = { title = "SWEEP", foot = "SPC start|ENT log" }
 
@@ -7,8 +8,9 @@ local SETTLE_MS = 400
 local LOST_OK = 5 -- % of the pings: one of 20
 local mine, at, times -- the power from before the test; when this step began; its pings
 
--- A step: { place in TXS, lost %, average ms, jitter ms, KB/s or false }
-local function works(r) return r[2] <= LOST_OK and r[5] end
+-- A step: { place in TXS, lost %, average ms, jitter ms, KB/s or false }. sweep.alone says why
+-- the pings are alone.
+local function works(r) return r[2] <= LOST_OK and (r[5] or sweep.alone) end
 
 local function lowest()
   local best
@@ -49,10 +51,14 @@ function P.tick(now)
   ping = sumUp(times)
   local r = { s.tx, ping.loss, ping.avg, ping.jitter, false }
   speed = nil
-  if ping.loss < 50 and download(LOAD_BYTES) then r[5] = speed.kbps end
+  if ping.loss < 50 and not sweep.alone then
+    local ok, err = download(LOAD_BYTES)
+    if ok then r[5] = speed.kbps
+    elseif #sweep == 0 and works { r[1], r[2], 0, 0, true } then sweep.alone = err end
+  end
   sweep[#sweep + 1] = r
   local ok = log("sweep")
-  if s.tx > 1 and r[5] then step(s.tx - 1); return end
+  if s.tx > 1 and ping.loss < 50 and (r[5] or sweep.alone) then step(s.tx - 1); return end
   stop(ok and nil or "log: SD card error")
   local best = lowest()
   if ok then say(best and "done" or "nothing works here", best and C.green or C.orange) end
@@ -80,15 +86,16 @@ function P.draw()
       if r[5] then
         box(178, y + 1, 1 + math.floor(r[5] * 34 / top), 5, C.green)
         text(216, y, string.format("%.0f", math.min(r[5], 9999)), C.lgrey)
-      else
-        text(178, y, "failed", C.red)
-      end
+      elseif sweep.alone then text(178, y, "-", C.grey)
+      else text(178, y, "failed", C.red) end
     elseif busy and k == #sweep + 1 then
       text(40, y, #times < PINGS and "ping " .. #times .. " of " .. PINGS or "downloading", C.orange)
     end
   end
   rule(111)
-  if busy then text(2, 114, "Goes down until it fails. SPC stops it.", C.orange)
+  if sweep and sweep.alone and (busy or best) then
+    text(2, 114, busy and "Pings only: " .. sweep.alone:sub(1, 28) or "LOWEST BY PING ALONE " .. string.format("%g dBm", TXS[best]), C.orange)
+  elseif busy then text(2, 114, "Goes down until it fails. SPC stops it.", C.orange)
   elseif best then text(text(2, 114, "LOWEST THAT WORKS HERE", C.lgrey) + 6, 114, string.format("%g dBm", TXS[best]), C.green)
   elseif sweep then text(2, 114, "Nothing worked. Move closer, and again.", C.orange)
   else text(2, 114, "How low can you go here? About 30 s.", C.lgrey) end
