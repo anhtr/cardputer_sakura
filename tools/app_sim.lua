@@ -127,7 +127,7 @@ function backlight.pwm(freq, bits, duty, hpoint)
   int(freq, "freq", "backlight.pwm"); int(bits, "bits", "backlight.pwm"); int(duty, "duty", "backlight.pwm")
   int(hpoint, "hpoint", "backlight.pwm", true)
   if freq < 1 or bits < 1 or bits > 14 or duty < 0 or (hpoint or 0) < 0 then return nil, "out of range" end
-  if freq > 80000000 >> bits then return nil, "freq x 2^bits over 80 MHz" end -- no overflow in 32-bit Lua
+  if freq > 40000000 >> bits then return nil, "freq x 2^bits over 40 MHz" end -- as the device; no overflow in 32-bit Lua
   bl = { mode = "pwm", freq = freq, bits = bits, duty = math.min(duty, 1 << bits), hpoint = hpoint or 0 }
   return freq
 end

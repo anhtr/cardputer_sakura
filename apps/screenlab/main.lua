@@ -20,6 +20,7 @@
 --   x      partial                 0 / p  LED brightness     - / [  LED color
 --   m      LED on and off          l      limit break        k      key beeps
 --   Space  fade, as s (LED and POWER: the test)
+--   y / n  on LED: yes and no
 --   b      on TEST: the next picture
 --   Del    reset everything, with a hardware reset of the panel
 --   Enter  write a log row
@@ -59,7 +60,9 @@ C = {
   pink = screen.rgb(255, 130, 200), blue = screen.rgb(110, 170, 255),
 }
 
-local LEDC_HZ = 80000000 -- frequency x 2^bits can't go above this
+-- Frequency x 2^bits can't go above this: the timer runs from the 40 MHz crystal, and
+-- refuses more (seen on the device).
+local LEDC_HZ = 40000000
 -- Hz. Nothing below the first: it would be a visible flashing.
 local FREQS = { 100, 128, 200, 256, 400, 500, 1000, 2000, 4000, 5000, 8000, 10000, 16000, 20000, 25000, 32000, 40000,
   50000, 64000, 80000, 100000, 125000, 156250, 200000, 250000, 312500, 400000, 500000, 625000, 800000, 1000000 }
@@ -86,6 +89,7 @@ cursor = 1                         -- the row on SET, and the one on top of TEST
 info, status, refresh, temp = nil, nil, nil, nil -- what the backlight, the panel and the chip report
 drawMs = nil                       -- how long a full picture takes to send
 rows, logAt = 0, 0
+logName = "log_b" .. tostring(sys.boot or 0) .. ".csv"
 helpAt, helpItem = 1, 1            -- HELP: what it shows
 picture = 1                        -- TEST: which one
 busy = false                       -- a test runs: nothing may change

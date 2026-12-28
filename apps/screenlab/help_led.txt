@@ -1,19 +1,21 @@
 =THE QUESTION||Light dim, LED on?
 The LED gets its power from the backlight's switch. Dim the light and the LED loses its color. But if the gaps are very short, it may last through them.
 =START|SPC|How to do it
-The light goes full, the LED turns red, then the light changes. Say whether the LED is still red. The app can't see it.
-=NO OR YES|,/|Your answer
-Left is no, the LED went dark or changed. Right is yes, it is still red. The next cell comes by itself.
+The light goes full, the LED turns red, then the light dims. Say whether the LED is still red. The app can't see it.
+=YES OR NO|yn|Your answer
+y: it is still red. n: it went dark or changed color. The next cell comes by itself.
 =AGAIN|SPC|Not sure?
-Space shows the same cell once more. Up and down go to another one.
+Space shows the same cell once more. The arrows go to another one, so you can answer it again.
 =THE TABLE||Frequency and duty
 Down: how often the light switches. Across: how much of the time it is on. Green is kept, red is lost.
 =FAINT X||Not asked
-After a no, the dimmer cells of that row are taken as lost too, because their gaps are longer. Go there with up and down to check.
+After a no, the dimmer cells of that row are taken as lost too, because their gaps are longer. Go there with the arrows to check. A - is one the chip can't do.
 =NO POWER FOR||The gap
 How long the LED is without power in each round, in millionths of a second (us).
 =KEPT UP TO||The answer
 The longest gap the LED lived through, and below it the shortest one it did not. The limit is between the two.
+=MIXED||It doesn't add up
+The LED kept its color through a longer gap than one it lost it in. Then the gap alone doesn't decide, or an answer was wrong. Go to an odd cell with the arrows, press Space and answer again.
 =NOTHING FAST||Never over 3 a second
 Each cell takes a moment before you can answer, so that the light and the LED never flash too fast.
 =THE LOG||Every answer is kept
