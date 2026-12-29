@@ -53,7 +53,8 @@ add a new record and mark the old one "Superseded by ADR-NNNN".
 | [0045](0045-screen-lab-tests.md) | Screen Lab: a guided test of when the LED keeps its color under a dimmed backlight (the user answers, the app keeps the table), and LED Lab's battery test for the backlight and the panel; tests borrow the settings and put them back; three more log columns at the end | Accepted |
 | [0046](0046-wifi-lab-without-a-screen-buffer.md) | Wi-Fi Lab draws without a screen buffer, which often finds no memory with Wi-Fi on, and sends only what changed, so the screen does not flash; its transmit power goes along the steps the radio really has, up to 20 dBm; its limit break is only for the listen interval now; the other Labs' controls and help; tests for the lowest power that works and for what a setting costs the battery, which borrow the settings and put them back | Accepted |
 | [0047](0047-wifi-lab-downloads-without-https.md) | Wi-Fi Lab downloads its test file over plain HTTP from Ubuntu's archive: HTTPS takes about 63 KB while it runs, more than the app leaves free (amends 0034 and 0046) | Accepted |
-| [0048](0048-wifi-lab-power-run-in-the-dark.md) | Wi-Fi Lab: one start runs all battery tests 3, 5 or 10 times in rounds, with the screen, the motion sensor and the LoRa radio off and the processor at 80 MHz; every try is logged, the page shows averages with a 95% margin (amends 0046) | Accepted |
+| [0048](0048-screen-lab-led-test-keeps-the-pin.md) | Screen Lab's LED test changes only the duty after the LED is red, answers with Y and N, and skips a frequency the chip refuses (the limit is 40 MHz, not 80); amends 0045 | Accepted |
+| [0049](0049-wifi-lab-power-run-in-the-dark.md) | Wi-Fi Lab: one start runs all battery tests 3, 5 or 10 times in rounds, with the screen, the motion sensor and the LoRa radio off and the processor at 80 MHz; every try is logged, the page shows averages with a 95% margin (amends 0046) | Accepted |
 
 ## Writing a new one
 

@@ -6,7 +6,7 @@
 local APP = arg[1]
 local now, files, down, tones, sends, bl, panel, direct, refuse, noCard, texts, flips, red, sentAt
 
-local noise = 0
+local noise, refuseHz = 0, nil
 local function none() end
 local rgb565 = function(r, g, b) return (r & 0xF8) << 8 | (g & 0xFC) << 3 | b >> 3 end
 local function flip() flips[#flips + 1] = now end
@@ -54,8 +54,9 @@ local function start()
   end }
   backlight = {
     pwm = function(freq, bits, duty, hpoint)
-      assert(freq << bits <= 80000000 and bits >= 1 and bits <= 14 and duty >= 0 and duty <= 1 << bits and hpoint < 1 << bits)
-      if refuse then return nil, "refused" end
+      assert(bits >= 1 and bits <= 14 and duty >= 0 and duty <= 1 << bits and hpoint < 1 << bits)
+      if refuse or freq > 40000000 >> bits or freq == refuseHz then return nil, "refused" end
+      if bl.mode ~= "pwm" or bl.freq ~= freq or bl.bits ~= bits then red = false end -- the pin is let go
       lit { mode = "pwm", freq = freq, bits = bits, duty = duty, hpoint = hpoint }
       return freq
     end,
@@ -268,7 +269,7 @@ check("a refused backlight change is put back", function()
   hold("2", 5000)
   refuse = false
   hold("1", 5000); hold("2", 5000); hold("w", 5000); hold("1", 5000); hold("2", 5000)
-  assert(s.freq << s.bits <= 80000000)
+  assert(s.freq << s.bits <= 40000000)
 end)
 
 check("bits keep the light the same", function()
@@ -341,12 +342,13 @@ check("LED: finds what the LED lives through, never too fast, and puts everythin
   assert(msg:find("running", 1, true))
   for _ = 1, 3000 do -- answers the moment it is asked, and hammers in between
     if not busy then break end
-    on_key { char = shows "Is the LED still red?" and (red and "/" or ",") or "/" }
+    on_key { char = shows "Still red?" and (red and "y" or "n") or "y" }
     run(20)
   end
   assert(not busy, "not done")
   assert(shows "15.6 us" and shows "31.2 us" and shows "30 of 30", table.concat(texts, "|"))
   assert(kept[1] == "no" and kept[2] == "skip" and kept[17] == "yes" and kept[18] == "no" and kept[30] == "yes")
+  assert(s.fadeMs == 500, "y changed FADE TIME")
   assert(#flips > 20 and most(flips, 1000) <= 6, most(flips, 1000))
   local at = {}
   for k, v in ipairs(sends) do at[k] = v[1] end
@@ -355,7 +357,7 @@ check("LED: finds what the LED lives through, never too fast, and puts everythin
   run(1000)
   assert(bl.duty == was.duty and bl.freq == was.freq and sends[#sends][3] == 255 and s.color == 3, "not put back")
   local log_ = files["log_b1.csv"]
-  assert(select(2, log_:gsub("led_kept", "")) == 13 and log_:find("led_lost,3%d+,,?[^,]*,?36.5,pwm,16000,16000,9,256,256"), log_)
+  assert(select(2, log_:gsub("led_kept", "")) == 13 and log_:find("led_lost,3%d+,,?[^,]*,?36.5,pwm,16000,16000,8,128,128"), log_)
 end)
 
 check("LED: again, other cells, stopping, and a second round", function()
@@ -363,11 +365,14 @@ check("LED: again, other cells, stopping, and a second round", function()
   page(4)
   key " "; run(500)
   key " "; run(500)
-  assert(red == false and shows "Is the LED still red?")
-  key ","; run(500) -- the first row is lost
-  key { up = true }; run(500) -- back to 256 Hz, 10 %
-  key "/"; run(500)
+  assert(red == false and shows "Still red?")
+  key "n"; run(500) -- the first row is lost
+  key { left = true }; run(500) -- back to 256 Hz, 10 %
+  key "y"; run(500)
   assert(kept[5] == "yes" and kept[4] == "skip")
+  key { up = true }; run(500) -- from 1 kHz up to 256 Hz, 95 %
+  key { char = "N", shift = true }; run(500)
+  assert(kept[1] == "no")
   key { tab = true }
   assert(not busy and bl.mode == "default" and s.color == 1)
   for _ = 1, 6 do key { tab = true } end
@@ -452,4 +457,52 @@ check("TEST has three pictures, and remembers which", function()
   assert(shows "Can you still read this?")
   key "b"; key "b"; run(1500)
   assert(picture == 1 and shows "fps")
+end)
+
+check("LED: a frequency the chip refuses is not asked about", function()
+  start()
+  refuseHz = 64000
+  page(4)
+  key " "
+  for _ = 1, 3000 do
+    if not busy then break end
+    on_key { char = shows "Still red?" and (red and "y" or "n") or "y" }
+    run(20)
+  end
+  refuseHz = nil
+  assert(not busy and kept[21] == "none" and kept[25] == "none" and kept[26] == "yes")
+  assert(not files["log_b1.csv"]:find(",64000,", 1, true))
+  key "y"; key "n"
+  assert(s.fadeMs == 500 and kept[30] == "yes")
+end)
+
+check("LED: says so when the answers don't add up", function()
+  start()
+  page(4)
+  key " "; run(500)
+  key "y"; run(500); key "y"; run(500) -- 256 Hz, long gaps: kept
+  key "n"; run(500); key "n"; run(500) -- then a shorter one: lost
+  key " "; key { tab = true }
+  for _ = 1, 6 do key { tab = true } end
+  assert(shows "Mixed")
+  key { left = true }; key { right = true } -- pick an answered cell, and ask it again
+  assert(shows "Space asks this cell" and kept[1] == "yes")
+  key " "; run(500); key "n"
+  assert(kept[1] == "no" and kept[2] == "yes")
+end)
+
+check("a log file of an older version is left alone", function()
+  start()
+  local old = "boot,uptime_ms,utc,why\n1,2,3,mark\n"
+  local real = io.open
+  sys.data_dir = "/data"
+  io.open = function(name, ...)
+    local n = name:match("^/data/(.*)")
+    if not n then return real(name, ...) end
+    return files[n] and { read = function() return files[n]:match("^[^\n]*") end, close = none } or nil
+  end
+  files["log_b1.csv"] = old
+  key { enter = true }; key { enter = true }
+  io.open = real
+  assert(files["log_b1.csv"] == old and select(2, files["log_b1_2.csv"]:gsub("mark", "")) == 2 and not files["log_b1_2_2.csv"])
 end)

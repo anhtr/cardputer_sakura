@@ -1,4 +1,4 @@
-# 0048. Wi-Fi Lab: one start runs every battery test several times, with the screen off
+# 0049. Wi-Fi Lab: one start runs every battery test several times, with the screen off
 
 - **Status:** Accepted
 - **Date:** 2026-12-28
