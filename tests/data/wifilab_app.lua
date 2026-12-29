@@ -6,6 +6,7 @@
 local APP = arg[1]
 local W, H = 240, 135
 local battery, pings -- a check may give the battery a voltage of its own; how many pings were sent
+local hw -- what else draws current: light, panel, motion, lora, mhz
 local now, files, down, tones, radio, calls, noCard, dl, covered, pingMs, tcpErr
 
 -- The screen: every pixel, and for the frame that is running the first color of each
@@ -57,6 +58,12 @@ local function start()
     end }
   sys = { millis = function() return now end, boot = 1, app_dir = APP, temp = function() return 36.5 end,
     heap = function() return 90000, 31732 end, battery_mv = function() return battery and battery() or 4000 - now // 60000 end }
+  hw = { light = true, panel = true, motion = true, lora = true, mhz = 240 }
+  backlight = { gpio = function(on) hw.light = on return true end, default = function() hw.light = true end }
+  lcd = { sleep = function(on) hw.panel = not on end }
+  imu = { power = function(acc, gyro) hw.motion = acc or gyro return true end, reset = function() hw.motion = true return true end }
+  lora = { start = function() return true end, stop = function() hw.lora = false end }
+  cpu = { freq = function(mhz) hw.mhz = mhz return mhz end, default = function() hw.mhz = 240 end }
   sound = { tone = function(f) tones[#tones + 1] = f end }
   keys = { down = function(k) return down[k] or false end }
   storage = { exists = function(n) return files[n] ~= nil end,
@@ -369,7 +376,7 @@ check("log rows have every column, also on a card that fails", function()
   assert(rows == 2, rows)
   local head, one, two = files["log_b1.csv"]:match("^([^\n]*)\n([^\n]*)\n([^\n]*)\n$")
   local function commas(str) return select(2, str:gsub(",", "")) end
-  assert(commas(head) == 48 and commas(one) == 48 and commas(two) == 48, commas(head) .. " " .. commas(one) .. " " .. commas(two))
+  assert(commas(head) == 51 and commas(one) == 51 and commas(two) == 51, commas(head) .. " " .. commas(one) .. " " .. commas(two))
   assert(one:find("mark", 1, true) and two:find("auto", 1, true))
   noCard = true
   key { enter = true }
@@ -429,59 +436,102 @@ check("SWEEP goes by the pings alone when there is no download at all", function
   assert(#sweep == 1 and shows "Nothing worked")
 end)
 
-check("POWER measures the difference, and puts the settings back", function()
-  start()
+-- The battery on POWER: what each thing costs, on top of its own fall and jumps.
+local function costs()
   local seed, before = 1, 0
-  battery = function() -- what each thing costs, on top of the battery's own fall and jumps
+  battery = function()
     seed = seed * 1103515245 + 12345 & 0x7fffffff
     local mv = 4000 - now / 20000 + (seed >> 8) % 31 - 15
     if radio.on then mv = mv - 9 - (radio.ps == "none" and 12 or radio.ps == "min" and 3 or 0) end
     if pings > before then mv, before = mv - radio.tx, pings end
     return math.floor(mv + 0.5)
   end
+end
+local function lit() return hw.light and hw.panel and hw.motion and hw.mhz == 240 end
+local function allOff() return not (hw.light or hw.panel or hw.motion or hw.lora) and hw.mhz == 80 end
+
+check("POWER runs every test several times in the dark, and averages them", function()
+  start()
+  costs()
   key "2"; key "e"; key "q"; run(2000) -- save max, 1 in 2, 18 dBm
   open "POWER"
+  key { left = true }
+  assert(shows "Runs all five 3 times, about 15 min.")
+  key " "
+  assert(busy and lit() and shows "Going dark")
+  run(3100)
+  assert(allOff() and dark)
+  local seen, was = 0, now
+  local rect, write = screen.rect, screen.text
+  screen.rect = function(...) if not hw.light then seen = seen + 1 end return rect(...) end
+  screen.text = function(...) if not hw.light then seen = seen + 1 end return write(...) end
+  while busy and now - was < 1200000 do run(1000); assert(not busy or allOff(), "something came on") end
+  assert(not busy and seen == 0, seen .. " drawn in the dark")
+  assert((now - was) / 60000 < 15, "took " .. (now - was) / 60000)
+  run(5000)
+  assert(lit() and radio.on and radio.ps == "max" and radio.li == 2 and radio.tx == 18)
   for n, want in ipairs { 9, 3, 18, 18, 9 } do
-    key " "
-    assert(busy)
-    run(70000)
-    assert(not busy and results[n], n .. " runs on")
-    local mv, err = results[n][1], results[n][2]
-    assert(math.abs(mv - want) < 2.5 and err < 1.5, n .. ": " .. mv .. " " .. err)
-    run(3500)
-    assert(radio.on and radio.ps == "max" and radio.li == 2 and radio.tx == 18, n .. " settings")
-    key { down = true }
+    assert(#results[n] == 3, n .. ": " .. #results[n])
+    for k, mv in ipairs(results[n]) do assert(math.abs(mv - want) < 3, n .. "." .. k .. ": " .. mv) end
   end
-  assert(lines "power_test" == 5 and files["log_b1.csv"]:find(",save_none_min,", 1, true))
+  assert(lines "power_test" == 15 and lines "power_avg" == 5 and lines "auto" == 0)
+  -- Each try is a row of its own, and the average is that of its tries.
+  local sum, avg, fields = 0, nil, nil
+  for row in files["log_b1.csv"]:gmatch("[^\n]+") do
+    local f = {}
+    for v in (row .. ","):gmatch("([^,]*),") do f[#f + 1] = v end
+    fields = fields or #f
+    assert(#f == fields, row)
+    if f[4] == "power_test" and f[fields - 5] == "tx_20_2" then
+      sum = sum + tonumber(f[fields - 4])
+      assert(f[fields - 2] == "1" and f[fields] == "")
+    elseif f[4] == "power_avg" and f[fields - 5] == "tx_20_2" then
+      avg = tonumber(f[fields - 4])
+      assert(f[fields - 1] == "" and f[fields] == "3")
+    end
+  end
+  assert(math.abs(sum / 3 - avg) < 0.02, sum / 3 .. " " .. avg)
+  key { down = true }; key { down = true }
+  assert(shows "3 tries: it costs this much more")
+  battery = nil; run(2000)
+  whole "results"
 end)
 
-check("POWER stopped halfway puts the settings back, also a radio that is off", function()
-  for ms = 300, 15000, 1900 do
-    start()
-    key "w"; key "q"; key "e"; run(2500)
-    open "POWER"
-    key { up = true } -- RADIO
-    key " "; run(ms)
-    assert(busy)
-    if ms % 200 == 0 then key { tab = true } else key " " end
-    run(5000)
-    assert(not busy and radio.on and radio.ps == "none" and radio.tx == 18 and radio.li == 2, ms .. ": " .. tostring(radio.ps))
+check("any key stops POWER, and puts everything back, also a radio that is off", function()
+  for ms = 300, 90000, 5300 do
+    for n, k in ipairs { " ", "x", { tab = true }, { delete = true } } do
+      start()
+      key "w"; key "q"; key "e"; run(2500)
+      open "POWER"
+      key " "; run(ms + n * 700)
+      if ms > 60000 then run(170000) end -- well into the first round, where RADIO is
+      assert(busy)
+      key(k)
+      assert(not busy and lit() and not dark, ms)
+      run(6000)
+      assert(radio.on and radio.ps == "none" and radio.tx == 18 and radio.li == 2, ms .. ": " .. tostring(radio.ps))
+      assert(shows "POWER") -- the key did nothing else
+    end
   end
-  start()
-  key "q"
-  open "POWER"
-  key { up = true }; key " "; run(3000)
-  key { delete = true }; run(3000)
-  assert(not busy and radio.on and radio.tx == 20 and s.tx == #TXS)
 end)
 
-check("a test ends by itself when the link is lost", function()
+check("POWER takes a lost link in its stride, and gives up when it stays away", function()
   start()
+  costs()
   open "POWER"
-  key " "; run(3000)
-  radio.joinAt = now + 1000000
-  run(2000)
-  assert(not busy and radio.ps == "min")
+  key { left = true }; key " "; run(30000)
+  radio.joinAt = now + 5000
+  local was = now
+  while busy and now - was < 1200000 do
+    run(1000)
+    if radio.tx == 2 then radio.joinAt = now + 3000 end -- too quiet here
+  end
+  assert(not busy and #results[3] == 0 and #results[1] == 3 and #results[5] == 3, #results[3])
+  assert(lines "power_avg" == 4 and lit() and radio.tx == 20)
+  key " "; run(30000)
+  radio.joinAt = now + 10000000
+  run(70000)
+  assert(not busy and lit() and radio.ps == "min")
   key " "
   assert(not busy)
   open "SWEEP"; key " "

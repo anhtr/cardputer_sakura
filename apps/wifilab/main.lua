@@ -1,12 +1,12 @@
 -- Wi-Fi Lab
--- version: 0.2
+-- version: 0.3
 -- category: hardware
 -- network: https
 -- Change the Wi-Fi radio's settings by hand and see what each does to the signal, the
 -- speed and the battery (issue #52, ADR 0034).
 --
 -- Tab switches pages: SET, LINK, SWEEP (the lowest transmit power that works), POWER (what
--- a setting costs the battery), NETWORKS, WALK (the signal from place to place), RAW, HELP.
+-- each setting costs the battery, all tests in one run with the screen off), NETWORKS, WALK (the signal from place to place), RAW, HELP.
 -- On SET, up/down pick a row and left/right change
 -- it, or run it if it is a test (Fn or the plain ; . , / keys). The letter keys are
 -- shortcuts that work on every page and move the cursor to their row:
@@ -17,10 +17,11 @@
 --   s      scan for networks         p      ping the router 20 times, then time github.com
 --   g      speed: download 256 KB from Ubuntu's public file server
 --   l      limit break               k      key beeps
---   Space  ping, as p (SWEEP and POWER: start and stop the test; WALK: mark a place)
+--   Space  ping, as p (SWEEP and POWER: start the test; WALK: mark a place)
 --   Del    reset everything (the radio restarts)     Enter  write a log row
 --   ?      help for this page        (on HELP, arrows pick the page and the item)
--- On NETWORKS and POWER, up/down pick a line. On WALK, z starts over.
+-- On NETWORKS and POWER, up/down pick a line; on POWER, left/right pick how many tries. On
+-- WALK, z starts over. Space stops SWEEP, and any key stops POWER.
 -- Held down, 1 / q and 3 / e go on. The listen interval, protocol and bandwidth are agreed
 -- with the router when joining, so the app joins again REJOIN_MS after the last change.
 --
@@ -83,9 +84,11 @@ rows, keyCount = 0, 0
 helpAt, helpItem = 1, 1            -- HELP: what it shows
 busy = false                       -- a test runs on SWEEP or POWER
 putBack = nil                      -- settings for when the radio comes on (POWER turns it off and on)
--- What pages leave behind for when they open again: SWEEP's steps, POWER's results,
--- the picked network and the walk.
-sweep, results, netAt = nil, {}, 1
+dark = false                       -- POWER has the screen off: nothing is drawn
+-- What pages leave behind for when they open again: SWEEP's steps, POWER's results (for each
+-- test the drop of every try), its number of tries (as a place in a list) and of runs, the
+-- picked network and the walk.
+sweep, results, tries, powerRuns, netAt = nil, {}, 2, 0, 1
 walk = { n = 0, marks = {} }
 
 local ORDER = { "set", "link", "sweep", "power", "nets", "walk", "raw", "help" }
@@ -583,7 +586,7 @@ function on_frame()
   end
   if now >= logAt and not busy then log("auto") end
   if msg ~= "" and now >= msgUntil then msg, drawAt = "", 0 end
-  if now >= drawAt then
+  if now >= drawAt and not dark then
     drawAt = now + 1000
     show()
   end
