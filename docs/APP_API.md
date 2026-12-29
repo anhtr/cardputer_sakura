@@ -211,7 +211,7 @@ back with the screen.
 
 | Function | |
 |---|---|
-| `backlight.pwm(freq_hz, bits, duty, [hpoint])` | PWM at `freq_hz` with `bits` of resolution (1 to 14), `duty` out of `2^bits` (`2^bits` = always on), the on-time starting `hpoint` counts into each cycle (default 0). `freq_hz` x `2^bits` must stay within 80 MHz. Returns the frequency the timer really runs at (it rounds), or `nil, error` if the LEDC refuses; the backlight is then unchanged |
+| `backlight.pwm(freq_hz, bits, duty, [hpoint])` | PWM at `freq_hz` with `bits` of resolution (1 to 14), `duty` out of `2^bits` (`2^bits` = always on), the on-time starting `hpoint` counts into each cycle (default 0). `freq_hz` x `2^bits` must stay within 40 MHz: the timer runs from the 40 MHz crystal and refuses more (seen on the device). Returns the frequency the timer really runs at (it rounds), or `nil, error` if the LEDC refuses; the backlight is then unchanged |
 | `backlight.fade(target_duty, ms)` | Hardware fade from the current duty to `target_duty` over `ms` (up to 30000), with no work for the app. Needs PWM mode. `true`, or `nil, error` |
 | `backlight.gpio(high)` | PWM off, the pin held steady: `true` = full on, `false` = off |
 | `backlight.info()` | `{mode, freq, bits, duty, hpoint, fading}` as the hardware has them now. `mode` is `"default"` (the firmware's PWM), `"pwm"`, `"high"` or `"low"`. `duty` moves during a fade |

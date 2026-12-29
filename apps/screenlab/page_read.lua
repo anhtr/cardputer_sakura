@@ -51,7 +51,7 @@ function P.draw(now)
 
   local left = math.max(0, logAt - now) // 1000
   row(C.white, "LOG", rows .. (rows == 1 and " row" or " rows"), string.format("next in %d s", left))
-  row(C.white, "FILE", "log_b" .. tostring(sys.boot or 0) .. ".csv")
+  row(C.white, "FILE", logName)
 end
 
 return P
