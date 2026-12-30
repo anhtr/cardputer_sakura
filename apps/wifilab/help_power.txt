@@ -2,7 +2,7 @@
 Each test runs the radio two ways by turns, 3 seconds each, and reads the battery. More work pulls the voltage down.
 >Take USB out, press Space.
 =IN THE DARK||All else is off
-Screen, motion sensor and LoRa radio go off, and the processor slows down. It beeps when done.
+Screen, motion sensor, LoRa radio. Not the GPS on a LoRa cap: take it off first, with the device off. It beeps when done.
 >Any key stops it.
 =TRIES|,/|How many of each
 3, 5 or 10 tries of every test. More take longer, and the average gets surer. 5 take about 24 minutes.
@@ -15,10 +15,10 @@ What it costs to keep the radio awake all the time.
 =MIN, NOT MAX||Short or long naps
 What the longer sleep saves. It may be too little to see. LISTEN sets how long.
 =TX POWER||Loud or quiet
-20 against 2 dBm while it pings, as the power only counts while it sends. Far away, 2 may lose the link: that test is left out then.
+20 against 2 dBm while it pings, as the power only counts while it sends. Far from the router, 2 dBm may not hold the link.
 =PINGS||Sending or waiting
 What it costs to send small messages without a break.
 =RADIO||On or off
 What Wi-Fi costs at all. It joins the network 4 times each try, so this one takes a bit longer.
-=THE CAP||GPS stays on
-The GPS on a LoRa cap can't be switched off. For the best numbers, turn the device off and take the cap off first.
+=LOST LINK||Far from the router
+When the link breaks, it waits and goes on. A try that can't hold it is left out: "3 tries, 2 lost". It ends early when the link is gone for 5 minutes, and says so on top.
