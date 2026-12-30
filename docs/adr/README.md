@@ -55,6 +55,7 @@ add a new record and mark the old one "Superseded by ADR-NNNN".
 | [0047](0047-wifi-lab-downloads-without-https.md) | Wi-Fi Lab downloads its test file over plain HTTP from Ubuntu's archive: HTTPS takes about 63 KB while it runs, more than the app leaves free (amends 0034 and 0046) | Accepted |
 | [0048](0048-screen-lab-led-test-keeps-the-pin.md) | Screen Lab's LED test changes only the duty after the LED is red, answers with Y and N, and skips a frequency the chip refuses (the limit is 40 MHz, not 80); amends 0045 | Accepted |
 | [0049](0049-wifi-lab-power-run-in-the-dark.md) | Wi-Fi Lab: one start runs all battery tests 3, 5 or 10 times in rounds, with the screen, the motion sensor and the LoRa radio off and the processor at 80 MHz; every try is logged, the page shows averages with a 95% margin (amends 0046) | Accepted |
+| [0050](0050-wifi-lab-power-goes-on-after-a-lost-link.md) | Wi-Fi Lab: the POWER run repeats only the reading that a lost link cut off, leaves out a try after 6 breaks in a row, restarts the radio, and ends after 5 minutes without a link, with the reason on the page and in the log (amends 0049) | Accepted |
 
 ## Writing a new one
 

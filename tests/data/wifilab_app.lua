@@ -492,7 +492,7 @@ check("POWER runs every test several times in the dark, and averages them", func
   end
   assert(math.abs(sum / 3 - avg) < 0.02, sum / 3 .. " " .. avg)
   key { down = true }; key { down = true }
-  assert(shows "3 tries: it costs this much more")
+  assert(shows "3 tries: it costs more")
   battery = nil; run(2000)
   whole "results"
 end)
@@ -515,23 +515,61 @@ check("any key stops POWER, and puts everything back, also a radio that is off",
   end
 end)
 
-check("POWER takes a lost link in its stride, and gives up when it stays away", function()
+check("POWER finishes also far from the router, where the link keeps breaking", function()
+  for _, every in ipairs { 25000, 40000, 100000 } do
+    start()
+    costs()
+    open "POWER"
+    key { left = true }; key " "; run(20000)
+    local was, breaks = now, now + every
+    while busy and now - was < 3600000 do
+      run(1000)
+      if now >= breaks then radio.joinAt, breaks = now + 5000, now + every end
+    end
+    assert(not busy and not results.early, every)
+    for n, want in ipairs { 9, 3, 18, 18, 12 } do
+      assert(#results[n] == 3 and results[n].lost == 0, every .. ": " .. n .. " has " .. #results[n])
+      for _, mv in ipairs(results[n]) do assert(math.abs(mv - want) < 3, every .. ": " .. n .. " " .. mv) end
+    end
+    assert(lines "power_test" == 15 and lines "power_avg" == 5 and lines "power_end" == 1)
+  end
+end)
+
+check("POWER leaves out only what can't hold the link, and says so", function()
+  start()
+  costs()
+  open "POWER"
+  key { left = true }; key " "; run(20000)
+  local was = now
+  while busy and now - was < 3600000 do
+    run(1000)
+    if radio.tx == 2 then radio.joinAt = now + 3000 end -- too quiet here
+  end
+  assert(not busy and #results[3] == 0 and results[3].lost == 3)
+  for _, n in ipairs { 1, 2, 4, 5 } do assert(#results[n] == 3, n) end
+  assert(lines "power_avg" == 4 and lines "power_lost" == 3 and lit() and radio.tx == 20)
+  key { down = true }; key { down = true }
+  assert(shows "link lost" and shows "The link broke too often")
+end)
+
+check("POWER waits for a network that is gone, restarts the radio, and gives up after 5 minutes", function()
   start()
   costs()
   open "POWER"
   key { left = true }; key " "; run(30000)
-  radio.joinAt = now + 5000
-  local was = now
-  while busy and now - was < 1200000 do
-    run(1000)
-    if radio.tx == 2 then radio.joinAt = now + 3000 end -- too quiet here
-  end
-  assert(not busy and #results[3] == 0 and #results[1] == 3 and #results[5] == 3, #results[3])
-  assert(lines "power_avg" == 4 and lit() and radio.tx == 20)
-  key " "; run(30000)
-  radio.joinAt = now + 10000000
-  run(70000)
-  assert(not busy and lit() and radio.ps == "min")
+  radio.joinAt = now + 1000000000
+  run(30000)
+  local was = radio
+  run(20000)
+  assert(busy and radio ~= was) -- a new start, and this one joins
+  run(150000)
+  assert(busy and #results[1] == 1, "goes on")
+  local gone = now
+  while busy and now - gone < 900000 do run(1000); radio.joinAt = now + 100000 end
+  assert(not busy and now - gone > 290000 and now - gone < 400000, now - gone)
+  assert(lit() and radio.ps == "min" and shows "Early: the link was gone")
+  assert(files["log_b1.csv"]:find(",power_end,.-,link,"))
+  radio.joinAt = now + 1000000; run(2000)
   key " "
   assert(not busy)
   open "SWEEP"; key " "
