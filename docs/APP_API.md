@@ -508,6 +508,25 @@ Changes show in the event log (if it is on) as `wifi_radio` rows (`"tx 8.50
 ps max li 10 bgn 20"`), once a run of changes settles, and `wifi_radio`
 `"reset"` when the exit restarts the radio.
 
+## Encryption and an identity
+
+For talking to other systems (`apps/meshcore`, ADR 0051). Keys, hashes and signatures are strings of
+raw bytes, not hex. `crypto` is `nil` on firmware older than 0.26: check `if crypto then`.
+
+| Function | |
+|---|---|
+| `crypto.sha256(data)` | SHA-256: 32 bytes |
+| `crypto.hmac(key, data)` | HMAC-SHA256: 32 bytes |
+| `crypto.aes(key, data [, decrypt])` | AES-128 with a key of 16 bytes, each block of 16 on its own (ECB); `data` is a multiple of 16 bytes. Made for formats that need just that, like MeshCore's. Equal blocks look equal in the result, so don't build something new on it |
+| `crypto.random(count)` | 1 to 64 random bytes, for what must differ each time. Not for a secret key: with Wi-Fi off the chip's random numbers may be guessable |
+| `crypto.new_identity()` | Makes the app its own Ed25519 key pair, in place of the one it had, and returns the public key (32 bytes) or `nil, error`. Needs `lora.start()` first, since the radio's noise goes into it, and takes about half a second |
+| `crypto.identity()` | The app's public key, or `nil` if it has none. The secret key stays in the device's flash: never on the SD card, and no app can read it. It is gone after the flash is erased over USB |
+| `crypto.sign(data)` | The app's Ed25519 signature of `data`, 64 bytes, or `nil, "no identity"` |
+| `crypto.verify(public_key, data, signature)` | Boolean: did the owner of `public_key` sign exactly this? |
+| `crypto.shared(public_key)` | The 32-byte secret that only the app and the owner of `public_key` can work out (X25519, with both Ed25519 keys turned into that form), or `nil, error`. The slowest of these: keep the result |
+
+`data` can be 4096 bytes at most. A function returns an error instead of a wrong result.
+
 ## Storage (the app's own folder on the SD card)
 
 Each app's data lives in its own folder, `/files_sakura/apps/<name>/` on the SD
@@ -531,6 +550,12 @@ recordings), put `sys.boot` in the name: it only goes up. See ADR 0014.
 
 The standard `io` library also works with full paths like `sys.data_dir .. "/file"`.
 
+**Private files.** `private.read`, `private.write`, `private.append` and `private.exists` work the
+same way in another folder, `/private_sakura/apps/<name>/`, which **file sync never uploads** (ADR
+0051). Use them for what other people wrote or said, and for anything else the user wouldn't expect
+to find on GitHub. The files are not encrypted: anyone with the SD card can read them. `private` is
+`nil` on firmware older than 0.26: check `if private then`.
+
 ## System
 
 | | |
@@ -549,6 +574,7 @@ The standard `io` library also works with full paths like `sys.data_dir .. "/fil
 | `sys.app_version` | This app's version string, e.g. `"0.1.261129001"` (`"0.0.0"` if unknown). `nil` on older firmware |
 | `sys.app`, `sys.app_dir` | Folder name, and full path of its code `/sd/apps/<name>`. Files put in the app's folder are there too: `io.open(sys.app_dir .. "/help.txt")` reads one |
 | `sys.data_dir` | Full path of its data folder, `/sd/files_sakura/apps/<name>` (what `storage` uses). `nil` on older firmware |
+| `sys.private_dir` | Full path of its private folder, `/sd/private_sakura/apps/<name>` (what `private` uses). `nil` on firmware older than 0.26 |
 | `sys.boot` | Boot number: goes up by one every time the firmware starts, and never goes back, even after a reflash. `nil` on older firmware |
 | `sys.utc()` | The time as `"2026-11-29T01:01:00Z"` (UTC), or `nil` if the clock was not set. There is no clock chip: it is set from the internet once Wi-Fi connects (every boot tries, whatever the app declares). `nil` on older firmware |
 | `os.clock()`, `os.time()` | Seconds since boot; Unix time (only right if the clock was set) |

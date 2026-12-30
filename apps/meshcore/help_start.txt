@@ -1,0 +1,22 @@
+=THIS HELP||How to use this help
+Left and right change the page. Up and down change the item. Each page of the app has a help page with the same name.
+>Press down to read the next item.
+=MESHCORE||Texts without a phone
+Small radios send short texts straight to each other. No phone, no internet, no account. The Cardputer speaks the same language with the LoRa cap.
+=THE MESH||Passed on by others
+Repeaters, often on roofs, send on what they hear. So a text can travel much further than one radio reaches. Each stop is a hop.
+~hops
+=YOUR REACH||You hear more than reach
+US rules without a license keep you to a very low power here. You hear far, but only near ones hear you.
+~reach
+=HOW FAR||A guess, not measured
+In town perhaps a few hundred meters, with a clear view some kilometers. A repeater in reach carries you on.
+>Write in PUBLIC and look for "passed on".
+=THE ANTENNA||Always on before you send
+Sending without it can break the radio. The app asks at each start. Say no and it only listens.
+=FIRST STEPS||Three things to do
+1. Leave PUBLIC open and see who writes. 2. Set your name on ME. 3. Say hello, so that others can write to you.
+=NOT IN HERE||What this app leaves out
+It passes on nothing for others, sends no position, and has no rooms and no channels besides PUBLIC.
+=WHAT IT KEEPS||On the card, never synced
+Messages and names stay on your SD card. The log that is synced has only counts in it. Your secret key stays in the device.
