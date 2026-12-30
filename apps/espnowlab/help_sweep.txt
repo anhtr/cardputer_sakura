@@ -1,0 +1,17 @@
+=WHAT IT DOES|SPC|Every speed, once
+20 pings and half a second at full speed, for each of ten rates. It takes about 20 seconds.
+>Leave both ends still while it runs.
+=MBIT/S||The rate
+1 to 11 are the oldest kind of Wi-Fi, slow and tough. 6 to 54 came later. 65 is the newest that this chip speaks.
+=LOST||Of the pings
+Orange: more than 5 in 100 got lost, in the pings or in the speed test.
+=KB/S||What got through
+Near by, the fast rates win. Far away they fail first, and a slow one carries more.
+~rates
+=BEST HERE||For this place
+The rate that carried the most and lost almost nothing. It is not set by itself.
+>Set it with 2 on SET.
+=TRY IT||Three places
+Next to the display, one room away, and as far as it goes. See how the best one goes down the list.
+=THE LOG||Kept for later
+Each rate is one row in the log on the SD card.

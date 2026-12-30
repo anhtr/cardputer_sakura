@@ -436,6 +436,11 @@ void off() {
     WiFi.mode(WIFI_OFF);  // esp_wifi_stop + esp_wifi_deinit: frees the driver
 }
 
+bool startAlone() {
+    off();  // also s_begun = false: tick() leaves the radio alone, start() joins again
+    return WiFi.mode(WIFI_STA);
+}
+
 bool connect(bool interactive) {
     if (isConnected()) return true;
     if (hasSaved()) {

@@ -46,7 +46,13 @@ bool on(uint32_t timeoutMs, bool (*cancel)() = nullptr);
 // Turns the radio off and frees the Wi-Fi driver's memory.
 void off();
 
-// The radio is on (connected, or trying to connect).
+// Turns the radio on without joining a network, for an app that talks straight
+// to other devices (ESP-NOW, ADR 0052). A network that was on is left first, and
+// nothing scans or joins until off() and then start() or on(). False if the
+// radio did not start.
+bool startAlone();
+
+// The radio is on (connected, trying to connect, or on alone).
 bool isOn();
 
 // For the device passphrase (secrets.h): hold every saved password in

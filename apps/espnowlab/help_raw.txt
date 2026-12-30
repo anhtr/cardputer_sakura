@@ -1,0 +1,12 @@
+=YOU, DEVICE||The addresses
+Every radio has one, and no two are the same. ESP-NOW 2 takes messages of up to 1470 bytes, the older 1 only 250.
+=SENT||And how many failed
+Failed: the other radio never said "got it", after several tries.
+=RECEIVED||And how many missed
+Missed: they came in faster than the app could read them.
+=OTHERS||Not from this app
+Some lamps and sensors speak ESP-NOW too. This counts what they say to everyone.
+=MEMORY||What is left
+Wi-Fi takes a lot of it. The app always leaves 16 KB.
+=LAST ONE||The bytes as they came
+Two signs for each byte. 45 4C is "EL", how each message of this app starts. The fourth byte says what kind it is.

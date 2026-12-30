@@ -1,0 +1,24 @@
+=THIS HELP||How to use this help
+Left and right change the page. Up and down change the item. Each page of the app has a help page with the same name.
+>Press down to read the next item.
+=ESP-NOW||Straight across
+Chips made by Espressif can send each other short messages with their Wi-Fi radio. No router, no internet, no password.
+~direct
+=YOU NEED TWO||The other end
+A second board has to answer. Put the program for it on your yellow display once, from a computer. See its README.
+=IT FINDS YOU||No pairing
+The display looks through all 11 channels until it hears the Cardputer. That takes a few seconds. Then its light goes from blue to green.
+=SIGNAL||Counted in dBm
+How loud the other end is here. The numbers are below 0, and closer to 0 is louder. From -67 up is good, below -80 is poor.
+~bars
+=A FIRST TRY||Ping it
+Press p. A message goes to the display and back, 50 times, and you see how long that takes.
+>Then g, for the speed.
+=WHAT IT'S FOR||Small and quick
+A remote control, a sensor in the garden, a game for two. Not for files, music or video: that's what Wi-Fi is for.
+=YOUR WI-FI||Off meanwhile
+The radio can't do both well, so the Cardputer leaves your network while this app runs. It joins again when you leave.
+=NO SECRETS||Anyone can listen
+Messages are not encrypted. Someone near with such a chip could read them. So don't type a password.
+=NOTHING STAYS|DEL|You can't break it
+Del puts everything back. So does leaving the app with Fn+Esc.

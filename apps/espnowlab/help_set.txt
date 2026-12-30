@@ -1,0 +1,24 @@
+=TX POWER|1q|How loud you are
+Less power reaches less far. 10 more is ten times the power. It changes only your side: watch HEARS YOU at the bottom.
+>Go down to 2 and see how much is lost.
+=RATE|2w|Speed on the air
+A slow message is easier to hear, so it reaches further. A fast one is over sooner. The display answers at the same speed.
+~rates
+=SIZE|3e|Bytes in a message
+Each message has a fixed cost to send, so big ones carry more in a second. They also break more easily.
+>Try the speed with 20 and with 1470.
+=CHANNEL|4r|Which lane
+Both ends must be on the same one. Change it here, and the display comes along. A channel your router doesn't use is calmer.
+=ANSWERS|t|Did it arrive?
+On: the other radio says "got it" to each message, and yours tries again if it doesn't. Off: each goes out once, to everyone, as a radio station does.
+>Turn it off far away, and ping.
+=DEVICE|n|Who is there
+The end of the display's address. The same is on its screen. With two displays on, n goes to the other one.
+=PING|p|There and back
+50 messages, one after the other. The time is for the whole trip. LINK shows more about it.
+=SPEED|g|How much gets through
+Sends for one second without a break. Then the display says how much came in.
+=SOUND|k|Beeps on or off
+For the keys, and for the signal on WALK.
+=HEARS YOU||Two ways, two numbers
+How loud you are over there, and how loud it is here. They differ, as the two antennas and powers do.
