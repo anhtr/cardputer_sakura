@@ -24,7 +24,8 @@
 // shared with the launcher (/sakura) and downloads that can be fetched again
 // (/sakura_cache, ADR 0040). Those are copies, not data made on the device.
 // The microphone's recordings (/mic_clips, ADR 0042) are, and stay out of here
-// so that file sync never uploads them.
+// so that file sync never uploads them. The same goes for what an app keeps with
+// private.* (ADR 0051): /private_sakura/apps/<app>/.
 #pragma once
 #include <Arduino.h>
 
@@ -37,6 +38,7 @@ constexpr const char *kDeviceLogs  = "/files_sakura/logs/device";
 constexpr const char *kMemoryLogs  = "/files_sakura/logs/memory";
 constexpr const char *kEventLogs   = "/files_sakura/logs/events";
 constexpr const char *kApps        = "/files_sakura/apps";
+constexpr const char *kPrivateApps = "/private_sakura/apps";  // never synced
 constexpr const char *kBootCount   = "/files_sakura/logs/boot_count.txt";
 // Settings kept on the card. Unlike everything else here, these files are
 // rewritten in place (ADR 0018). The Wi-Fi file itself is handled by
@@ -53,6 +55,8 @@ uint32_t bootNumber();
 
 // The folder for an app's own files (an Arduino SD path).
 String appDir(const String &folder);
+// The one for files that stay on the card (private.*, ADR 0051).
+String privateDir(const String &folder);
 
 // `base` + `ext` if no such file exists yet, else `base` + "_2" + `ext`, and
 // so on: never the name of a file that is already there.

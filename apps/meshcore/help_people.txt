@@ -1,0 +1,21 @@
+=PEOPLE||Who was heard
+Each device says hello now and then, with its name and key. The app checks that the hello is real and lists it here.
+=NOBODY YET||It takes a while
+Most devices say hello only every few hours or days. Leave the app open. It works with the screen off too.
+=SAY HELLO|a|Others need your key
+Sends your name and key through the mesh. Others need it before they can write to you. Once a day is plenty.
+=PRIVATE CHAT|ENT|Only for you two
+Pick someone and press Enter. The text is locked with a key that only the two of you have.
+=DELIVERED||Their device has it
+Their radio sent a receipt. It doesn't tell whether they have read it.
+=NO RECEIPT||Three tries, no answer
+It may still have arrived: the receipt can get lost too. Go closer or higher and send it again.
+=HOPS||How many stops
+"direct" means you heard them yourself. A number says how many repeaters passed their hello on.
+~hops
+=REPEATER||Not a person
+Repeaters, rooms and sensors are in grey. This app can't write to them.
+=THE LIST||30 at most
+When it is full, the one heard longest ago goes. People you wrote with stay.
+=UNKNOWN||Why someone is missing
+If someone writes before the app has heard their hello, it can't tell who it is and shows nothing. Ask them to say hello.

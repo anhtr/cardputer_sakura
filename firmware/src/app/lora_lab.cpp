@@ -496,6 +496,25 @@ bool sweep(float mhz, float step, int n, uint32_t dwellUs, float *dbm, const cha
     return ok(st, err) && ok(st2, err);
 }
 
+bool noise(uint8_t *out, int n, const char *&err) {
+    if (!ready(err)) return false;
+    bool rx = s_mode == Mode::Rx;
+    if (rx) serviceRx();
+    s_mode     = Mode::Standby;
+    bool seen[256] = {};
+    int kinds      = 0;
+    for (int i = 0; i < n; i++) {
+        out[i] = radio().randomByte();  // leaves it in standby
+        if (!seen[out[i]]) kinds++;
+        seen[out[i]] = true;
+    }
+    radio().clearIrqFlags(RADIOLIB_SX126X_IRQ_ALL);
+    if (rx && !enterRx(err)) return false;
+    // A radio that doesn't answer reads all zeros or ones.
+    if (kinds < n / 2) err = "radio: no noise";
+    return kinds >= n / 2;
+}
+
 const Packet *takePacket() {
     if (s_mode == Mode::Rx) serviceRx();
     if (!s_queue || !s_qLen) return nullptr;

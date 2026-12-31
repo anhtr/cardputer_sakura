@@ -906,6 +906,48 @@ function espnow.status()
     burst_us = 1000000 }
 end
 
+-- crypto.*: the hashes and AES are real, the signatures only look like it (sim_crypto.lua).
+local sim_crypto = dofile((arg[0]:match("^(.*/)") or "") .. "sim_crypto.lua")
+local crypto = {}
+local identity -- this app's public key
+local function bytes(v, name, fn, want)
+  str(v, name, fn)
+  if want and #v ~= want then fail(3, ("bad argument '%s' to '%s' (%d bytes)"):format(name, fn, want)) end
+end
+local function random_bytes(n)
+  local t = {}
+  for k = 1, n do t[k] = string.char(math.random(0, 255)) end
+  return table.concat(t)
+end
+function crypto.sha256(d) bytes(d, "data", "crypto.sha256"); return sim_crypto.sha256(d) end
+function crypto.hmac(k, d) bytes(k, "key", "crypto.hmac"); bytes(d, "data", "crypto.hmac"); return sim_crypto.hmac(k, d) end
+function crypto.aes(k, d, decrypt)
+  bytes(k, "key", "crypto.aes", 16); bytes(d, "data", "crypto.aes")
+  if #d % 16 ~= 0 then fail(2, "bad argument #2 to 'aes' (a multiple of 16 bytes)") end
+  return sim_crypto.aes(k, d, decrypt)
+end
+function crypto.random(n) range(n, "count", "crypto.random", 1, 64); return random_bytes(n) end
+function crypto.identity() return identity end
+function crypto.new_identity()
+  if lora_not_ready() then return nil, "not started" end
+  identity = random_bytes(32)
+  return identity
+end
+function crypto.sign(d)
+  bytes(d, "data", "crypto.sign")
+  if not identity then return nil, "no identity" end
+  return sim_crypto.sign_as(identity, d)
+end
+function crypto.verify(k, d, sig)
+  bytes(k, "public_key", "crypto.verify", 32); bytes(d, "data", "crypto.verify"); bytes(sig, "signature", "crypto.verify", 64)
+  return sim_crypto.verify(k, d, sig)
+end
+function crypto.shared(k)
+  bytes(k, "public_key", "crypto.shared", 32)
+  if not identity then return nil, "no identity, or a bad key" end
+  return sim_crypto.shared_by(identity, k)
+end
+
 local net = {}
 function net.connected() return false end
 function net.get(url, max) str(url, "url", "net.get"); int(max, "max_bytes", "net.get", true)
@@ -913,7 +955,6 @@ function net.get(url, max) str(url, "url", "net.get"); int(max, "max_bytes", "ne
   return nil, "offline (simulator)" end
 
 local files = {} -- real temporary files, so that they don't count as the app's memory
-local storage = {}
 local function fname(n, fn)
   str(n, "name", fn)
   n = tostring(n)
@@ -922,30 +963,52 @@ local function fname(n, fn)
   end
   return n
 end
-function storage.read(n)
-  local f = files[fname(n, "storage.read")]
-  if not f then return nil end
+-- storage.*, and private.* (ADR 0051), which is the same in another folder.
+local function file_api(lib, dir)
+  local api = {}
+  local function key(n, fn) return dir .. "/" .. fname(n, lib .. "." .. fn) end
+  function api.read(n)
+    local f = files[key(n, "read")]
+    if not f then return nil end
+    f:seek("set")
+    return f:read("a")
+  end
+  function api.write(n, d)
+    str(d, "data", lib .. ".write")
+    n = key(n, "write")
+    if files[n] then files[n]:close() end
+    files[n] = assert(io.tmpfile())
+    files[n]:write(tostring(d))
+    return true
+  end
+  function api.append(n, d)
+    str(d, "data", lib .. ".append")
+    n = key(n, "append")
+    files[n] = files[n] or assert(io.tmpfile())
+    files[n]:seek("end")
+    files[n]:write(tostring(d))
+    return true
+  end
+  function api.exists(n) return files[key(n, "exists")] ~= nil end
+  return api
+end
+local DATA_DIR, PRIVATE_DIR = "/sd/files_sakura/apps/x", "/sd/private_sakura/apps/x"
+local storage, private = file_api("storage", DATA_DIR), file_api("private", PRIVATE_DIR)
+
+-- io, with the app's own files where storage.* and private.* put them. Those can only
+-- be read here, so closing one leaves it for the next reader.
+local fake_io = setmetatable({}, { __index = io })
+function fake_io.open(path, mode)
+  local f = files[path]
+  if not f or (mode or "r"):sub(1, 1) ~= "r" then return io.open(path, mode) end
   f:seek("set")
-  return f:read("a")
+  return { read = function(_, ...) return f:read(...) end, seek = function(_, ...) return f:seek(...) end,
+    lines = function(_, ...) return f:lines(...) end, close = function() return true end }
 end
-function storage.write(n, d)
-  str(d, "data", "storage.write")
-  n = fname(n, "storage.write")
-  if files[n] then files[n]:close() end
-  files[n] = assert(io.tmpfile())
-  files[n]:write(tostring(d))
-  return true
-end
-function storage.append(n, d) str(d, "data", "storage.append"); n = fname(n, "storage.append")
-  files[n] = files[n] or assert(io.tmpfile())
-  files[n]:seek("end")
-  files[n]:write(tostring(d))
-  return true end
-function storage.exists(n) return files[fname(n, "storage.exists")] ~= nil end
 
 local app_memory -- defined below, once the simulator's own memory is known
 local sys = { version = 0, version_name = "0.0.0", app_version = "0.0.0",
-  app = app_dir:match("([^/]+)/?$"), app_dir = app_dir, data_dir = "/sd/files_sakura/apps/x",
+  app = app_dir:match("([^/]+)/?$"), app_dir = app_dir, data_dir = DATA_DIR, private_dir = PRIVATE_DIR,
   boot = 42 }
 function sys.millis() return now_ms end
 function sys.micros() return (now_ms * 1000) & 0xFFFFFFFF end
@@ -978,7 +1041,8 @@ local fake_os = { clock = function() return now_ms / 1000 end, time = function()
 
 -- sandbox ---------------------------------------------------------------------
 local env = setmetatable({
-  screen = screen, keys = keys, sound = sound, led = led, net = net, storage = storage, sys = sys, os = fake_os,
+  screen = screen, keys = keys, sound = sound, led = led, net = net, storage = storage, private = private, sys = sys,
+  os = fake_os, io = fake_io, crypto = crypto,
   backlight = backlight, lcd = lcd, cpu = cpu, wifi = wifi, espnow = espnow, imu = imu, lora = lora, gps = gps, mic = mic,
   print = function() end,
 }, { __index = _G })

@@ -1,0 +1,21 @@
+=NAME|n|What others see
+Press n, type and press Enter. Say hello afterwards, so that others see the new name.
+=KEY||Your address
+Others know you by this key. Its secret half never leaves the device, not even to the SD card.
+=NEW KEY||If the device is wiped
+Erasing the whole flash over USB loses the key. The app makes a new one, and you are a new person to the others.
+=SENDING|s|Only with the antenna
+Off means the app only listens: no texts, no hello and no receipts go out.
+=SOUND|k|Beeps
+A low beep for PUBLIC, a high one for a private text, a short one for a receipt.
+=CLOCK||MeshCore needs the time
+The Cardputer gets it over Wi-Fi after it starts. Without it the app guesses, and others may see a wrong time.
+=RADIO||The US settings
+MeshCore's settings for the US and Canada. Both sides need the same ones.
+=POWER||As much as is allowed
+At this narrow signal the US allows about 0.2 thousandths of a watt from this radio without a license. Most MeshCore devices use much more.
+~reach
+=SIGNAL||The last packet heard
+Closer to 0 dBm is louder. LoRa still works a little under the noise, down to about -7 dB here.
+=SENT||Did it get through?
+"passed on" counts texts that a repeater sent again, "receipts" those that arrived.

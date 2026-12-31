@@ -8,11 +8,14 @@
 #include <NetworkClientSecure.h>
 #include <WiFi.h>
 #include <esp_heap_caps.h>
+#include <esp_random.h>
 #include <esp_timer.h>
 
+#include "../app/app_keys.h"
 #include "../app/backlight_lab.h"
 #include "../app/battery.h"
 #include "../app/cpu_lab.h"
+#include "../app/crypto_core.h"
 #include "../app/espnow_lab.h"
 #include "../app/events.h"
 #include "../app/gps_assist.h"
@@ -1696,14 +1699,123 @@ int l_get(lua_State *L) {
     return 2;
 }
 
+// ---------------------------------------------------------------- crypto ---
+// Hashes, AES and signatures, and a key pair of the app's own, for apps that
+// talk to other systems (apps/meshcore, ADR 0051). Everything is a string of
+// raw bytes. The secret key never reaches Lua.
+
+constexpr size_t kMaxCryptoLen = 4096;
+
+const uint8_t *bytesArg(lua_State *L, int idx, size_t &len) {
+    const char *s = luaL_checklstring(L, idx, &len);
+    if (len > kMaxCryptoLen) luaL_argerror(L, idx, "at most 4096 bytes");
+    return (const uint8_t *)s;
+}
+const uint8_t *bytesArg(lua_State *L, int idx, size_t want, const char *msg) {
+    size_t len;
+    const uint8_t *p = bytesArg(L, idx, len);
+    if (len != want) luaL_argerror(L, idx, msg);
+    return p;
+}
+int pushBytes(lua_State *L, const uint8_t *p, size_t n) {
+    lua_pushlstring(L, (const char *)p, n);
+    return 1;
+}
+
+// crypto.sha256(data) -> 32 bytes
+int l_sha256(lua_State *L) {
+    size_t n;
+    const uint8_t *p = bytesArg(L, 1, n);
+    uint8_t out[crypto_core::kHash];
+    crypto_core::sha256(p, n, out);
+    return pushBytes(L, out, sizeof(out));
+}
+
+// crypto.hmac(key, data) -> 32 bytes | nil, err
+int l_hmac(lua_State *L) {
+    size_t kn, n;
+    const uint8_t *k = bytesArg(L, 1, kn), *p = bytesArg(L, 2, n);
+    uint8_t out[crypto_core::kHash];
+    if (!crypto_core::hmac(k, kn, p, n, out)) return pushErr(L, "not enough memory");
+    return pushBytes(L, out, sizeof(out));
+}
+
+// crypto.aes(key, data [, decrypt]) -> as many bytes | nil, err
+int l_aes(lua_State *L) {
+    const uint8_t *k = bytesArg(L, 1, crypto_core::kAesKey, "a key of 16 bytes");
+    size_t n;
+    const uint8_t *p = bytesArg(L, 2, n);
+    if (n % crypto_core::kAesBlock) return luaL_argerror(L, 2, "a multiple of 16 bytes");
+    bool decrypt = lua_toboolean(L, 3);
+    luaL_Buffer b;
+    uint8_t *out = (uint8_t *)luaL_buffinitsize(L, &b, n);
+    bool ok      = crypto_core::aes(k, decrypt, p, n, out);
+    luaL_pushresultsize(&b, ok ? n : 0);
+    return ok ? 1 : pushErr(L, "aes failed");
+}
+
+// crypto.random(count) -> bytes
+int l_random(lua_State *L) {
+    lua_Integer n = luaL_checkinteger(L, 1);
+    if (n < 1 || n > 64) return luaL_argerror(L, 1, "1..64");
+    uint8_t out[64];
+    esp_fill_random(out, (size_t)n);
+    return pushBytes(L, out, (size_t)n);
+}
+
+// crypto.identity() -> the app's public key | nil
+int l_identity(lua_State *L) {
+    uint8_t pub[crypto_core::kPublic];
+    if (app_keys::publicKey(lua_host::appFolder().c_str(), pub)) return pushBytes(L, pub, sizeof(pub));
+    lua_pushnil(L);
+    return 1;
+}
+
+// crypto.new_identity() -> the new public key | nil, err
+int l_newIdentity(lua_State *L) {
+    uint8_t pub[crypto_core::kPublic];
+    const char *err = "";
+    if (!app_keys::create(lua_host::appFolder().c_str(), pub, err)) return pushErr(L, err);
+    return pushBytes(L, pub, sizeof(pub));
+}
+
+// crypto.sign(data) -> 64 bytes | nil, err
+int l_sign(lua_State *L) {
+    size_t n;
+    const uint8_t *p = bytesArg(L, 1, n);
+    uint8_t sig[crypto_core::kSignature];
+    if (!app_keys::sign(lua_host::appFolder().c_str(), p, n, sig)) return pushErr(L, "no identity");
+    return pushBytes(L, sig, sizeof(sig));
+}
+
+// crypto.verify(public_key, data, signature) -> boolean
+int l_verify(lua_State *L) {
+    const uint8_t *pub = bytesArg(L, 1, crypto_core::kPublic, "a key of 32 bytes");
+    size_t n;
+    const uint8_t *p   = bytesArg(L, 2, n);
+    const uint8_t *sig = bytesArg(L, 3, crypto_core::kSignature, "a signature of 64 bytes");
+    lua_pushboolean(L, crypto_core::verify(pub, p, n, sig));
+    return 1;
+}
+
+// crypto.shared(public_key) -> 32 bytes | nil, err
+int l_shared(lua_State *L) {
+    const uint8_t *pub = bytesArg(L, 1, crypto_core::kPublic, "a key of 32 bytes");
+    uint8_t out[crypto_core::kShared];
+    if (!app_keys::shared(lua_host::appFolder().c_str(), pub, out)) return pushErr(L, "no identity, or a bad key");
+    return pushBytes(L, out, sizeof(out));
+}
+
 // --------------------------------------------------------------- storage ---
 // Files for the app's own data, in /files_sakura/apps/<app>/ (ADR 0014), apart
 // from its code in /apps/<app>/, which app sync replaces. Names like
 // "notes.txt" or "saves/slot1.txt"; ".." and absolute paths are refused.
 // Data that older firmware saved next to the code is not moved or read.
+// private.* does the same in a folder that file sync leaves alone (ADR 0051).
 
-String dataDirC() {
-    return String(storage::kMount) + sakura_files::appDir(lua_host::appFolder());
+String dataDirC(bool priv = false) {
+    const String &app = lua_host::appFolder();
+    return String(storage::kMount) + (priv ? sakura_files::privateDir(app) : sakura_files::appDir(app));
 }
 
 bool fileExists(const String &path) {
@@ -1718,16 +1830,17 @@ void makeParent(const String &path) {
     storage::makeDirs(sdDir.c_str());
 }
 
-String dataPath(lua_State *L, int idx) {
+String dataPath(lua_State *L, int idx, bool priv) {
     String name = luaL_checkstring(L, idx);
     if (name.length() == 0 || name[0] == '/' || name.indexOf("..") >= 0) {
         luaL_argerror(L, idx, "file name must be relative to the app folder");
     }
-    return dataDirC() + "/" + name;
+    return dataDirC(priv) + "/" + name;
 }
 
+template <bool priv>
 int l_read(lua_State *L) {
-    String path = dataPath(L, 1);
+    String path = dataPath(L, 1, priv);
     FILE *f     = fopen(path.c_str(), "rb");
     if (!f) {
         lua_pushnil(L);
@@ -1743,8 +1856,8 @@ int l_read(lua_State *L) {
     return 1;
 }
 
-int writeMode(lua_State *L, const char *mode) {
-    String path = dataPath(L, 1);
+int writeMode(lua_State *L, const char *mode, bool priv) {
+    String path = dataPath(L, 1, priv);
     size_t len;
     const char *data = luaL_checklstring(L, 2, &len);
     makeParent(path);
@@ -1755,11 +1868,14 @@ int writeMode(lua_State *L, const char *mode) {
     return 1;
 }
 
-int l_write(lua_State *L) { return writeMode(L, "wb"); }
-int l_append(lua_State *L) { return writeMode(L, "ab"); }
+template <bool priv>
+int l_write(lua_State *L) { return writeMode(L, "wb", priv); }
+template <bool priv>
+int l_append(lua_State *L) { return writeMode(L, "ab", priv); }
 
+template <bool priv>
 int l_exists(lua_State *L) {
-    lua_pushboolean(L, fileExists(dataPath(L, 1)));
+    lua_pushboolean(L, fileExists(dataPath(L, 1, priv)));
     return 1;
 }
 
@@ -1996,9 +2112,19 @@ void registerAll(lua_State *L) {
     newLib(L, "net", net);
 
     static const luaL_Reg store[] = {
-        {"read", l_read}, {"write", l_write}, {"append", l_append}, {"exists", l_exists},
+        {"read", l_read<false>}, {"write", l_write<false>}, {"append", l_append<false>}, {"exists", l_exists<false>},
         {nullptr, nullptr}};
     newLib(L, "storage", store);
+    static const luaL_Reg priv[] = {
+        {"read", l_read<true>}, {"write", l_write<true>}, {"append", l_append<true>}, {"exists", l_exists<true>},
+        {nullptr, nullptr}};
+    newLib(L, "private", priv);
+
+    static const luaL_Reg crypto[] = {
+        {"sha256", l_sha256}, {"hmac", l_hmac},   {"aes", l_aes},       {"random", l_random},
+        {"sign", l_sign},     {"verify", l_verify}, {"shared", l_shared}, {"identity", l_identity},
+        {"new_identity", l_newIdentity}, {nullptr, nullptr}};
+    newLib(L, "crypto", crypto);
 
     static const luaL_Reg sys[] = {
         {"millis", l_millis}, {"micros", l_micros}, {"sleep", l_sleep},   {"exit", l_exit},
@@ -2015,6 +2141,7 @@ void registerAll(lua_State *L) {
     setStrField(L, "sys", "app", lua_host::appFolder().c_str());
     setStrField(L, "sys", "app_dir", lua_host::appDir().c_str());
     setStrField(L, "sys", "data_dir", dataDirC().c_str());
+    setStrField(L, "sys", "private_dir", dataDirC(true).c_str());
     setIntField(L, "sys", "boot", sakura_files::bootNumber());
 
     static const luaL_Reg os[] = {{"clock", l_osClock}, {"time", l_osTime}, {nullptr, nullptr}};

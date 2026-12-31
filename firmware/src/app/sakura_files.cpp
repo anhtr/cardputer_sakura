@@ -77,6 +77,7 @@ uint32_t bootNumber() {
 }
 
 String appDir(const String &folder) { return String(kApps) + "/" + folder; }
+String privateDir(const String &folder) { return String(kPrivateApps) + "/" + folder; }
 
 String freshName(const String &base, const char *ext) {
     String name = base + ext;

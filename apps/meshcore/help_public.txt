@@ -1,0 +1,18 @@
+=PUBLIC||The channel for everyone
+All MeshCore devices have it. Everyone nearby can read and write here, so write nothing private. New texts come in while the app is open.
+=NAMES||Anyone can use any name
+In PUBLIC a name is only text in front of the message. Nothing proves who wrote it.
+=WRITING|ENT|Type, then Enter
+Type and press Enter. A text can be about 140 letters long, less with a long name. Near the end a number shows what is left.
+=OLDER TEXTS|;.|Scroll back
+Hold Fn and press up or down. Without Fn those keys type a letter. The app shows the last 30 texts.
+=SENT||It left your radio
+Nobody has to answer in PUBLIC, so "sent" says nothing about who heard it.
+=PASSED ON||The mesh has it
+The app heard a repeater send your text again. Then it got into the mesh. "x2" means two copies came back.
+=NOT SENT||The radio refused
+Look at SENDING on ME. If it says on, leave the app and start it again.
+=THE TIME||Such as 4m, 2h, 3d
+How long ago a text came in: minutes, hours or days.
+=SIGNS||A block or a face
+The screen has few signs. An emoji face shows as a smiley, others as a small block.

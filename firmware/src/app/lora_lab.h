@@ -43,6 +43,10 @@ bool standby(const char *&err);
 // The signal strength on the channel right now, in dBm. Needs receive().
 bool rssi(float &dbm, const char *&err);
 
+// `n` random bytes out of the receiver's noise, for making a secret key (app_keys.h),
+// as MeshCore does it. Takes about 10 ms each.
+bool noise(uint8_t *out, int n, const char *&err);
+
 // Listens on `n` frequencies from `mhz` in steps of `step` for `dwellUs`
 // each, and leaves the radio idle (receive() starts it again).
 constexpr int kMaxSweep = 32;
