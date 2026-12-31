@@ -7,4 +7,5 @@ dist/
 build/
 __pycache__/
 launcher/.build/
+companions/*/.build/
 compile_commands.json

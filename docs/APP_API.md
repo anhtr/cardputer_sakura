@@ -508,10 +508,41 @@ Changes show in the event log (if it is on) as `wifi_radio` rows (`"tx 8.50
 ps max li 10 bgn 20"`), once a run of changes settles, and `wifi_radio`
 `"reset"` when the exit restarts the radio.
 
+## ESP-NOW
+
+Short messages straight to other boards with an Espressif chip (ESP32, ESP8266...) over the Wi-Fi radio,
+with no router (`apps/espnowlab`, ADR 0052). `espnow` is `nil` on firmware older than 0.27: check
+`if espnow then`. The app needs **no** `-- network:` line: Wi-Fi is off when it starts, and
+`espnow.start()` turns the radio on without joining a network. Call it first thing, before the app
+fills the memory, because the radio needs about 50 KB. With a `-- network:` line, `espnow.start()` leaves
+the network (`net.connected()` is then false) until `wifi.radio(true)`.
+
+When the app exits, the radio goes off, and the home screen joins the network again if it wants it.
+
+**Messages are not encrypted**: anyone near with such a chip can read them, and can send some that look like
+yours. Check what comes in.
+
+| Function | |
+|---|---|
+| `espnow.start(channel)` | Radio on, on `channel` (1 to 11). Returns `true` or `nil, error` (`"out of range"`, `"cpu below 80 MHz"`, `"not enough memory"`, `"the radio did not start"`). Both ends must be on the same channel |
+| `espnow.stop()` | Radio off |
+| `espnow.channel(channel)` | Another channel. Returns `true` or `nil, error` (`"busy"` while messages are on their way: try again in the next frame) |
+| `espnow.send(address, data [, rate])` | Sends 1 to 1470 bytes (`espnow.status().max`; boards with the older ESP-NOW 1 take 250) and returns at once. `address` is `"A0:B1:C2:D3:E4:F5"`, or `nil` for everyone on the channel. To one address, the radio tries again until the other one says it has it; to everyone, it sends once. Returns the time it was queued (as `us` below) or `nil, error`: `"busy"` when 4 are on their way, or when the rate changes while one is |
+| `espnow.message()` | The oldest message not taken yet: `data, {from, to_all, rssi, noise, rate, channel, us}`, or `nil`. `rssi` and `noise` in dBm; `us` when it came in, in microseconds (32 bits, wraps: subtract two of them). 4 KB of them are kept: call it until `nil` in every frame |
+| `espnow.burst(address, head, bytes, ms [, rate])` | For measuring: sends messages of `bytes` bytes one after the other for `ms` (up to 3000) in the background. Each is `head` (up to 32 bytes), its number (2 bytes, low byte first, from 0) and filler. Returns `true` or `nil, error` |
+| `espnow.status()` | `{on, channel, address, version, max, sent, acked, failed, received, dropped, bursting, burst_sent, burst_acked, burst_us}`. `address` is this device's own. Since `espnow.start()`: `acked` arrived (or, to everyone, went out), `failed` given up, `dropped` came in while nobody took the ones before. `burst_*` are of the last burst |
+
+`rate` is the speed on the air in Mbit/s, as text: `"1"` (the default, reaches furthest), `"2"`, `"5.5"`,
+`"11"`, `"6"`, `"9"`, `"12"`, `"18"`, `"24"`, `"36"`, `"48"`, `"54"`, and for 802.11n `"6.5n"`, `"13n"`, `"19.5n"`,
+`"26n"`, `"39n"`, `"52n"`, `"58.5n"`, `"65n"`. The other end hears every rate.
+
+The transmit power is `wifi.tx_power(dbm)`, which works after `espnow.start()` too. Going on and off shows
+in the event log (if it is on) as `espnow` rows.
+
 ## Encryption and an identity
 
 For talking to other systems (`apps/meshcore`, ADR 0051). Keys, hashes and signatures are strings of
-raw bytes, not hex. `crypto` is `nil` on firmware older than 0.26: check `if crypto then`.
+raw bytes, not hex. `crypto` is `nil` on firmware older than 0.28: check `if crypto then`.
 
 | Function | |
 |---|---|
@@ -554,7 +585,7 @@ The standard `io` library also works with full paths like `sys.data_dir .. "/fil
 same way in another folder, `/private_sakura/apps/<name>/`, which **file sync never uploads** (ADR
 0051). Use them for what other people wrote or said, and for anything else the user wouldn't expect
 to find on GitHub. The files are not encrypted: anyone with the SD card can read them. `private` is
-`nil` on firmware older than 0.26: check `if private then`.
+`nil` on firmware older than 0.28: check `if private then`.
 
 ## System
 
@@ -574,7 +605,7 @@ to find on GitHub. The files are not encrypted: anyone with the SD card can read
 | `sys.app_version` | This app's version string, e.g. `"0.1.261129001"` (`"0.0.0"` if unknown). `nil` on older firmware |
 | `sys.app`, `sys.app_dir` | Folder name, and full path of its code `/sd/apps/<name>`. Files put in the app's folder are there too: `io.open(sys.app_dir .. "/help.txt")` reads one |
 | `sys.data_dir` | Full path of its data folder, `/sd/files_sakura/apps/<name>` (what `storage` uses). `nil` on older firmware |
-| `sys.private_dir` | Full path of its private folder, `/sd/private_sakura/apps/<name>` (what `private` uses). `nil` on firmware older than 0.26 |
+| `sys.private_dir` | Full path of its private folder, `/sd/private_sakura/apps/<name>` (what `private` uses). `nil` on firmware older than 0.28 |
 | `sys.boot` | Boot number: goes up by one every time the firmware starts, and never goes back, even after a reflash. `nil` on older firmware |
 | `sys.utc()` | The time as `"2026-11-29T01:01:00Z"` (UTC), or `nil` if the clock was not set. There is no clock chip: it is set from the internet once Wi-Fi connects (every boot tries, whatever the app declares). `nil` on older firmware |
 | `os.clock()`, `os.time()` | Seconds since boot; Unix time (only right if the clock was set) |

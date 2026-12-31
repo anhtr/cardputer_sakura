@@ -15,14 +15,14 @@ add a new record and mark the old one "Superseded by ADR-NNNN".
 | [0007](0007-m5launcher-as-the-launcher.md) | M5Launcher is the launcher; Sakura runs as its guest | Accepted |
 | [0008](0008-upstream-submodule-plus-patches.md) | Keep M5Launcher as a pinned, unedited submodule plus patches | Accepted |
 | [0009](0009-staged-updates-and-rollback.md) | Firmware updates are staged on the SD card; the launcher installs and rolls back | Accepted |
-| [0010](0010-one-device-always-behind-the-launcher.md) | One device, always behind the launcher; no standalone mode | Accepted |
+| [0010](0010-one-device-always-behind-the-launcher.md) | One device, always behind the launcher; no standalone mode | Accepted (amended by 0052) |
 | [0011](0011-launcher-partition-table-and-growing-slots.md) | Own partition table (1.75 MB launcher slot); Sakura's slot grows | Accepted |
 | [0012](0012-launcher-self-update-on-request.md) | The launcher updates itself on request, without Sakura | Accepted |
 | [0013](0013-battery-phase-and-drain.md) | Battery icon: phase and drain rate from a measured curve | Accepted (amended by 0029) |
 | [0014](0014-sakura-files-on-the-sd-card.md) | Files Sakura makes go under /files_sakura, never with a reused name | Accepted (amended by 0018: `configs/`) |
 | [0015](0015-screen-off-mode-and-g0.md) | Screen-off mode as its own module; G0 and a hook in both main loops invoke it | Accepted |
 | [0016](0016-app-categories-and-settings-submenu.md) | Apps declare a category from a fixed list; system items move to a Settings submenu | Accepted (amended by 0029) |
-| [0017](0017-wifi-in-the-background-and-per-app-network.md) | Wi-Fi connects in the background; apps declare `-- network:` and get memory to match | Accepted |
+| [0017](0017-wifi-in-the-background-and-per-app-network.md) | Wi-Fi connects in the background; apps declare `-- network:` and get memory to match | Accepted (amended by 0052) |
 | [0018](0018-wifi-networks-on-the-sd-card.md) | Saved Wi-Fi networks in `/files_sakura/configs/wifi.json` (plain text, many networks); no Wi-Fi needed at boot | Accepted (amended by 0019) |
 | [0019](0019-device-passphrase.md) | A device passphrase encrypts secrets on the SD card; key kept in flash, salt and check on the card | Accepted |
 | [0020](0020-memory-report-and-heap-log.md) | Memory report on request (steps, memtest at each network level); heap columns in the battery log | Accepted |
@@ -57,6 +57,7 @@ add a new record and mark the old one "Superseded by ADR-NNNN".
 | [0049](0049-wifi-lab-power-run-in-the-dark.md) | Wi-Fi Lab: one start runs all battery tests 3, 5 or 10 times in rounds, with the screen, the motion sensor and the LoRa radio off and the processor at 80 MHz; every try is logged, the page shows averages with a 95% margin (amends 0046) | Accepted |
 | [0050](0050-wifi-lab-power-goes-on-after-a-lost-link.md) | Wi-Fi Lab: the POWER run repeats only the reading that a lost link cut off, leaves out a try after 6 breaks in a row, restarts the radio, and ends after 5 minutes without a link, with the reason on the page and in the log (amends 0049) | Accepted |
 | [0051](0051-meshcore-chat.md) | MeshCore app: the Public channel, people and private messages on the MeshCore mesh, without repeating for others; the protocol is Lua, written anew and checked against MeshCore's code; new for apps: hashes, AES and signatures (`crypto.*`) with a key pair kept in flash, and files that are never synced (`private.*`) | Accepted |
+| [0052](0052-esp-now-for-apps.md) | ESP-NOW for apps (`espnow.*`): the radio on without a network (`wifi_setup::startAlone()`), channels 1 to 11, not encrypted; ESP-NOW Lab, and its other end for a Cheap Yellow Display in `companions/`, built by CI and installed over USB | Accepted (amends 0010, 0017) |
 
 ## Writing a new one
 

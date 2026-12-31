@@ -16,6 +16,7 @@
 #include "../app/battery.h"
 #include "../app/cpu_lab.h"
 #include "../app/crypto_core.h"
+#include "../app/espnow_lab.h"
 #include "../app/events.h"
 #include "../app/gps_assist.h"
 #include "../app/gps_lab.h"
@@ -1285,6 +1286,7 @@ int l_wifiRadio(lua_State *L) {
     bool on = lua_toboolean(L, 1);
     if (!needNetwork(L)) return pushErr(L, "network not declared");
     const char *err = "";
+    espnow_lab::stop();  // it has the radio without a network (ADR 0052)
     if (!on) {
         wifi_lab::radioOff();
         return pushOk(L, true, err);
@@ -1338,6 +1340,7 @@ int l_wifiListen(lua_State *L) {
 
 int l_wifiReconnect(lua_State *L) {
     const char *err = "";
+    if (espnow_lab::isOn()) return pushErr(L, "esp-now is on");
     return pushOk(L, wifi_lab::reconnect(err), err);
 }
 
@@ -1488,10 +1491,134 @@ int l_wifiDownload(lua_State *L) {
 }
 
 int l_wifiDefault(lua_State *L) {
+    espnow_lab::stop();
     bool wasOn = wifi_setup::isOn();
     wifi_lab::restore();
     if (wasOn && needNetwork(L)) wifi_setup::start();  // the app keeps its network
     return 0;
+}
+
+// ---------------------------------------------------------------- espnow ---
+// Messages straight to other Espressif chips, for apps/espnowlab (ADR 0052).
+// cleanup() turns the radio off; the home screen then starts it again.
+
+int rateArg(lua_State *L, int idx) {
+    int k = espnow_logic::rateByName(luaL_optstring(L, idx, "1"));
+    if (k < 0) luaL_argerror(L, idx, "no such rate");
+    return k;
+}
+
+// The address at idx, or null for everyone.
+const uint8_t *addrArg(lua_State *L, int idx, uint8_t *buf) {
+    if (lua_isnoneornil(L, idx)) return nullptr;
+    if (!espnow_logic::parseAddr(luaL_checkstring(L, idx), buf)) luaL_argerror(L, idx, "an address, or nil for everyone");
+    return buf;
+}
+
+// espnow.start(channel) -> true | nil, err
+int l_nowStart(lua_State *L) {
+    lua_Integer ch  = luaL_checkinteger(L, 1);
+    const char *err = "";
+    bool ok         = espnow_lab::start((int)ch, err);
+    lua_host::touch();  // the radio's start takes a moment
+    return pushOk(L, ok, err);
+}
+
+int l_nowStop(lua_State *) {
+    espnow_lab::stop();
+    return 0;
+}
+
+// espnow.channel(1..11) -> true | nil, err
+int l_nowChannel(lua_State *L) {
+    lua_Integer ch  = luaL_checkinteger(L, 1);
+    const char *err = "";
+    return pushOk(L, espnow_lab::setChannel((int)ch, err), err);
+}
+
+// espnow.send(address | nil, data [, rate]) -> us | nil, err
+int l_nowSend(lua_State *L) {
+    uint8_t buf[espnow_logic::kAddr];
+    const uint8_t *to = addrArg(L, 1, buf);
+    size_t n;
+    const char *data = luaL_checklstring(L, 2, &n);
+    if (n < 1 || n > espnow_logic::kMaxData) return luaL_argerror(L, 2, "1 to 1470 bytes");
+    int rate        = rateArg(L, 3);
+    uint32_t us     = 0;
+    const char *err = "";
+    if (!espnow_lab::send(to, (const uint8_t *)data, n, rate, us, err)) return pushErr(L, err);
+    lua_pushinteger(L, (lua_Integer)(int32_t)us);
+    return 1;
+}
+
+// espnow.message() -> data, {from, to_all, rssi, noise, rate, channel, us} | nil
+int l_nowMessage(lua_State *L) {
+    int n = espnow_lab::waiting();
+    if (n < 0) return 0;
+    luaL_Buffer b;
+    uint8_t *data = (uint8_t *)luaL_buffinitsize(L, &b, (size_t)n);
+    espnow_logic::Meta m;
+    if (!espnow_lab::take(m, data)) return 0;  // only this task takes them, so it is still that one
+    luaL_pushresultsize(&b, m.len);
+    lua_createtable(L, 0, 7);
+    char from[18];
+    espnow_logic::formatAddr(m.from, from);
+    setStr(L, "from", from);
+    lua_pushboolean(L, m.toAll);
+    lua_setfield(L, -2, "to_all");
+    lua_pushinteger(L, m.rssi);
+    lua_setfield(L, -2, "rssi");
+    lua_pushinteger(L, m.noise);
+    lua_setfield(L, -2, "noise");
+    if (m.rate >= 0) setStr(L, "rate", espnow_logic::kRates[m.rate].name);
+    lua_pushinteger(L, m.channel);
+    lua_setfield(L, -2, "channel");
+    lua_pushinteger(L, (lua_Integer)(int32_t)m.us);
+    lua_setfield(L, -2, "us");
+    return 2;
+}
+
+// espnow.burst(address | nil, head, bytes, ms [, rate]) -> true | nil, err
+int l_nowBurst(lua_State *L) {
+    uint8_t buf[espnow_logic::kAddr];
+    const uint8_t *to = addrArg(L, 1, buf);
+    size_t headLen;
+    const char *head  = luaL_checklstring(L, 2, &headLen);
+    lua_Integer bytes = luaL_checkinteger(L, 3), ms = luaL_checkinteger(L, 4);
+    if (headLen > (size_t)espnow_lab::kMaxHead) return luaL_argerror(L, 2, "at most 32 bytes");
+    if (bytes < (lua_Integer)headLen + 2 || bytes > (lua_Integer)espnow_logic::kMaxData)
+        return luaL_argerror(L, 3, "the head and 2 more, up to 1470");
+    if (ms < 1 || ms > espnow_lab::kMaxBurstMs) return luaL_argerror(L, 4, "1..3000");
+    int rate        = rateArg(L, 5);
+    const char *err = "";
+    return pushOk(L, espnow_lab::burst(to, (const uint8_t *)head, headLen, (size_t)bytes, (int)ms, rate, err), err);
+}
+
+// espnow.status() -> {on, channel, address, version, max, sent, acked, failed,
+//                     received, dropped, bursting, burst_sent, burst_acked, burst_us}
+int l_nowStatus(lua_State *L) {
+    espnow_lab::Status s = espnow_lab::status();
+    lua_createtable(L, 0, 14);
+    lua_pushboolean(L, s.on);
+    lua_setfield(L, -2, "on");
+    if (!s.on) return 1;
+    lua_pushboolean(L, s.bursting);
+    lua_setfield(L, -2, "bursting");
+    char addr[18];
+    espnow_logic::formatAddr(s.addr, addr);
+    setStr(L, "address", addr);
+    const struct {
+        const char *key;
+        uint32_t v;
+    } nums[] = {{"channel", (uint32_t)s.channel}, {"version", (uint32_t)s.version},
+                {"max", s.version >= 2 ? 1470u : 250u}, {"sent", s.sent}, {"acked", s.acked},
+                {"failed", s.failed}, {"received", s.received}, {"dropped", s.dropped},
+                {"burst_sent", s.burstSent}, {"burst_acked", s.burstAcked}, {"burst_us", s.burstUs}};
+    for (auto &x : nums) {
+        lua_pushinteger(L, (lua_Integer)x.v);
+        lua_setfield(L, -2, x.key);
+    }
+    return 1;
 }
 
 // ------------------------------------------------------------------- net ---
@@ -1976,6 +2103,11 @@ void registerAll(lua_State *L) {
     newLib(L, "wifi", wifi);
     wifi_lab::resetStats();  // link counters count from this app's start
 
+    static const luaL_Reg espnow[] = {
+        {"start", l_nowStart},     {"stop", l_nowStop},   {"channel", l_nowChannel}, {"send", l_nowSend},
+        {"message", l_nowMessage}, {"burst", l_nowBurst}, {"status", l_nowStatus},   {nullptr, nullptr}};
+    newLib(L, "espnow", espnow);
+
     static const luaL_Reg net[] = {{"connected", l_connected}, {"get", l_get}, {nullptr, nullptr}};
     newLib(L, "net", net);
 
@@ -2026,6 +2158,7 @@ void tick() {
     gps_lab::tick();   // ADR 0039: takes in what the receiver sent
     mic_lab::tick();   // ADR 0042: takes in samples, feeds the speaker
     wifi_lab::tick();  // ADR 0034
+    espnow_lab::tick();  // ADR 0052
 }
 
 bool repaint() {
@@ -2041,6 +2174,9 @@ void cleanup() {
     // The CPU clock first (ADR 0033): below 80 MHz the bus clock is slow too,
     // and everything after this, and the updater after the app, expects 240.
     cpu_lab::restore();
+    // ESP-NOW (ADR 0052): off, and the radio with it. net_policy::afterApp()
+    // starts it again if the home screen wants it.
+    espnow_lab::restore();
     // The app's Wi-Fi settings (ADR 0034): the radio goes off if it changed
     // any, and net_policy::afterApp() starts it again with the firmware's.
     wifi_lab::restore();

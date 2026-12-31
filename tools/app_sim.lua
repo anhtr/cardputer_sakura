@@ -841,6 +841,71 @@ function wifi.download(url, max)
 end
 function wifi.default() wf = { on = network ~= "none", tx = 20, ps = "min", proto = "bgn", bw = 20, listen = 3 } end
 
+-- ESP-NOW (ADR 0052): argument checks, and at the other end a yellow display (companions/yellow_display)
+-- that answers most of the time.
+local espnow = {}
+local now = { on = false, channel = 1, inbox = {}, sent = 0, received = 0, burst = 0, burst_until = 0 }
+local NOW_RATES = { "1", "2", "5.5", "11", "6", "9", "12", "18", "24", "36", "48", "54", "6.5n", "13n", "19.5n", "26n",
+  "39n", "52n", "58.5n", "65n" }
+local function now_addr(a, fn)
+  str(a, "address", fn, true)
+  if a and not a:find("^%x%x:%x%x:%x%x:%x%x:%x%x:%x%x$") then fail(3, ("bad argument 'address' to '%s' (an address, or nil for everyone)"):format(fn)) end
+end
+local function now_answer(data, rate)
+  if #data < 8 or data:sub(1, 2) ~= "EL" or #now.inbox > 20 or math.random(8) == 1 then return end
+  local kind, rssi = data:sub(4, 4), -math.random(40, 99)
+  local body = kind == "H" and string.pack("<I2bbB", 1470, rssi, -95, 1) or kind == "P" and string.pack("<bbBBI4", rssi, -95, 0, 0, 300)
+    or kind == "R" and string.pack("<I2I4I4b", now.burst, now.burst * 250, 900000, rssi) or kind == "T" and ""
+  if not body then return end
+  now.received = now.received + 1
+  table.insert(now.inbox, { data:sub(1, 3) .. ({ H = "h", P = "p", R = "r", T = "g" })[kind] .. data:sub(5, 8) .. body,
+    { from = "94:E6:86:10:3A:7C", to_all = false, rssi = rssi, noise = -95, rate = rate, channel = now.channel, us = now_ms * 1000 + 4000 } })
+  if math.random(40) == 1 then table.insert(now.inbox, { "EL\1K" .. string.pack("<I2BB", 1, 0, 0), now.inbox[#now.inbox][2] }) end
+end
+function espnow.start(ch)
+  int(ch, "channel", "espnow.start")
+  if ch < 1 or ch > 11 then return nil, "out of range" end
+  now.on, now.channel, wf.on = true, ch, true
+  return true
+end
+function espnow.stop() now.on, wf.on = false, false end
+function espnow.channel(ch)
+  int(ch, "channel", "espnow.channel")
+  if not now.on then return nil, "not started" end
+  if ch < 1 or ch > 11 then return nil, "out of range" end
+  if math.random(10) == 1 then return nil, "busy" end
+  now.channel = ch
+  return true
+end
+function espnow.send(a, d, rate)
+  now_addr(a, "espnow.send"); str(d, "data", "espnow.send"); option(rate or "1", NOW_RATES, "rate", "espnow.send")
+  if #d < 1 or #d > 1470 then fail(2, "bad argument 'data' to 'espnow.send' (1 to 1470 bytes)") end
+  if not now.on then return nil, "not started" end
+  if now_ms < now.burst_until or math.random(20) == 1 then return nil, "busy" end
+  now.sent = now.sent + 1
+  now_answer(d, rate or "1")
+  return now_ms * 1000
+end
+function espnow.message()
+  local m = table.remove(now.inbox, 1)
+  if m then return m[1], m[2] end
+end
+function espnow.burst(a, head, bytes, ms, rate)
+  now_addr(a, "espnow.burst"); str(head, "head", "espnow.burst"); int(bytes, "bytes", "espnow.burst"); range(ms, "ms", "espnow.burst", 1, 3000)
+  option(rate or "1", NOW_RATES, "rate", "espnow.burst")
+  if #head > 32 then fail(2, "bad argument 'head' to 'espnow.burst' (at most 32 bytes)") end
+  if bytes < #head + 2 or bytes > 1470 then fail(2, "bad argument 'bytes' to 'espnow.burst' (the head and 2 more, up to 1470)") end
+  if not now.on then return nil, "not started" end
+  now.burst, now.burst_until = math.random(100, 900), now_ms + ms
+  return true
+end
+function espnow.status()
+  if not now.on then return { on = false } end
+  return { on = true, channel = now.channel, address = "34:85:18:AA:BB:CC", version = 2, max = 1470, sent = now.sent, acked = now.sent,
+    failed = 0, received = now.received, dropped = 0, bursting = now_ms < now.burst_until, burst_sent = now.burst, burst_acked = now.burst,
+    burst_us = 1000000 }
+end
+
 -- crypto.*: the hashes and AES are real, the signatures only look like it (sim_crypto.lua).
 local sim_crypto = dofile((arg[0]:match("^(.*/)") or "") .. "sim_crypto.lua")
 local crypto = {}
@@ -978,7 +1043,7 @@ local fake_os = { clock = function() return now_ms / 1000 end, time = function()
 local env = setmetatable({
   screen = screen, keys = keys, sound = sound, led = led, net = net, storage = storage, private = private, sys = sys,
   os = fake_os, io = fake_io, crypto = crypto,
-  backlight = backlight, lcd = lcd, cpu = cpu, wifi = wifi, imu = imu, lora = lora, gps = gps, mic = mic,
+  backlight = backlight, lcd = lcd, cpu = cpu, wifi = wifi, espnow = espnow, imu = imu, lora = lora, gps = gps, mic = mic,
   print = function() end,
 }, { __index = _G })
 env._G = env

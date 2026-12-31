@@ -1,0 +1,17 @@
+=DEVICE||Who answers
+The end of its address, and the channel you both are on.
+=HEARS YOU||From you to it
+How loud you arrive over there. The display measures it and sends it back.
+~bars
+=YOU HEAR||From it to you
+How loud it arrives here.
+=OVER NOISE||What really counts
+There is always a hiss in the air. The signal has to stand out of it. Slow rates need a few dB, fast ones 25 or more.
+=PING|SPC|There and back
+The average of 50. Jitter is how much it changes from one to the next. Low and steady is good for a game or a remote control.
+=LOST||No answer came
+With ANSWERS on, the radio already tried several times. So even one lost means the link is weak.
+=SPEED|g|What got through
+KB in a second that really arrived. It is well below RATE: between messages the radio waits its turn, and for the "got it".
+=MESSAGES||How many it sent
+In one second, and how big each was. Change that on SET.

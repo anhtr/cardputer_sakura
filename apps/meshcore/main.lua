@@ -3,7 +3,7 @@
 -- category: tools
 -- Text messages over LoRa with people who use MeshCore (meshcore.io), without phone or
 -- internet: the Public channel, a list of who was heard, and private messages with
--- receipts. Needs M5Stack's Cap LoRa-1262 and firmware 0.26 (ADR 0051).
+-- receipts. Needs M5Stack's Cap LoRa-1262 and firmware 0.28 (ADR 0051).
 --
 -- Tab switches pages: PUBLIC (the channel everyone can read), PEOPLE (Enter opens a
 -- private chat), ME (name, sending, sounds), HELP. In a chat every key types; Enter sends,
@@ -398,7 +398,7 @@ end
 function on_start()
   screen.buffered(true)
   if not lora or not crypto or not private then
-    why = "This app needs firmware 0.26 or newer."
+    why = "This app needs firmware 0.28 or newer."
     screen.clear(C.black)
     text(4, 60, why, C.white)
     screen.show()
