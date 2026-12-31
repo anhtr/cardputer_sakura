@@ -1,0 +1,11 @@
+=WHAT IT DOES|ENT|Words on the display
+Type a line and press Enter. It shows on the yellow display at once.
+=THE SIGN||Did it arrive?
+A dot: on its way. A green check: it is there. A red x: no answer after 6 tries.
+=ITS BUTTON||It talks back
+Press BOOT on the display, and it tells you here. A press needs only one tiny message.
+>Press it from another room.
+=THE KEYS||All go into the text
+So k, p and ? are only letters here. Tab still goes on, and Backspace takes one back.
+=NOT A SECRET||Anyone can listen
+The words go through the air as they are. They are not saved, and not in the log.

@@ -1,0 +1,20 @@
+=WHAT IT DOES||How far does it go?
+Shows how loud the display is, once a second. Leave the display in one place, and walk.
+~bars
+=THE BEEP|k|Listen and walk
+One a second, higher when it is louder. So you need not look. k turns all beeps off.
+=ORANGE||Some got lost
+Five pings go out each second. Green: all came back. Orange: some did. A red dot: none.
+=MARK|SPC|Remember a place
+Puts a numbered line in the chart and notes the signal. Up to 6.
+>Mark each room, or each tree.
+=FURTHER||To reach more
+Set RATE to 1 and TX POWER to 20. Hold the Cardputer up. Put the display high, and away from metal.
+=COMING BACK||It finds you again
+When it hears nothing for 10 seconds, it goes through the channels again. Walk back, and it is there in a few seconds.
+=THE CHART||104 seconds
+When it is full it goes on from the left, over the oldest bars.
+=CLEAR|z|Start over
+Empties the chart, the marks and the counts.
+=YOUR HAND||It gets in the way
+You are mostly water, and water stops these waves. Turn around and see.

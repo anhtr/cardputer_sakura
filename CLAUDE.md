@@ -126,6 +126,7 @@ New features are almost always a new folder in `apps/`. Read
 | `firmware/src/runtime/lua_host.cpp` | Protected. Runs apps, counts their memory, freeze detection. (The limits themselves are in `memory_policy.h`.) |
 | `firmware/src/main.cpp`, `firmware/src/system/` | Protected. Updater, app sync, rollback guard, launcher link, Wi-Fi, SD. |
 | `launcher/sakura/`, `launcher/patches/`, `launcher/build.sh`, `launcher/sakura.ini`, `launcher/partitions.csv`, `launcher/sakura_version.py` | Protected. Our launcher additions: installs Sakura updates, rolls back, updates itself. A bug here needs USB to fix. Keep in sync with `firmware/src/system/launcher_link.cpp` (contract in `launcher/README.md`). |
+| `companions/` | **You.** Programs for other boards that an app talks to (ADR 0052). Not firmware for the Cardputer: they never update by themselves, and the owner installs them over USB. |
 | `launcher/upstream/` | Never edit. Pinned M5Launcher submodule; change upstream behavior with a patch in `launcher/patches/`, and update it as `launcher/README.md` describes. |
 | `firmware/lib/lua/` | Protected. Vendored Lua 5.4.7 (`LUA_32BITS` = 1; bytecode depends on it). |
 | `scripts/`, `tools/pack_apps.py`, `tools/versions.py`, `tools/luac_min.c`, `.github/workflows/` | Protected. Build and release pipeline. |

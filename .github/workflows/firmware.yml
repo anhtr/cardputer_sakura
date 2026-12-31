@@ -17,6 +17,10 @@
 # so an app-only change never makes the device reflash and reboot. apps.json
 # holds each app's own version. A release is only made when a code went up.
 #
+# yellow-display-full.bin is not for the Cardputer: it is the other end of ESP-NOW
+# Lab, for a Cheap Yellow Display (companions/yellow_display, ADR 0052). A change
+# there alone makes no release, like a change to the docs.
+#
 # The launcher is attached twice: launcher.bin (the app image its "Update
 # Launcher" menu item installs, only when asked) and launcher-full.bin
 # (bootloader + partition table + launcher, for a USB install at 0x0).
@@ -79,8 +83,9 @@ jobs:
           path: |
             ~/.platformio
             firmware/.pio/libdeps
+            companions/yellow_display/.pio/libdeps
             launcher/.build/tree/.pio
-          key: pio-${{ runner.os }}-${{ hashFiles('firmware/platformio.ini', 'launcher/sakura.ini', '.gitmodules') }}-${{ steps.upstream.outputs.rev }}
+          key: pio-${{ runner.os }}-${{ hashFiles('firmware/platformio.ini', 'companions/yellow_display/platformio.ini', 'launcher/sakura.ini', '.gitmodules') }}-${{ steps.upstream.outputs.rev }}
           restore-keys: pio-${{ runner.os }}-
 
       - name: Install PlatformIO
@@ -107,18 +112,22 @@ jobs:
           echo "launcher.bin: $size bytes of $max"
           test "$size" -lt "$max"
 
+      - name: Build the yellow display's program
+        run: companions/yellow_display/build.sh
+
       - name: Package
         run: |
           cp firmware/.pio/build/cardputer/firmware.bin dist/firmware.bin
           cp launcher/.build/out/launcher-full.bin dist/launcher-full.bin
           cp launcher/.build/out/launcher.bin dist/launcher.bin
+          cp companions/yellow_display/.build/yellow-display-full.bin dist/yellow-display-full.bin
           printf 'fw=%s\napps=%s\nfw_name=%s\napps_name=%s\nsha=%s\n' \
             "$FW_VERSION" "$APPS_VERSION" "$FW_VERSION_NAME" "$APPS_VERSION_NAME" "$GITHUB_SHA" > dist/version.txt
           # Read by the launcher's "Update Launcher" (launcher/sakura/sakura_selfupdate.cpp).
           printf 'launcher=%s\nlauncher_name=%s\nlauncher_size=%s\nlauncher_sha256=%s\n' \
             "$LAUNCHER_VERSION" "$LAUNCHER_VERSION_NAME" "$(stat -c%s dist/launcher.bin)" \
             "$(sha256sum dist/launcher.bin | cut -d' ' -f1)" >> dist/version.txt
-          (cd dist && sha256sum firmware.bin launcher.bin launcher-full.bin apps.pak > SHA256SUMS)
+          (cd dist && sha256sum firmware.bin launcher.bin launcher-full.bin yellow-display-full.bin apps.pak > SHA256SUMS)
           cat dist/version.txt
 
       - uses: actions/upload-artifact@v4
